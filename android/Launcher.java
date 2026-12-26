@@ -260,7 +260,7 @@ public final class Launcher extends Activity {
     String text=message.getData();
     if(text==null)return;
     if("call:voice".equals(text)||"call:video".equals(text)){beginCall(text.endsWith("video"));return;}
-    if("call:connected".equals(text)){if((live&&videoCall)||"video".equals(waitingCall))autoPip(true);return;}
+    if("call:connected".equals(text)){if(live&&videoCall)autoPip(true);else if("video".equals(waitingCall))waitingVideoConnected=true;return;}
     if("call:end".equals(text)){endCall();return;}
     if(text.startsWith("audio:")){route(text,true);return;}
     if(text.startsWith("directory:")){
@@ -392,7 +392,7 @@ public final class Launcher extends Activity {
  private boolean canPip(){
   return Build.VERSION.SDK_INT>=26&&getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE);
  }
- private boolean connectedVideo;
+ private boolean connectedVideo,waitingVideoConnected;
  private void autoPip(boolean on){
   connectedVideo=on;
   if(Build.VERSION.SDK_INT>=31&&canPip())try{
@@ -411,19 +411,25 @@ public final class Launcher extends Activity {
   if(inside())notifyPage(channel,on&&live?"pip:on":"pip:off");
  }
  private void endCall(){
-  waitingCall=null;
+  waitingCall=null;waitingVideoConnected=false;
+  if(connectedVideo)autoPip(false);
   if(!live)return;
-  live=false;retryAudio=null;autoPip(false);
+  live=false;retryAudio=null;
   if(started){stopService(new Intent(this,CallService.class));started=false;}
   if(routes!=null){routes.close();routes=null;}
   if(canPip()&&isInPictureInPictureMode())moveTaskToBack(true);
   if(!visible&&web!=null)web.onPause();
  }
  private void route(String command,boolean ask){
-  if(!inside()||channel==null||!command.matches("audio:[0-9]{1,9}:(list|[0-9]{1,10})"))return;
+  if(!inside()||channel==null||!command.matches("audio:[0-9]{1,9}:(list|reset|[0-9]{1,10})"))return;
   String[] parts=command.split(":");
   String prefix="audio:"+parts[1]+":";
   WebMessagePort port=channel;
+  if("reset".equals(parts[2])){
+   retryAudio=null;
+   if(routes!=null){routes.close();routes=null;}
+   notifyPage(port,prefix+"ok");return;
+  }
   if(routes==null||!live||(!visible&&ask)){notifyPage(port,prefix+"error");return;}
   try{
    if("list".equals(parts[2]))notifyPage(port,prefix+routes.list());
@@ -457,7 +463,9 @@ public final class Launcher extends Activity {
  @Override public void onBackPressed(){back();}
  @Override protected void onPause(){visible=false;stopTone();if(web!=null&&!live)web.onPause();super.onPause();}
  @Override protected void onResume(){super.onResume();visible=true;MessageService.clearMessages(this);MessageService.resume(this);if(web!=null)web.onResume();
-  if(waitingCall!=null){boolean video="video".equals(waitingCall);waitingCall=null;beginCall(video);}
+  if(waitingCall!=null){boolean video="video".equals(waitingCall);waitingCall=null;beginCall(video);
+   if(waitingVideoConnected&&live&&videoCall)autoPip(true);
+   waitingVideoConnected=false;}
   deliverAnswer();
  }
  @Override protected void onDestroy(){

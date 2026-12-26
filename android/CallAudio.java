@@ -16,10 +16,40 @@ final class CallAudio {
  private final boolean voice;
  private final int previousMode;
  private final boolean previousSpeaker;
- private boolean sco,closed;
+ private boolean sco,closed,beforeSco;
  private PowerManager.WakeLock near;
  private Consumer<Boolean> pending;
  private final Runnable timeout=()->complete(false);
+ private Runnable cancelSelection;
+ // An accepted request can still fail during Bluetooth negotiation.
+ private static final class Selection implements AudioManager.OnCommunicationDeviceChangedListener {
+  final AudioManager audio;
+  final Handler handler;
+  final int wanted;
+  Consumer<Boolean> result;
+  final Runnable timeout=()->finish(false);
+  Selection(AudioManager a,Handler h,int id,Consumer<Boolean> callback){
+   audio=a;handler=h;wanted=id;result=callback;
+  }
+  void start(){
+   try{
+    audio.addOnCommunicationDeviceChangedListener(handler::post,this);
+    handler.postDelayed(timeout,25000);
+    onCommunicationDeviceChanged(audio.getCommunicationDevice());
+   }catch(RuntimeException e){finish(false);}
+  }
+  @Override public void onCommunicationDeviceChanged(AudioDeviceInfo device){
+   if(device!=null&&device.getId()==wanted)finish(true);
+  }
+  void finish(boolean ok){
+   if(result==null)return;
+   Consumer<Boolean> reply=result;result=null;
+   handler.removeCallbacks(timeout);
+   try{audio.removeOnCommunicationDeviceChangedListener(this);}catch(RuntimeException ignored){}
+   if(!ok)try{audio.clearCommunicationDevice();}catch(RuntimeException ignored){}
+   reply.accept(ok);
+  }
+ }
  CallAudio(Context c,boolean video){
   context=c;voice=!video;audio=c.getSystemService(AudioManager.class);
   previousMode=audio.getMode();previousSpeaker=!modern&&audio.isSpeakerphoneOn();
@@ -56,15 +86,20 @@ final class CallAudio {
   return out.toString();
  }
  void select(String id,Consumer<Boolean> result){
-  if(closed||pending!=null){result.accept(false);return;}
+  if(closed||pending!=null||cancelSelection!=null){result.accept(false);return;}
   for(AudioDeviceInfo d:devices()){
    if(!id.equals(Integer.toString(d.getId()))||label(d.getType())==null)continue;
-   if(modern){result.accept(audio.setCommunicationDevice(d));return;}
+   if(modern){
+    if(!audio.setCommunicationDevice(d)){result.accept(false);return;}
+    Selection selection=new Selection(audio,main,d.getId(),ok->{cancelSelection=null;result.accept(ok);});
+    cancelSelection=()->selection.finish(false);
+    selection.start();return;
+   }
    String route=label(d.getType());
    if("Bluetooth".equals(route)){
     if(!audio.isBluetoothScoAvailableOffCall()){result.accept(false);return;}
     if(sco&&audio.isBluetoothScoOn()){result.accept(true);return;}
-    pending=result;
+    beforeSco=audio.isSpeakerphoneOn();pending=result;
     try{
      audio.setSpeakerphoneOn(false);
      context.registerReceiver(receiver,new IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED));
@@ -96,7 +131,11 @@ final class CallAudio {
   try{context.unregisterReceiver(receiver);}catch(RuntimeException ignored){}
   Consumer<Boolean> send=pending;pending=null;
   try{if(ok)audio.setBluetoothScoOn(true);}catch(RuntimeException e){ok=false;}
-  if(!ok)stopSco();send.accept(ok);
+  if(!ok){
+   stopSco();
+   try{audio.setSpeakerphoneOn(beforeSco);}catch(RuntimeException ignored){}
+  }
+  send.accept(ok);
  }
  private final Runnable monitor=new Runnable(){
   public void run(){
@@ -105,7 +144,7 @@ final class CallAudio {
     AudioDeviceInfo d=modern?audio.getCommunicationDevice():null;
     boolean ear=modern?d!=null&&d.getType()==AudioDeviceInfo.TYPE_BUILTIN_EARPIECE:
      !audio.isSpeakerphoneOn()&&!audio.isBluetoothScoOn()&&!wired();
-    if(ear){
+    if(ear&&!sco){
      PowerManager pm=context.getSystemService(PowerManager.class);
      if(near==null&&pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)){
       near=pm.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK,"Heshlynk:earpiece");near.setReferenceCounted(false);
@@ -118,7 +157,10 @@ final class CallAudio {
  };
  private void releaseNear(){if(near!=null&&near.isHeld())near.release();}
  void close(){
-  closed=true;main.removeCallbacks(monitor);complete(false);stopSco();releaseNear();
+  if(closed)return;
+  closed=true;
+  if(cancelSelection!=null)cancelSelection.run();
+  main.removeCallbacks(monitor);complete(false);stopSco();releaseNear();
   try{if(modern)audio.clearCommunicationDevice();else audio.setSpeakerphoneOn(previousSpeaker);}catch(RuntimeException ignored){}
   try{if(audio.getMode()==AudioManager.MODE_IN_COMMUNICATION)audio.setMode(previousMode);}catch(RuntimeException ignored){}
  }

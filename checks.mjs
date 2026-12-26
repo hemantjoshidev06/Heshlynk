@@ -765,7 +765,7 @@ import {androidFiles,barHex} from './heshlynk/android.js';
 test('Android starts only the built-in WebView and never hands startup or errors to a browser',async()=>{
  const src=readFileSync('android/Launcher.java','utf8');
  const manifest=readFileSync('android/AndroidManifest.xml','utf8');
- assert.match(manifest,/android:versionCode="23"/);
+ assert.match(manifest,/android:versionCode="24"/);
  assert.match(manifest,/android.permission.INTERNET/);
  assert.match(manifest,/android:usesCleartextTraffic="false"/);
  assert.doesNotMatch(manifest,/CustomTabs|asset_statements|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE/);
@@ -1359,12 +1359,13 @@ test('Android release metadata matches the exact signed bytes and distinguishes 
  const get=path=>worker.fetch(new Request(origin+path),{DB});
  const {android}=await (await get('/release.json')).json();
  const apk=Buffer.from(await (await get('/Heshlynk.apk?v='+android.code)).arrayBuffer());
- assert.deepEqual(android,{code:23,version:'2.3',bytes:apk.length,sha256:createHash('sha256').update(apk).digest('hex')});
+ assert.deepEqual(android,{code:24,version:'2.4',bytes:apk.length,sha256:createHash('sha256').update(apk).digest('hex')});
  const ua='Mozilla/5.0 (Android) HeshlynkAndroid/2.1 HeshlynkBuild/21';
  assert.equal(androidUpdate('HeshlynkAndroid/1.8 HeshlynkBuild/18',android).inApp,true);
  assert.equal(androidUpdate(ua,android).available,true);
  assert.equal(androidUpdate('HeshlynkAndroid/2.2 HeshlynkBuild/22',android).available,true);
- assert.equal(androidUpdate('HeshlynkAndroid/2.3 HeshlynkBuild/23',android).available,false);
+ assert.equal(androidUpdate('HeshlynkAndroid/2.3 HeshlynkBuild/23',android).available,true);
+ assert.equal(androidUpdate('HeshlynkAndroid/2.4 HeshlynkBuild/24',android).available,false);
  assert.equal(androidUpdate(ua,{code:17,version:'1.7'}).available,false);
  const future=androidUpdate(ua,{code:22,version:'2.2'});
  assert.ok(future.available&&future.inApp);assert.equal(future.latest,'2.2');
@@ -2321,7 +2322,7 @@ import {audioBridge} from './heshlynk/android.js';
 test('native sound API keeps origin checks, request isolation and explicit failures',async()=>{
  let trusted=true;
  const requests=[],bridge=audioBridge(x=>requests.push(x),()=>trusted);
- assert.deepEqual(Object.keys(bridge.api),['listRoutes','setRoute']);
+ assert.deepEqual(Object.keys(bridge.api),['listRoutes','setRoute','reset']);
  const list=bridge.api.listRoutes(),select=bridge.api.setRoute(32);
  assert.deepEqual(requests,['audio:1:list','audio:2:32']);
  bridge.receive('audio:2:error');await assert.rejects(select);
@@ -2425,4 +2426,42 @@ test('single emoji reactions persist on each side and reject text or multiple em
   assert.equal(row[side],value);assert.equal(row[other],'🇮🇳');
  }
  for(const value of ['hello','🔥🔥','1','🚀 abc',null,{}])await req('react',{...ab,id,value},a,400);
+});
+
+test('Android route reset cancels pending work and ignores late callbacks',async()=>{
+ const sent=[];
+ let trusted=true;
+ const bridge=audioBridge(s=>sent.push(s),()=>trusted,24);
+ const pending=bridge.api.setRoute('3');
+ const reset=bridge.api.reset();
+ await assert.rejects(pending,/ended/);
+ assert.deepEqual(sent,['audio:1:3','audio:2:reset']);
+ bridge.receive('audio:1:ok');bridge.receive('audio:2:ok');
+ assert.equal(await reset,'ok');
+ trusted=false;await assert.rejects(bridge.api.reset(),/Unavailable/);
+ assert.equal(sent.length,2);
+ await audioBridge(()=>assert.fail('Legacy shell received reset'),()=>true,23).api.reset();
+});
+test('Android 2.4 isolates routing, foreground service, PiP and proximity cleanup',()=>{
+ const java=name=>readFileSync('android/'+name+'.java','utf8');
+ const launcher=java('Launcher'),audio=java('CallAudio'),service=java('CallService');
+ assert.doesNotMatch(launcher,/addJavascriptInterface/);
+ assert.match(launcher,/port!=channel\|\|!inside\(\)/);
+ assert.match(launcher,/waitingVideoConnected&&live&&videoCall/);
+ assert.match(launcher,/waitingVideoConnected=false;\s*if\(connectedVideo\)autoPip\(false\)/);
+ assert.ok(launcher.includes('stopService(new Intent(this,CallService.class))'));
+ assert.match(service,/FOREGROUND_SERVICE_TYPE_MICROPHONE\|\(video\?ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA:0\)/);
+ assert.match(audio,/if\(ear&&!sco\)/);
+ assert.match(audio,/clearCommunicationDevice\(\)/);
+ assert.equal(audioOrigin(24,'https://heshlynk.heshlynk.workers.dev','/'),true);
+});
+
+test('Android 12+ confirms the actual route and cleans up its listener on reset',()=>{
+ const src=readFileSync('android/CallAudio.java','utf8');
+ assert.ok(src.includes('audio.addOnCommunicationDeviceChangedListener'));
+ assert.ok(src.includes('device.getId()==wanted'));
+ assert.ok(src.includes('audio.removeOnCommunicationDeviceChangedListener'));
+ assert.ok(src.includes('if(cancelSelection!=null)cancelSelection.run()'));
+ const calls=readFileSync('heshlynk/calls.js','utf8');
+ assert.match(calls,/HeshlynkAudio\?\.reset[\s\S]{0,80}nativeCall\?\.\('end'\)/);
 });

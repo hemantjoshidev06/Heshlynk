@@ -41,3 +41,8 @@ The server handles account details, contacts, delivery metadata and reactions. M
 
 Keep deployment credentials and signing keys outside the repository. See the [configuration template](.env.example) and [third-party notices](THIRD-PARTY.md).
 
+## Android 2.4 (build 24)
+
+Install the [signed APK](android/Heshlynk.apk) over 2.3. The Android shell uses an origin-checked WebMessagePort. The Sound menu lists available routes. Android 12 and later use communication devices. Older phones use speakerphone, wired priority and Bluetooth SCO. A route reset cancels unfinished switches at hangup.
+
+Voice calls use a microphone foreground service and can turn off the screen at the earpiece on supported phones. Video adds the camera service type and system picture-in-picture for connected calls. See [Android setup and device tests](android/README.md).

@@ -248,12 +248,12 @@ export function calling({nativeCall,api,crypt,me,quiet,toast,ding,avatar,refresh
     const button=document.createElement('button');button.textContent=route.label||route.name;
     button.onclick=async()=>{
      try{await (bridge.setRoute||bridge.selectRoute).call(bridge,route.id);panel.hidden=true}
-     catch{toast('Sound route unavailable.')}
+     catch{if(active===c)toast('Sound route unavailable.')}
     };
     panel.append(button);
    }
    panel.hidden=false;
-  }catch{toast('Sound routes unavailable.')}
+  }catch{if(active===c)toast('Sound routes unavailable.')}
  };
  function show(c,incoming){
   $('callPortrait').replaceChildren(avatar(c.person));
@@ -269,7 +269,9 @@ export function calling({nativeCall,api,crypt,me,quiet,toast,ding,avatar,refresh
  }
  function stop(notify=true){
   const c=active;if(!c)return;
-  active=null;nativeCall?.('end');document.documentElement?.removeAttribute?.('data-pip');lastEnded=c.id;c.stopRing?.();clearTimeout(c.timeout);clearInterval(c.clock);
+  active=null;
+  globalThis.window?.HeshlynkAudio?.reset?.()?.catch(()=>{});
+  nativeCall?.('end');document.documentElement?.removeAttribute?.('data-pip');lastEnded=c.id;c.stopRing?.();clearTimeout(c.timeout);clearInterval(c.clock);
   c.pc?.close();c.stream?.getTracks().forEach(t=>t.stop());
   remote.onplaying=remote.onresize=null;
   local.srcObject=remote.srcObject=null;

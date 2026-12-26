@@ -1,6 +1,6 @@
 // The browser build keeps ordinary blob downloads. Only Android's dedicated
 // WebView gets the origin-bound port for the system Save As picker.
-export function audioBridge(send,trusted){
+export function audioBridge(send,trusted,build=24){
  let serial=0;
  const pending=new Map();
  function request(action){
@@ -14,7 +14,16 @@ export function audioBridge(send,trusted){
  }
  const api=Object.freeze({
   listRoutes:()=>request('list'),
-  setRoute:id=>/^[0-9]{1,10}$/.test(String(id))?request(String(id)):Promise.reject(Error('Invalid route.'))
+  setRoute:id=>/^[0-9]{1,10}$/.test(String(id))?request(String(id)):Promise.reject(Error('Invalid route.')),
+  reset(){
+   if(!trusted())return Promise.reject(Error('Unavailable outside Heshlynk.'));
+   for(const job of pending.values()){
+    clearTimeout(job.timer);job.reject(Error('Call ended.'));
+   }
+   pending.clear();
+   // Legacy shells release their route as part of call:end.
+   return build>=24?request('reset'):Promise.resolve();
+  }
  });
  return {api,receive:data=>{
   const match=/^audio:(\d+):(.+)$/.exec(data),job=pending.get(match?.[1]);
@@ -39,7 +48,7 @@ export function androidFiles(notice){
   const trusted=()=>window===window.top&&audioOrigin(build,location.origin,location.pathname);
   let audio;
   if(build>=22&&trusted()){
-   audio=audioBridge(data=>port.postMessage(data),trusted);
+   audio=audioBridge(data=>port.postMessage(data),trusted,build);
    window.HeshlynkAudio=audio.api;
    save.call=state=>{if(trusted())port.postMessage('call:'+state)};
   }
