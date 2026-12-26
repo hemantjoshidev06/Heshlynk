@@ -1,0 +1,1 @@
+ALTER TABLE devices ADD COLUMN native_signal TEXT NOT NULL DEFAULT '';

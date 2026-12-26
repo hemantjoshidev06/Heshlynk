@@ -1,0 +1,48 @@
+# Heshlynk on Android
+
+Heshlynk.apk is a signed Android package for app.heshlynk.messenger, version 2.3 (23). Install it over the existing version. The new layout extends behind system bars on Android 11 and newer. Earlier Android versions use theme-matched bar colors. It opens the production HTTPS site in a dedicated Android System WebView, with no browser on startup or fallback tab. A deliberate tap on an external HTTP link can open another app. Connection failures present a retry button. The app needs an up-to-date Android System WebView.
+
+The WebView has its own session, so sign in once with your existing email or username and password. Contact and message history syncs from the same server. Earlier browser-only attachments, drafts, wallpapers, app lock, notes and settings stored on the device are still in the previous browser. For older media use Back up this chat in that browser and Open encrypted backup in the app. Do not clear the browser's storage. An exported backup opens separately.
+
+The launcher requests microphone and camera permissions when needed for voice messages and calls. Uploads and exports use the Android document picker. No broad file access is requested. Browser-based Google sign-in is unavailable inside the WebView.
+
+## Cloudflare transition
+
+Build 23 opens https://heshlynk.heshlynk.workers.dev/ directly. The system notification service and package updater use the same HTTPS origin. Keep the original release feed available to older builds. The audio bridge checks the exact origin for each build.
+
+Before updating from 2.2 or earlier, finish queued sends, save drafts, download important files and use Back up this chat. WebView storage is separate for each website. After the upgrade sign in again, re-enable notifications, set up the PIN, hidden chats and locks again and recheck contact security codes. Server history remains in the same account. The update does not transfer local credentials or device-only files between websites.
+
+## Updates
+
+Install 2.3 over your existing APK once. For future releases open Settings → App updates → Check now → Update Heshlynk. Android may ask to review permission for Heshlynk to request installs. The [system package installer](https://developer.android.com/reference/android/content/pm/PackageInstaller) asks you to confirm the update. Canceling leaves the current version installed. No file manager, storage permission or browser is needed after 1.8.
+
+The installer fetches only the fixed HTTPS release metadata and APK, with no redirects. It checks the length, SHA-256 digest, app ID, higher version code, version name and signing identity before staging a private Android installation session. Never rotate the signing certificate on this feed. Build the signed APK first and then run assemble.mjs to regenerate release.json. Keep versionCode strictly increasing. The app reports the installed Android version automatically.
+
+For a local download check with JDK 17, compile ReleaseFile.java and tests/ReleaseFileTest.java into a temporary class directory, then run app.heshlynk.messenger.ReleaseFileTest with Heshlynk.apk as the first argument.
+
+## Background alerts
+
+Open Settings → Notifications and select **Message notifications** or **Call ringtone**. Allow notifications when prompted. Android 8 and newer use separate [notification channels](https://developer.android.com/develop/ui/compose/notifications/channels). On Android 7 the Sound screen is device-wide. App-level notification permission, channel importance, Android Do Not Disturb, battery restrictions and chat mutes still apply. Reopen the app after a force-stop or reboot.
+
+The user-enabled [remote messaging foreground service](https://developer.android.com/develop/background-work/services/fgs/service-types#remote-messaging) follows live incoming calls even if the wake marker is stale. Android 12 and newer use [CallStyle](https://developer.android.com/reference/android/app/Notification.CallStyle). Older versions use action buttons. Answer opens Heshlynk for the matching live call and still requires app unlock and microphone or camera permission. Decline has a short-lived effect on that specific incoming call. A scoped device proof can only decline a matching incoming call while ringing, fetch alert packets and acknowledge delivery. It cannot answer, retrieve chat history or mark a message read.
+
+Updated senders seal a short excerpt using a distinct HKDF notification key. The excerpt is bound to its sender, recipient, nonce and original ciphertext. The Worker stores this sealed excerpt only in the temporary delivery queue. The Android receiver keeps eligible local names and notification keys in a directory encrypted by [Android Keystore](https://developer.android.com/privacy-and-security/keystore). The service has no app session or chat decryption key. A PIN disables the preview directory. Locked phones receive generic alerts. View-once, expiring, edited and older messages omit text. Android controls how notifications appear on the lock screen. The web app uses generic browser alerts.
+
+## Android 2.2 calls
+
+Open **Sound** during an answered call. The two asynchronous methods on HeshlynkAudio use the existing origin-bound channel. listRoutes() resolves to a JSON string of id and label records. setRoute(id) rejects invalid or unavailable selections. The activity checks the current page and channel before handling commands. No Bluetooth names or addresses are sent. Android 12+ uses [communication devices](https://developer.android.com/reference/android/media/AudioManager#setCommunicationDevice(android.media.AudioDeviceInfo)). Nearby devices permission is requested only if the platform denies the audio operation for lack of Bluetooth access.
+
+On Android 7–11 the speakerphone switch selects loudspeaker or system default. A wired headset takes priority over the earpiece. Bluetooth uses [SCO](https://developer.android.com/reference/android/media/AudioManager#startBluetoothSco()) with a connected broadcast and a seven-second timeout. Individual headset selection depends on Android on these versions. The [proximity lock](https://developer.android.com/reference/android/os/PowerManager#PROXIMITY_SCREEN_OFF_WAKE_LOCK) is limited to voice calls on the earpiece on supported devices.
+
+After capture permission, a separate [foreground service](https://developer.android.com/develop/background-work/services/fgs/service-types) keeps microphone and, for video, camera access during multitasking. The WebView still owns the WebRTC connection. Force-stopping, killing the renderer or removing the task can end calls. Connected video calls use [system picture-in-picture](https://developer.android.com/develop/ui/views/picture-in-picture) on supported Android 8+ devices with permission. Android 12+ uses automatic entry. The compact layout hides chat and controls. A minimized private call keeps its avatar until Peek.
+
+Test both directions on two phones. Try wired and Bluetooth connect, disconnect, denied permission, earpiece proximity and speaker. Press Home during voice and video, check two-way audio, PiP and return, then hang up remotely. Check the microphone indicator and ongoing notification disappear. Repeat with the notification Answer and Decline actions and verify message previews, quiet hours and custom ringtones.
+
+## Build a release
+
+1. Install a JDK 17 and the Android SDK platform 35 and Windows build tools 35.0.0. Set JAVA_HOME, add the JDK bin to PATH and set ANDROID_HOME. Use a developer-owned Android signing keystore outside the repository, with alias heshlynk. Keep the same signing key for future updates. Back it up securely.
+2. For a new origin, update the fixed host in Launcher.java. Choose a unique application ID for an independent build. Update the manifest, Java package, asset links and checks together. Increase versionCode for updates.
+3. Set the process variable HESHLYNK_KEY_PASS from your secure credential store. The release command in PowerShell is `./android/build.ps1 -Store 'C:\path\to\release.p12'`. The script compiles the activity using the Android SDK, signs and verifies the APK, and checks the public certificate fingerprint against assetlinks.json. For a new independent package, replace the expected fingerprint with the new key's value. No private signing material belongs in the project or ZIP.
+4. Run `node assemble.mjs` from the repository root. The published origin should serve /.well-known/assetlinks.json over HTTPS without redirects. The signed file is at /Heshlynk.apk. For an independent review use [apksigner verify](https://developer.android.com/tools/apksigner) with --verbose --print-certs. Verify the fingerprint against the expected release key.
+
+The launcher has no external Android library dependencies.

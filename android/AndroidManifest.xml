@@ -1,0 +1,38 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.heshlynk.messenger" android:versionCode="23" android:versionName="2.3">
+ <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35"/>
+ <uses-permission android:name="android.permission.INTERNET"/>
+ <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+ <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+ <uses-permission android:name="android.permission.CAMERA"/>
+ <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+ <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+ <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+ <uses-permission android:name="android.permission.VIBRATE"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>
+ <uses-feature android:name="android.hardware.camera" android:required="false"/>
+ <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
+ <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+ <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
+ <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+ <uses-permission android:name="android.permission.WAKE_LOCK"/>
+ <uses-feature android:name="android.hardware.bluetooth" android:required="false"/>
+ <application android:label="Heshlynk" android:icon="@drawable/mark" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="false" android:enableOnBackInvokedCallback="true" android:hardwareAccelerated="true">
+  <activity android:name=".AnswerActivity" android:exported="false" android:noHistory="true" android:theme="@android:style/Theme.NoDisplay" android:excludeFromRecents="true"/>
+  <activity android:name=".UpdateActivity" android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|screenLayout|uiMode"/>
+  <receiver android:name=".UpdateActivity$Result" android:exported="false"/>
+  <service android:name=".MessageService" android:foregroundServiceType="remoteMessaging" android:exported="false" android:stopWithTask="false"/>
+  <service android:name=".CallService" android:foregroundServiceType="microphone|camera" android:exported="false" android:stopWithTask="true"/>
+  <activity android:name=".Launcher" android:supportsPictureInPicture="true" android:resizeableActivity="true" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|screenLayout|uiMode">
+   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+   <intent-filter>
+    <action android:name="android.intent.action.VIEW"/>
+    <category android:name="android.intent.category.DEFAULT"/>
+    <category android:name="android.intent.category.BROWSABLE"/>
+    <data android:scheme="heshlynk" android:host="inbox"/>
+   </intent-filter>
+  </activity>
+ </application>
+</manifest>

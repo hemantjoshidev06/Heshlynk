@@ -1,0 +1,1 @@
+{"name":"heshlynk","version":"1.0.0","private":true,"type":"module","engines":{"node":">=24"},"scripts":{"build":"node assemble.mjs","test":"node --test checks.mjs","start":"node preview.mjs","restore-check":"node portable-backup.mjs check"}}

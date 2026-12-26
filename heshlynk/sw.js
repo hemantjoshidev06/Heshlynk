@@ -1,0 +1,55 @@
+importScripts('/alerts.js');
+const v='heshlynk-__HESH_BUILD__';
+self.addEventListener('install',e=>e.waitUntil(caches.open(v).then(c=>c.addAll(['/','/mark.svg','/alerts.js','/alerts.html','/enable-alerts.js','/app.css','/refresh.css','/default.css','/interactions.css','/extras.css','/portrait.js','/android.js','/media.js','/desk.js','/help.js','/provider.js','/updates.js','/ink.js','/match.js','/relay.css','/finish.css','/polish.css','/inbox.css','/inbox.js','/motion.js','/quotes.js','/groups.js','/nearby.js','/qr-code.js','/qr-read.js','/studio.js','/composition.js','/delivery.js','/app.js','/byte.js','/gestures.js','/byte.css','/anton.woff2','/archivo-black.woff2','/space-mono.woff2','/crypto.js','/calls.js','/call-window.js','/192.png','/512.png','/maskable.png','/manifest.webmanifest'])).then(()=>self.skipWaiting())));
+self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('heshlynk-')&&k!==v).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
+self.addEventListener('fetch',e=>{
+ const u=new URL(e.request.url);
+ if(e.request.method==='GET'&&u.origin===self.location.origin&&!u.search&&u.pathname!=='/release.json'&&u.pathname!=='/Heshlynk.apk'&&u.pathname!=='/google'&&u.pathname!=='/callback')
+  e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));
+});
+async function noticeRequest(op,proof,ids){
+ const r=await fetch('/api',{method:'POST',redirect:'error',credentials:'omit',cache:'no-store',
+  headers:{'Content-Type':'application/json'},body:JSON.stringify({op,proof,ids,ringState:true}),signal:AbortSignal.timeout(6500)});
+ if(!r.ok)throw Error('Background delivery unavailable');
+ return r.json();
+}
+async function receive(){
+ let info,proof;
+ try{
+  const sub=await self.registration.pushManager.getSubscription();
+  if(sub){
+   proof=await self.heshAlerts.pushIdentity(sub);
+   info=await noticeRequest('alertInbox',proof);
+  }
+ }catch{/* Keep generic alerts working for older subscriptions and transient failures. */}
+ const count=info?.packets?.length||0;
+ const notice=self.registration.showNotification('Heshlynk',{
+  body:info?.call?(info.video?'Incoming video call':'Incoming voice call'):count===1?'New message':count>1?'You have new messages':'New activity in Heshlynk',
+  icon:'/192.png',tag:info?.call?'heshlynk-call':'heshlynk',renotify:!info?.quiet,silent:!!info?.quiet,data:{android:!!info?.android}
+ });
+ // A successful push POST is not proof of receipt. Acknowledge only ciphertext
+ // actually downloaded by this worker, without changing read status or presence.
+ const ack=async()=>{
+  for(let i=0;i<5&&info?.packets?.length;i++){
+   const ids=info.packets.filter(x=>Number.isSafeInteger(x.id)&&typeof x.body==='string'&&x.body.length>36).map(x=>x.id);
+   if(!ids.length)break;
+   await noticeRequest('alertAck',proof,ids);
+   if(ids.length<12||i===4)break;
+   info=await noticeRequest('alertInbox',proof);
+  }
+ };
+ await Promise.all([notice,ack().catch(()=>{})]);
+}
+async function wakeClients(){
+ const windows=await self.clients.matchAll({type:'window'});
+ for(const client of windows)if(client.visibilityState==='visible')client.postMessage('heshlynk:activity');
+}
+self.addEventListener('push',e=>e.waitUntil(Promise.all([receive(),wakeClients().catch(()=>{})])));
+self.addEventListener('notificationclick',e=>{
+ e.notification.close();
+ if(e.notification.data?.android){e.waitUntil(clients.openWindow('/alerts.html'));return}
+ e.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(all=>{
+  const inbox=all.find(c=>new URL(c.url).pathname==='/');
+  return inbox?inbox.focus():clients.openWindow('/');
+ }));
+});

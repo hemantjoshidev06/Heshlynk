@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#063d39"><meta name="referrer" content="no-referrer">
+<title>Heshlynk notifications</title><link rel="icon" href="/mark.svg">
+<link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/extras.css">
+<script src="/alerts.js" defer></script><script src="/enable-alerts.js" defer></script>
+</head><body class="alertPage">
+<section class="alertCard">
+<div class="brand"><img src="/mark.svg" alt="" width="36" height="36">Heshlynk</div>
+<h1 id="title">Get message alerts</h1>
+<p id="note">Allow notifications on this phone so you can hear about new messages when the app is closed. Alerts hide names and message text.</p>
+<p id="details">Only continue if you opened this page from your own Heshlynk app. This browser receives encrypted messages for delivery confirmation. It gets no sign-in or chat keys.</p>
+<button type="button" class="primary wide" id="enable">Allow notifications</button>
+<p role="status" id="result"></p>
+<a class="primary wide" id="launch" hidden href="intent://inbox#Intent;scheme=heshlynk;package=app.heshlynk.messenger;end">Open Android app</a>
+<a class="plain wide" id="browser" href="/" hidden>Open Heshlynk in browser</a>
+</section></body></html>

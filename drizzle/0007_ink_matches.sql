@@ -1,0 +1,1 @@
+ALTER TABLE ink ADD COLUMN match_state TEXT;

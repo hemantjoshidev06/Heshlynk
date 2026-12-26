@@ -1,0 +1,109 @@
+/* The room and the live preview share the same paint. */
+[data-palette=ocean]{
+ --paint:#125d65;
+ --light:radial-gradient(ellipse at 5% 92%,#81c0b5,transparent 54%),radial-gradient(ellipse at 100% 10%,#a7cde1,transparent 64%),linear-gradient(150deg,#dae7dd,#bcdfd7);
+ --dark:radial-gradient(ellipse at 5% 92%,#115059,transparent 58%),radial-gradient(ellipse at 100% 10%,#1a4457,transparent 64%),linear-gradient(150deg,#0e2931,#0a1e28)
+}
+[data-palette=matcha]{
+ --paint:#4a6323;
+ --light:radial-gradient(ellipse 78% 75% at 104% 105%,#b6c992 60%,#b6c99200 60.5%),linear-gradient(143deg,#d1d7ae,#f2e8c8 60%,#cdd7aa);
+ --dark:radial-gradient(ellipse 78% 75% at 104% 105%,#304428 60%,#30442800 60.5%),linear-gradient(143deg,#17281a,#343523 60%,#24321f)
+}
+[data-palette=ember]{
+ --paint:#923f57;
+ --light:radial-gradient(ellipse at 94% 20%,#f6c6ac,transparent 55%),radial-gradient(ellipse at 12% 94%,#d8a4bc,transparent 55%),linear-gradient(140deg,#ddbfcc,#f2dbce);
+ --dark:radial-gradient(ellipse at 94% 20%,#652f34,transparent 55%),radial-gradient(ellipse at 12% 94%,#4a233d,transparent 55%),linear-gradient(140deg,#2e1e2a,#26161f)
+}
+[data-palette=denim]{
+ --paint:#364d8e;--light:linear-gradient(122deg,#92aec650 18%,transparent 18.2% 77%,#f7faf738 77.2%),linear-gradient(153deg,#a2b4d4,#d8dfed 51%,#a4b6ce);
+ --dark:linear-gradient(122deg,#293b5660 18%,transparent 18.2% 77%,#07173542 77.2%),linear-gradient(153deg,#1b2441,#233751 51%,#101c36)
+}
+#groups{min-height:40px;position:relative;gap:5px;font-size:.88rem;padding:0 10px;border-radius:16px;color:inherit}
+#groups svg{width:18px}
+#groups.groupNews:after{position:absolute;top:3px;right:2px;content:"";width:9px;height:9px;border-radius:50%;background:var(--accent);border:2px solid var(--card)}
+aside .pad .row{gap:5px}
+aside .pad h1{margin-right:auto}
+#list .contact{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+@media(min-width:741px),(max-width:380px){
+ html #add{font-size:0!important;gap:0!important;width:42px;padding-inline:0!important}
+ html #add svg{width:21px}
+}
+html:root #modal.fullPage{
+ /* The APK consumes WindowInsets before the WebView sees them. Browser and
+    native values describe the same space, so only reserve it once. */
+ --page-top:max(var(--phone-top,0px),env(safe-area-inset-top,0px));
+ --page-bottom:max(var(--phone-bottom,0px),env(safe-area-inset-bottom,0px));
+ margin:0;position:fixed;inset:0;max-width:none;width:100%;height:100%;height:100dvh;max-height:100dvh;
+ border-radius:0;box-shadow:none;border:0;background:var(--bg);padding:0 max(16px,calc((100vw - 680px)/2)) max(28px,var(--page-bottom));
+ overscroll-behavior:contain;scrollbar-width:thin
+}
+html:root #modal.fullPage::backdrop{background:var(--bg);backdrop-filter:none}
+/* Keep the reserved area on the sticky header so it survives scrolling.
+   Assist already pads its own panel, including when opened from Settings. */
+html:root #modal.fullPage:not(.assistantPanel){
+ scroll-padding-top:calc(var(--page-top) + 76px)
+}
+html:root #modal.fullPage:not(.assistantPanel)>header{
+ position:sticky;top:0;flex:none;z-index:5;background:var(--bg);
+ padding:calc(var(--page-top) + 14px) 0 13px
+}
+html:root #modal.fullPage #close{background:var(--card);box-shadow:0 0 0 1px var(--line)}
+#modal.fullPage h2{font-size:clamp(1.35rem,4vw,1.72rem);letter-spacing:-.04em}
+#modal.settingsHome #content>.contact{border-radius:22px;background:linear-gradient(110deg,var(--card),var(--tint));box-shadow:inset 0 0 0 1px var(--line);margin-bottom:16px}
+#modal.settingsHome .sectionTitle{color:var(--mute);font-size:.82rem;font-weight:650;margin:24px 10px 9px;letter-spacing:.025em}
+html:root #modal.settingsHome #content>:is(.line,.setting){
+ background:var(--card);padding:6px 16px;min-height:56px;border-radius:5px;margin-block:2px;border:none
+}
+html:root #modal.settingsHome #content>.sectionTitle+.line{border-radius:18px 18px 5px 5px}
+html:root #modal.settingsHome #content>.line:is(:has(+.sectionTitle),:last-child){border-radius:5px 5px 18px 18px}
+#modal.settingsHome #content>.line:not(.danger):after{content:'';width:7px;height:7px;border-top:1.7px solid var(--mute);border-right:1.7px solid var(--mute);rotate:45deg;margin-left:auto;flex-shrink:0}
+#modal.settingsHome #content>.line svg{background:var(--tint);color:var(--accent)}
+#modal .storageMeter{border-radius:18px;background:var(--card);margin-bottom:14px;padding:19px;border:1px solid var(--line)}
+.storageMeter .detail,.storageMeter .meterTitle{display:block}
+.storageMeter progress{width:100%;height:10px;accent-color:var(--brand)}
+#modal .swatches{gap:7px}
+#modal .swatches button{background:var(--card);color:var(--ink);padding:5px;gap:7px}
+#modal .swatches [aria-pressed=true]{border-color:var(--accent);font-weight:700}
+#modal .chip{background:var(--base)}
+#modal.themeEditor .sample{box-shadow:inset 0 0 0 1px var(--line);padding:20px;border-radius:22px}
+.qrPaper,.qrVideo{display:block;width:min(100%,400px);margin:14px auto;border-radius:18px;object-fit:cover;aspect-ratio:1;image-rendering:pixelated}
+.qrVideo{background:#132627;image-rendering:auto}
+.qrName{text-align:center}
+.qrTools,.groupHeading,.groupForm{display:flex;gap:8px;align-items:center;margin:12px 0}
+.qrTools button{flex:1}
+.roster{background:var(--card);border-radius:18px;padding:6px 12px;margin:12px 0;overflow-wrap:anywhere}
+.roster .line:last-child{border:0}
+.roster .line[aria-pressed=true]{background:var(--tint);border-radius:12px}
+.roster .line[aria-pressed=true]:after{content:'✓';margin-left:auto;color:var(--accent)}
+.groupView[open],.groupView #content,.groupLog,.nearbyFeed{display:flex;flex-direction:column;min-height:0}
+html:root #modal.groupView{padding-bottom:calc(8px + var(--page-bottom))}
+.groupView #content,.groupLog{flex:1}
+.groupHeading{justify-content:space-between;margin:0 0 6px}
+.groupHeading button{overflow-wrap:anywhere;min-width:0}
+.groupHeading button:first-child{flex-shrink:0}
+.groupLog,.nearbyFeed{overflow:auto;gap:10px;padding:12px 5px;overscroll-behavior:contain}
+.nearbyFeed{max-height:32dvh}
+.groupLog .bubble,.nearbyFeed .bubble{overflow-wrap:anywhere;white-space:pre-wrap;background:var(--card);max-width:85%}
+.groupLog .mine,.nearbyFeed .mine{background:var(--tint);align-self:flex-end}
+.groupLog .meta,.groupLog .tag{margin:3px 0;display:block}
+.groupForm{margin:6px 0}
+.groupForm textarea{margin:0;flex:1;min-width:0}
+.groupStatus:empty{display:none}
+#room[data-scrolled]>header,aside[data-scrolled] .pad{box-shadow:0 5px 10px #0013100d;z-index:1}
+@media(prefers-reduced-motion:no-preference){
+ :root:not([data-still]) #modal.settingsHome #content>.line:nth-child(-n+9){animation:intoRow .22s ease-out both}
+ :root:not([data-still]) #modal.settingsHome #content>.line:nth-child(n+6){animation-delay:40ms}
+ :root:not([data-still]) :is(#groups,#add,#tabs button,.swatches button,.roster button,#modal .line){transition:scale .15s ease,background-color .18s,border-color .18s}
+ :root:not([data-still]) :is(#groups,#add,#tabs button,.swatches button,.roster button,#modal .line):active{scale:.977}
+ :root:not([data-still]) .nearbyFeed .bubble:last-child{animation:intoRow .2s ease-out}
+ :root:not([data-still]) :is(#room>header,aside .pad){transition:box-shadow .18s}
+ :root:not([data-still]) #typing:not(:empty){animation:typingIn .24s ease-out}
+
+}
+@keyframes intoRow{from{opacity:.45;translate:0 6px}}
+@keyframes typingIn{from{opacity:0;translate:-5px 0}}
+
+.securityNotice{display:flex;align-items:center;gap:10px;flex:none;overflow-wrap:anywhere;background:var(--card);color:var(--ink);border-inline-start:3px solid var(--accent);padding:10px 14px;font-size:.91rem;line-height:1.42}
+.securityNotice[hidden]{display:none}
+.groupView .securityNotice{margin:6px 0;border-radius:10px;background:var(--tint)}
+#reviewKey{flex:none;font-weight:700}

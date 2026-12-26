@@ -1,0 +1,254 @@
+/* The base layout and color variables still belong to app.css and refresh.css.
+   This layer is for default-mode surfaces. Custom wallpapers keep their palette. */
+:root{
+ --pine:#063d39;--evergreen:#07594e;--foam:#b5ecda;
+ --elevation:0 1px 3px #0a292509,0 14px 50px #16372e0d
+}
+:root:not([data-mode=byte],[data-mode=night]){
+ --card:light-dark(#f4f7f4,#162327);
+ --surface:light-dark(#e8efeb,#1e3034);
+ --bg:light-dark(#dae5e0,#0c161a);
+ --line:light-dark(#d8e2dd,#2d4347);
+ --ink:light-dark(#132f2e,#e4f0ec);
+ --mute:light-dark(#4c6563,#abc3c0)
+}
+html:root:not([data-mode=byte])[data-accent=jade]{--brand:#08695b}
+/* Sign-in */
+#gate{background:linear-gradient(132deg,var(--bg),var(--surface));padding:clamp(20px,5vw,88px);display:flex}
+.entry{display:grid;grid-template-columns:46fr 54fr;width:min(100%,1030px);min-height:min(620px,88dvh);flex:none;
+ margin:auto;border-radius:32px;background:var(--card);box-shadow:0 2px 5px #10382c0a,0 28px 90px #082d2420}
+#gate .mast{
+ display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:32px;
+ padding:clamp(30px,4vw,54px);border:0;border-radius:32px 0 0 32px;overflow:hidden;color:#edfff9;
+ background:linear-gradient(157deg,#092c30 0%,#073d38 52%,#0a6353 100%)
+}
+#gate .brand{font-size:1.65rem;gap:12px}
+#gate .brand img{width:42px;height:42px}
+#gate .intro p{font-size:clamp(2.38rem,4.35vw,3.45rem);letter-spacing:-.056em;line-height:1.1;font-weight:620;color:#f4fcf9;margin:0}
+#gate .intro em{color:var(--foam);font-family:Georgia,'Times New Roman',serif;font-weight:400;letter-spacing:-.046em;display:block;margin-top:3px}
+#gate #privacy{color:#ddf8ef;font-weight:550;gap:9px;font-size:.93rem;border:1px solid #c1f7e248;border-radius:24px;padding:0 17px}
+#gate #privacy:hover{background:#d5fded14;color:white}
+#privacy svg{height:18px;width:18px}
+.entryForm{min-width:0;padding:clamp(36px,5vw,78px) clamp(25px,5vw,78px) 26px;display:flex;flex-direction:column}
+#gate .login{width:100%;max-width:396px;box-shadow:none;background:none;border:0;border-radius:0;padding:0;margin:auto}
+#gate .login h1{font-size:2.25rem;letter-spacing:-.049em;line-height:1.2;color:var(--ink)}
+#gate #hint{font-size:1rem;margin:8px 0 28px}
+#gate .login label{margin-top:18px;font-weight:580}
+#gate .login input{margin-top:8px;min-height:51px;background:var(--surface);border-radius:13px;border:1px solid transparent;padding-left:15px}
+#gate .login input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--tint)}
+#gate #submit{min-height:51px;letter-spacing:-.01em;margin-top:26px;font-size:1.02rem;border-radius:14px;box-shadow:0 6px 14px #1147381c}
+#gate .switch{margin-top:14px}
+#gate #switch{font-weight:650}
+#gate footer{align-self:center;padding:24px 0 0;justify-content:center;text-align:center;font-size:.82rem;gap:7px}
+@media(max-width:780px){
+ #gate{padding:0;background:var(--card)}
+ .entry{display:flex;flex-direction:column;min-height:100dvh;width:100%;border-radius:0;margin:0;box-shadow:none}
+ #gate .mast{border-radius:0;display:grid;grid-template-columns:1fr auto;padding:max(22px,env(safe-area-inset-top)) 24px 46px;gap:clamp(22px,5dvh,50px) 8px}
+ #gate .brand{font-size:1.4rem;gap:8px}
+ #gate .brand img{width:36px;height:36px}
+ #gate #privacy{padding:0 10px;font-size:.81rem;gap:6px;min-height:38px}
+ #gate .intro{grid-column:1/-1;grid-row:2}
+ #gate .intro p{font-size:clamp(2.02rem,8vw,2.7rem)}
+ .entryForm{margin-top:-22px;flex:1;background:var(--card);border-radius:25px 25px 0 0;padding:26px clamp(22px,6vw,44px) max(20px,env(safe-area-inset-bottom))}
+ #gate .login h1{font-size:1.9rem}
+ #gate #hint{margin-bottom:19px}
+ #gate footer{padding-top:20px}
+}
+@media(max-width:365px){
+ #gate .mast{padding-inline:15px}
+ #gate #privacy{font-size:.75rem}
+ #gate #privacy svg{display:none}
+}
+@media(max-height:710px) and (max-width:780px){
+ #gate .intro{display:none}
+ #gate .mast{padding-block:19px 42px}
+ .entryForm{padding-top:21px}
+}
+@media(min-width:781px) and (max-width:960px){
+ #gate{padding:24px}
+ #gate .mast{padding:28px}
+}
+/* The main inbox has a compact, continuous header. */
+html:root:not([data-mode=byte]){
+ & main{background:var(--bg)}
+ & aside{background:var(--card);border:0;isolation:isolate}
+ & aside header,& .pad{background:var(--pine);color:#f5fff9}
+ & aside header{border:0;padding:18px 20px 8px;min-height:68px;gap:6px}
+ & aside header button{background:#f2fffa14;border:1px solid #daf5ef1a;color:#def6ee;min-width:42px;padding:0;min-height:42px}
+ & aside header button:hover,& #settings:hover{color:white;background:#e2fff027}
+ & aside .brand{letter-spacing:-.047em;font-size:1.36rem}
+ & aside .brand img{width:36px;height:36px}
+ & .pad{padding:18px 20px 13px;background:linear-gradient(180deg,var(--pine) 0%,#084d43 72%,#095348)}
+ & #page{font-size:1.95rem;letter-spacing:-.048em;font-weight:650}
+ & #add{background:#bef1de;color:#0b3c33;padding:0 14px;border-radius:15px;min-height:40px;font-size:.9rem;font-weight:650;box-shadow:none;gap:6px}
+ & #add:hover{background:#d2feeb}
+ & .search{margin:17px 0 0;background:#f1fff814;border:1px solid #effff527;color:#c7ebe0;border-radius:14px}
+ & .search input[type=search]{font-size:.98rem;color:white;min-height:45px}
+ & .search input::placeholder{color:#c5e1d9}
+ & .search:focus-within{outline:2px solid #96dfcb;outline-offset:1px}
+ & #tabs{gap:5px;background:none;padding:0;border-radius:0;margin-top:12px;overflow:auto;scrollbar-width:none}
+ & #tabs button{background:none;color:#d0ebe3;border-radius:12px;font-size:.875rem;font-weight:520;padding-inline:9px;min-height:37px;flex:1 0 auto}
+ & #tabs button:hover{background:#ffffff15}
+ & #tabs button[aria-pressed=true]{background:#eff9f3;color:#0b423a;font-weight:650;box-shadow:none}
+ & #list{padding:12px 10px;gap:5px}
+ & #list .contact{border-radius:17px;min-height:79px;padding:11px 12px;gap:13px}
+ & #list .contact:hover{background:var(--surface)}
+ & #list .contact.selected{background:var(--tint);box-shadow:inset 3px 0 var(--accent)}
+ & #list .contact strong{font-weight:650;font-size:1.04rem}
+ & #list .contact small{margin-top:3px}
+ & #list .contact .latest{font-size:.782rem;align-self:center}
+ & #list .contact:has(.count) .latest{color:var(--accent);font-weight:620}
+ & #list .count{font-weight:650;font-size:.79rem}
+ & #list .empty{padding:24px 16px}
+ & #list .empty:before{display:none}
+ & #list .empty h3{font-size:1.24rem;letter-spacing:-.03em}
+ & #list .empty p{font-size:.95rem;line-height:1.5;margin:7px auto 10px;max-width:240px}
+ & #list .empty .plain{font-size:.92rem;font-weight:600}
+ & #nav{background:var(--card);border-color:var(--line);padding:10px 12px max(10px,env(safe-area-inset-bottom));gap:8px}
+ & #nav button{border-radius:15px;min-height:55px;gap:3px;color:var(--mute)}
+ & #nav button[aria-pressed=true]{background:var(--tint);color:var(--accent)}
+ & #nav button[aria-pressed=true] svg{stroke-width:2.25}
+ & #workspace{border-color:var(--line);background:var(--surface)}
+ & #welcome{padding:clamp(24px,5vw,72px);background:linear-gradient(150deg,var(--card),var(--surface) 55%,var(--tint))}
+ & #welcome img{width:66px;margin:0 0 22px}
+ & #welcome h2{font-size:clamp(1.8rem,3.2vw,2.55rem);letter-spacing:-.05em;overflow-wrap:anywhere;max-width:100%}
+ & #welcome p{max-width:350px;margin:10px 0 22px;line-height:1.6;font-size:1.03rem;color:var(--mute)}
+ & #findUser{border-radius:15px;min-height:47px;padding:0 22px}
+ & #copyHandle{font-size:.9rem;margin-top:6px;color:var(--accent)}
+ & #copyHandle svg{width:17px}
+ & #shortlist{display:flex;flex-wrap:wrap;justify-content:center;gap:9px;margin:0 0 22px}
+ & .quickPerson{padding:8px 15px 8px 8px;gap:9px;background:var(--card);border:1px solid var(--line);color:var(--ink);border-radius:24px;max-width:200px}
+ & .quickPerson .avatar{width:33px;height:33px;font-size:.88rem}
+ & .quickPerson span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ & .quickPerson:hover{border-color:var(--accent)}
+ @media(min-width:900px){
+  & main{gap:14px;padding:14px;grid-template-columns:clamp(350px,30vw,440px) minmax(0,1fr)}
+  & aside,& #workspace{border-radius:24px;box-shadow:var(--elevation);overflow:hidden}
+ }
+ @media(min-width:741px) and (max-width:899px){
+  & main{grid-template-columns:320px minmax(0,1fr)}
+  & aside{border-right:1px solid var(--line)}
+ }
+ @media(max-width:740px){
+  & aside header{padding:12px 17px 5px;min-height:59px}
+  & .pad{padding:14px 17px 12px}
+  & #page{font-size:1.83rem}
+  & #list .contact{padding-inline:10px}
+ }
+ @media(max-height:580px){
+  & .pad{padding-block:7px}
+  & #tabs,& .search{margin-top:6px}
+  & aside header{padding-block:5px;min-height:46px}
+  & #nav{padding-block:5px}
+  & #nav button{min-height:44px}
+  & #welcome{overflow:auto;justify-content:flex-start;padding:16px}
+ }
+}
+
+/* Conversation controls */
+html:root:not([data-mode=byte]){
+ & #room:not([data-palette]){background:linear-gradient(165deg,var(--surface),color-mix(in srgb,var(--surface) 68%,var(--tint)))}
+ & #room header{background:var(--card);gap:7px;box-shadow:0 1px 0 var(--line);padding:14px 20px}
+ & #room header #person{gap:11px}
+ & #person strong{font-size:1.08rem;letter-spacing:-.025em;font-weight:660}
+ & #person small{font-size:.865rem}
+ & #person .avatar{width:45px;height:45px}
+ & #room header button:not(#person,#back){background:var(--surface);min-width:43px;color:var(--accent)}
+ & #room header button#more{color:var(--mute);background:none}
+ & #room header button:hover:not(#person){background:var(--tint)}
+ & #room #log{gap:9px;padding:19px max(16px,calc((100% - 830px)/2))}
+ & #room .bubble{line-height:1.47;padding:10px 15px 8px;border-radius:19px 19px 19px 5px;box-shadow:0 1px 3px #0a282610,0 4px 10px #061c1605}
+ & #room .bubble.mine{border-radius:19px 19px 5px 19px}
+ & #room:not([data-palette]) .bubble:not(.mine){background:var(--card)}
+ & #room:not([data-palette]) .bubble.mine{background:var(--brand)}
+ & #room .bubble .body{white-space:pre-wrap}
+ & #room .bubble .meta{gap:7px;font-size:.755rem;line-height:1.35}
+ & #room .bubble.mine .meta{color:#e2eeeb}
+ & #room .meta .read{color:#fff;font-weight:750}
+ & #room .bubble blockquote{border-radius:8px;border-left-width:3px;max-height:6.4rem;overflow:auto}
+ & #room .date{font-size:.79rem;background:var(--card);border-radius:12px;font-weight:550;padding:5px 13px}
+ & #room #draft{outline:none;font-size:1rem;caret-color:var(--accent);min-height:46px;padding:11px 12px;border-radius:16px}
+ & #room #composer{align-items:flex-end;background:var(--card);gap:6px}
+ & #room #composer button{border-radius:16px}
+ & #room #composer:focus-within{box-shadow:0 0 0 1.5px var(--accent),0 4px 12px #102d3010}
+ & #room #attach{background:var(--tint);color:var(--accent)}
+ & #room #attach svg{width:23px;height:23px}
+ & #room #log .empty{padding:12px 18px;background:var(--card);color:var(--mute);font-size:.93rem;border-radius:18px}
+ & #room .bubble[data-letter]{touch-action:pan-y pinch-zoom}
+ & #room .bubble.swipeArmed{outline:2px solid var(--accent);outline-offset:2px}
+ & #room .bubble.swipeArmed:before{content:'Reply';position:absolute;inset:50% auto auto calc(100% + 5px);translate:0 -50%;font-size:.82rem;font-weight:650;padding:6px 8px;border-radius:10px;background:var(--brand);color:white}
+ & #room .bubble.mine.swipeArmed:before{inset:50% calc(100% + 5px) auto auto}
+ @media(hover:hover) and (pointer:fine){
+  & #room .bubble .msgMenu{opacity:0;transition:opacity .17s}
+  & #room .bubble:is(:hover,:focus-within) .msgMenu{opacity:1}
+ }
+ @media(min-width:900px){
+  & #room #composer{border-radius:23px;padding:9px;width:min(95%,846px);margin:10px auto 16px;border:1px solid var(--line);box-shadow:var(--elevation)}
+ }
+ @media(max-width:740px){
+  & #room header{padding:8px 7px;min-height:64px;gap:2px}
+  & #room header #person{gap:8px}
+  & #room header button:not(#person){background:none;min-width:39px;padding:0 8px}
+  & #room header button#back{min-width:31px;padding:0 4px}
+  & #room #person .avatar{width:37px;height:37px;display:grid}
+  & #room #log{padding:14px 12px}
+  & #room #composer{padding:10px 9px max(10px,env(safe-area-inset-bottom))}
+  & #room #draft{background:var(--surface)}
+  & #room .bubble{padding:9px 13px 7px}
+ }
+ @media(max-width:355px){
+  & #room header button:not(#person){min-width:36px}
+ }
+}
+/* Settings */
+.privacyPanel,.restoreNotice{padding:18px;border-radius:17px;background:var(--tint);margin:9px auto 13px}
+.privacyPanel strong{display:flex;align-items:center;gap:8px;font-size:1.05rem;letter-spacing:-.02em}
+.privacyPanel strong svg{color:var(--accent)}
+.privacyPanel p,.restoreNotice p{font-size:.93rem;color:var(--mute);line-height:1.54;margin:7px 0 0}
+.privacyPanel button{margin-top:13px}
+.restoreNotice h3{font-size:1.01rem;letter-spacing:-.01em}
+.restoreNotice p+h3{margin-top:15px}
+html:root:not([data-mode=byte]){
+ & dialog{border:1px solid var(--line);background:var(--card);box-shadow:0 25px 100px #071d2347}
+ & #modal{border-radius:24px;padding:22px;width:min(462px,94%)}
+ & #modal header{background:var(--card);align-items:center;padding-bottom:12px}
+ & #modal header h2{letter-spacing:-.036em;font-size:1.48rem}
+ & #close{border-radius:50%;background:var(--surface);width:40px;height:40px;padding:0}
+ & #content .line{min-height:51px;gap:13px;border:0;border-radius:13px;padding:0 9px}
+ & #content .line:hover{background:var(--surface)}
+ & #content .setting{padding:9px 4px;gap:8px;min-height:56px}
+ & #content .setting select{min-height:40px;border-radius:12px}
+ & #content .setting input[type=checkbox]{
+  appearance:none;margin:0 3px;position:relative;flex:none;width:43px;height:26px;border:0;border-radius:20px;
+  background:color-mix(in srgb,var(--mute) 43%,var(--surface));cursor:pointer
+ }
+ & #content .setting input[type=checkbox]:before{
+  content:'';position:absolute;background:white;top:3px;left:3px;width:20px;height:20px;border-radius:50%;box-shadow:0 1px 4px #0f2a2938;transition:translate .17s
+ }
+ & #content .setting input[type=checkbox]:checked{background:var(--brand)}
+ & #content .setting input[type=checkbox]:checked:before{translate:17px 0}
+ & #content .setting input[type=checkbox]:focus-visible{outline-offset:4px}
+ & #modal.settingsHome #content>.contact{padding:16px;min-height:86px;border-radius:17px;background:linear-gradient(110deg,var(--tint),var(--surface));border:1px solid var(--line)}
+ & #modal.settingsHome #content .line svg{padding:7px;width:34px;height:34px;border-radius:11px;background:var(--tint)}
+ & .modes button{min-height:66px;gap:6px;border-radius:13px}
+ & #modal.toolSheet .tool{border:0;min-height:99px}
+ @media(max-width:540px){
+  & #modal{padding:17px;max-height:94dvh}
+  & #modal.toolSheet{width:100%;padding-bottom:max(17px,env(safe-area-inset-bottom));border-radius:24px 24px 0 0}
+ }
+}
+#list .contact .favoriteMark{display:inline-flex;vertical-align:middle;margin-left:6px;color:var(--accent)}
+#list .favoriteMark svg{height:15px;width:15px;stroke-width:2}
+#list .hasDraft small{color:var(--accent);font-weight:600}
+:root[data-mode=byte] #tabs{overflow:auto;scrollbar-width:none}
+:root[data-mode=byte] #tabs button{flex-shrink:0}
+:root[data-mode=byte] .privacyPanel,:root[data-mode=byte] .restoreNotice{border-radius:2px}
+:root[data-mode=night] aside :is(header,.pad){background:#000}
+:root[data-mode=night] #welcome,:root[data-mode=night] #room:not([data-palette]){background:#000}
+html[data-covered] body>*{visibility:hidden!important}
+html[data-covered] dialog[open]::backdrop{background:#102825;backdrop-filter:none}
+html[data-covered] body{background:#102825}
+@media(forced-colors:active){
+ html:root:not([data-mode=byte]) #content .setting input[type=checkbox]{appearance:auto}
+ html:root:not([data-mode=byte]) #content .setting input[type=checkbox]:before{display:none}
+}
