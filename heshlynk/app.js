@@ -1,6 +1,6 @@
 import './alerts.js';
 import {directRef,directQuote,paintQuote,quoteLoader,unavailable} from './quotes.js';
-import {reportPayload,inviteHandle,inviteLink,searchMatch,searchPages,firstUnread,filters,chatSnippet,chatAccess,searchLabel,includesChat,toggleMember,updateList,previewIdentity,contactContext,cleanName,resolveNames,pollDelay,refreshThread} from './inbox.js';
+import {reportPayload,parseInvite,inviteHandle,inviteLink,searchMatch,searchPages,firstUnread,filters,chatSnippet,chatAccess,searchLabel,includesChat,toggleMember,updateList,previewIdentity,contactContext,cleanName,resolveNames,pollDelay,refreshThread} from './inbox.js';
 import {autoUpdates,androidUpdate} from './updates.js';
 import {androidFiles} from './android.js';
 import {portrait} from './portrait.js';
@@ -291,14 +291,14 @@ $('forgot').onclick=()=>{
  },'primary wide');
  open('Reset password',el('p','detail','Use the key you saved in Settings → Security. Without it or your password we cannot unlock your history. If you are still signed in, back up your chats before signing out.'),email,secret,...(mailEnabled?[get,otp]:[]),password,apply);
 };
-let invited=inviteHandle(location.hash);
+let invited=parseInvite(location.hash);
 function showInvite(){
  $('pendingInvite').hidden=!invited;
- $('pendingInvite').textContent=invited?'Sign in or join to find @'+invited:'';
+ $('pendingInvite').textContent=invited?'Sign in or join to find @'+invited.handle:'';
 }
 showInvite();
 window.addEventListener('hashchange',()=>{
- invited=inviteHandle(location.hash);showInvite();
+ invited=parseInvite(location.hash);showInvite();
  if(ready)renderList();
 });
 function auth(create){
@@ -699,7 +699,7 @@ function findHandle(handle,fp='',camera=false){
  input.value=handle;input.form.requestSubmit();
 }
 function clearInvite(){
- invited='';history.replaceState(history.state,'',location.pathname+location.search);showInvite();renderList();
+ invited=null;history.replaceState(history.state,'',location.pathname+location.search);showInvite();renderList();
 }
 function startCard(box){
  box.classList.add('startCard');
@@ -808,9 +808,9 @@ function renderList(){
  if(groupView){drawGroups(list,q);return}
  groupPanel=null;
  const frag=document.createDocumentFragment();
- if(!page&&!tab&&!q&&invited&&invited!==me.handle){
-  const invite=el('div','contactInvite'),handle=invited;
-  invite.append(button('Find @'+handle,()=>{const fp=location.hash.split('&fp=')[1]||'';clearInvite();findHandle(handle,fp)},'primary','search'),button('Dismiss',clearInvite,'plain'));
+ if(!page&&!tab&&!q&&invited&&invited.handle!==me.handle){
+  const invite=el('div','contactInvite'),{handle,fp}=invited;
+  invite.append(button('Find @'+handle,()=>{clearInvite();findHandle(handle,fp)},'primary','search'),button('Dismiss',clearInvite,'plain'));
   frag.append(invite);
  }
  const found=p=>p&&!isHidden(p)&&(p.name+' '+(p.profileName||'')+' @'+p.handle).toLowerCase().includes(q);

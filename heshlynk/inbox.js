@@ -88,8 +88,12 @@ export function chatSnippet(data,mine){
 }
 
 // A link can bind a username to a key. Only an in-person scan verifies it.
+export function parseInvite(hash){
+ const match=/^#add=([a-z][a-z0-9_]{2,23})(?:&fp=([\w-]{43}))?$/.exec(hash);
+ return match?{handle:match[1],fp:match[2]||''}:null;
+}
 export function inviteHandle(hash){
- return /^#add=([a-z][a-z0-9_]{2,23})(?:&fp=[\w-]{43})?$/.exec(hash)?.[1]||'';
+ return parseInvite(hash)?.handle||'';
 }
 export function inviteLink(handle,origin,fp=''){
  if(inviteHandle('#add='+handle)!==handle||!handle||fp&&!/^[\w-]{43}$/.test(fp))throw Error('Invalid username');

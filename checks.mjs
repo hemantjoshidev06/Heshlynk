@@ -2549,3 +2549,13 @@ test('draft notice ships as static HTML with a stylesheet and no scripts',async(
  assert.doesNotMatch(html,/<script|<style| style=/i);
  assert.equal((await get('/privacy.css')).status,200);
 });
+
+import {parseInvite} from './heshlynk/inbox.js';
+test('contact invitation retains its fingerprint when navigation clears the fragment',()=>{
+ const fp='Z'.repeat(43),url=new URL(inviteLink('jules',origin,fp));
+ const saved=parseInvite(url.hash);
+ url.hash='';
+ assert.deepEqual(saved,{handle:'jules',fp});
+ assert.deepEqual(parseInvite('#add=jules'),{handle:'jules',fp:''});
+ for(const tail of ['','short',fp+'&fp='+fp,fp+'!'])assert.equal(parseInvite('#add=jules&fp='+tail),null);
+});
