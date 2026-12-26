@@ -2559,3 +2559,16 @@ test('contact invitation retains its fingerprint when navigation clears the frag
  assert.deepEqual(parseInvite('#add=jules'),{handle:'jules',fp:''});
  for(const tail of ['','short',fp+'&fp='+fp,fp+'!'])assert.equal(parseInvite('#add=jules&fp='+tail),null);
 });
+
+test('a text marker cannot put a ringing phone back into a 20 second wait',async()=>{
+ const {a,b,ab}=await pairUp(),proof='j'.repeat(43);
+ await req('enableNative',{proof},b);
+ const call=await backgroundRequest('call',{...ab,data:'a'.repeat(100)},a);
+ await backgroundRequest('send',{...ab,body:'b'.repeat(100)},a);
+ const {marker}=await req('alertInbox',{proof,ringState:true});
+ assert.match(marker,/^message:/);
+ const start=Date.now();
+ const frame=await req('alertInbox',{proof,ringState:true,since:marker,wait:true,previews:true});
+ assert.equal(frame.ring,call.id);assert.equal(frame.quiet,false);
+ assert.ok(Date.now()-start<3900);
+});

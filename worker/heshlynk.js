@@ -297,7 +297,11 @@ async function api(req,env,ctx,u){
     const current=await one('SELECT native_signal FROM devices WHERE alert_hash=? AND via_android=2 AND endpoint IS NOT NULL AND expires>?',proof,Date.now());
     assert(current,'Direct alerts disabled.',410);
     if(current.native_signal!==q.since||req.signal.aborted)break;
-    if(i===0&&q.ringState&&q.since.startsWith('call:')&&await one("SELECT 1 FROM calls WHERE id=? AND status='ringing' AND at>?",q.since.slice(5),Date.now()-55000))break;
+    // A text can replace the call marker before a phone reconnects. Never park
+    // a live recipient behind another long poll, regardless of the marker.
+    if(i===0&&q.ringState===true&&await one(`SELECT 1 FROM devices d JOIN links l ON (l.src=d.owner OR l.dst=d.owner)
+     JOIN calls c ON c.pair=l.pair WHERE d.alert_hash=? AND d.via_android=2 AND l.accepted=1
+     AND c.caller<>d.owner AND c.status='ringing' AND c.at>? LIMIT 1`,proof,Date.now()-55000))break;
     await new Promise(resolve=>setTimeout(resolve,4000));
    }
   }

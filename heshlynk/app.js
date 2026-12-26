@@ -1021,7 +1021,8 @@ async function sync(){
   loadingLook??=loadLook();contacts=x.contacts;calls=x.calls;updateNotices().catch(()=>{});finishRotations(x.rotations);deliveries?.flush();cacheDirectory().catch(()=>{});$('lock').hidden=!user.pin;
   if(lastBell&&contacts.some(p=>p.unread&&p.latest>lastBell)){
    lastInteraction=Date.now();
-   if(contacts.some(p=>p.unread&&p.latest>lastBell&&p.preview?.author!==me.id&&!quiet(p)&&!p.silent))ding();
+   const incoming=calls.some(c=>c.status==='ringing'&&c.caller!==me.id&&x.now-c.at<55000&&contacts.some(p=>p.id===c.peer&&!quiet(p)));
+   if(!incoming&&contacts.some(p=>p.unread&&p.latest>lastBell&&p.preview?.author!==me.id&&!quiet(p)&&!p.silent))ding();
   }
   lastBell=x.now;
   phone.update(calls,contacts);
@@ -2818,7 +2819,7 @@ async function androidSound(kind){
  if(!directAndroid)return;
  try{
   await saveOnPhone.alerts('allow');
-  let linked=me.nativeAlerts;
+  let linked=me.nativeAlerts&&me.prefs.push!==false;
   if(linked&&nativeAlertsV2)linked=await saveOnPhone.alerts('check');
   if(!linked){
    const proof=b64(crypto.getRandomValues(new Uint8Array(32)));
@@ -2828,11 +2829,12 @@ async function androidSound(kind){
    me.nativeAlerts=me.subscribed=true;noticeStamp='';syncStamp='';
    await updateNotices();inviteSetting();sync();
   }
-  if(!kind)return toast('Notifications on');
+  if(!kind&&me.prefs.sound!==false)return toast('Notifications on');
   if(me.prefs.sound===false){
    if(!confirm('Turn message and call sounds back on?'))return;
    await update({},{sound:true});
   }
+  if(!kind)return toast('Notifications on');
   await saveOnPhone.alerts(kind==='messages'&&nativeAlertsV2?'messages':kind==='calls'&&nativeTone?'ringtone':'settings');
  }catch(e){
   if(e.message.startsWith('Allow notifications'))return saveOnPhone.alerts('settings').catch(()=>toast(e.message));
