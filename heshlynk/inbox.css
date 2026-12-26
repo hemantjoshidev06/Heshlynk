@@ -727,3 +727,7 @@ html:root body .avatar>img{border-radius:50%;clip-path:circle(49.7%);min-width:0
 .emojiGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(41px,1fr));max-height:min(29dvh,230px);overflow:auto;overscroll-behavior:contain}
 #messageTools .emojiGrid button{font-size:1.42rem;background:transparent;min-width:0;min-height:44px;padding:0}
 .allEmoji{margin-bottom:12px}
+
+.verifiedBadge,#person .verifiedBadge{display:inline-flex;align-items:center;gap:4px;font-size:12px;line-height:16px;font-weight:650;color:inherit}
+.verifiedBadge svg,#person .verifiedBadge svg{width:15px;height:15px;flex:none}
+.reportPreview{margin:8px 0;padding:12px;border-inline-start:3px solid currentColor;max-height:22vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}

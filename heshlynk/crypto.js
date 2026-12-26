@@ -82,6 +82,10 @@ async function swapPin(id,before,after){
   tx.oncomplete=()=>resolve(wrote);tx.onabort=()=>reject(tx.error);
  });
 }
+export async function fingerprint(pub){
+ if(typeof pub!=='string'||!/^[\w-]{87}$/.test(pub))throw Error('Invalid public key.');
+ return b64(await api.digest('SHA-256',enc.encode(pub)));
+}
 export async function securityCode(mine,theirs){
  const pair=[mine,theirs].sort().join('.');
  return b64(await api.digest('SHA-256',enc.encode(pair))).slice(0,20).match(/.{4}/g).join(' ');
@@ -111,10 +115,10 @@ export async function contactPins(user,{store=local,swap=swapPin,warn=()=>{}}={}
   blocked.set(p.id,issue);warn(issue);return issue;
  }
  function stop(issue){throw Object.assign(Error(issue.message),{issue,status:409})}
- async function save(p,record){
+ async function save(p,record,verified=false){
   await valid(p.pub);
   const name=path(p.id),previous=record.pin?[record.pin.pub,...(record.pin.previous||[])]:[];
-  const box=await seal(self.key,name,{pub:p.pub,handle:p.handle,previous:[...new Set(previous)].filter(k=>k!==p.pub)});
+  const box=await seal(self.key,name,{pub:p.pub,handle:p.handle,verified,previous:[...new Set(previous)].filter(k=>k!==p.pub)});
   if(!await swap(name,record.box,box))return false;
   opened.delete(p.id);return true;
  }
@@ -165,7 +169,22 @@ export async function contactPins(user,{store=local,swap=swapPin,warn=()=>{}}={}
   };
  }
  const openLetter=async(person,context,body)=>(await reader(person))(context,body);
- return {observe,accept,crypt,reader,openLetter,issue:id=>blocked.get(id),self};
+ async function verified(p){
+  const {pin}=await load(p.id);
+  return !!(pin?.verified&&pin.pub===p.pub&&!blocked.has(p.id));
+ }
+ async function bindInvite(p,expected,camera=false,inPerson=false){
+  if(!expected||!p?.pub||await fingerprint(p.pub)!==expected)throw Error('Security code does not match');
+  const record=await load(p.id);
+  if(record.pin&&record.pin.pub!==p.pub)stop(flag(p,record));
+  if(blocked.has(p.id))stop(blocked.get(p.id));
+  const mark=camera===true&&inPerson===true;
+  if(!record.pin||mark&&!record.pin.verified){
+   if(!await save(p,record,mark))throw Error('Security code does not match');
+  }
+  return verified(p);
+ }
+ return {observe,accept,crypt,reader,openLetter,verified,bindInvite,issue:id=>blocked.get(id),self};
 }
 
 // One authenticated record per account and purpose. Replacement is a single IDB write.

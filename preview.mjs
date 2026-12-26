@@ -27,6 +27,7 @@ export function database(filename=process.env.NODE_TEST_CONTEXT?':memory:':proce
   if(!db.prepare("SELECT name FROM pragma_table_info('letters') WHERE name='hidden_a'").get())migrate('0015_message_visibility.sql');
   if(!db.prepare("SELECT name FROM pragma_table_info('circle_posts') WHERE name='edited'").get())migrate('0016_group_actions.sql');
   if(!db.prepare("SELECT name FROM pragma_table_info('alert_queue') WHERE name='preview'").get())migrate('0017_alert_previews.sql');
+  if(!db.prepare("SELECT name FROM sqlite_master WHERE name='abuse_reports'").get())migrate('0018_abuse_reports.sql');
   db.exec('COMMIT');
  }catch(e){if(db.isTransaction)db.exec('ROLLBACK');db.close();throw e}
  return {

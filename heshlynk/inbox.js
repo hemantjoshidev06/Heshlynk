@@ -87,13 +87,13 @@ export function chatSnippet(data,mine){
  return (mine?'You · ':'')+Array.from(label.replace(/\s+/g,' ').trim()).slice(0,110).join('');
 }
 
-// Shared links identify a public username only. Sending a request is a separate action.
+// A link can bind a username to a key. Only an in-person scan verifies it.
 export function inviteHandle(hash){
- return /^#add=([a-z][a-z0-9_]{2,23})$/.exec(hash)?.[1]||'';
+ return /^#add=([a-z][a-z0-9_]{2,23})(?:&fp=[\w-]{43})?$/.exec(hash)?.[1]||'';
 }
-export function inviteLink(handle,origin){
- if(inviteHandle('#add='+handle)!==handle||!handle)throw Error('Invalid username');
- return new URL('/#add='+handle,origin).href;
+export function inviteLink(handle,origin,fp=''){
+ if(inviteHandle('#add='+handle)!==handle||!handle||fp&&!/^[\w-]{43}$/.test(fp))throw Error('Invalid username');
+ return new URL('/#add='+handle+(fp?'&fp='+fp:''),origin).href;
 }
 export function searchMatch(m,kind,query,summary){
  if(m.caller)return false;
@@ -127,4 +127,10 @@ export function firstUnread(rows,owner,count){
   count--;
   if(count===0)return row.id;
  }
+}
+
+export function reportPayload(kind,target,reason,note,block,message,consent){
+ const data={kind,target,reason,note,block:kind==='user'&&block===true};
+ if(message&&consent===true)data.attachment={id:message.id,text:message.text,consent:true};
+ return data;
 }

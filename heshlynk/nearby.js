@@ -1,8 +1,8 @@
-import {seal,read} from './crypto.js';
+import {seal,read,fingerprint} from './crypto.js';
 import qr from './qr-code.js';
-export const contactCode=handle=>'heshlynk:add:'+handle;
+export const contactCode=(handle,fp='')=>'heshlynk:add:'+handle+(fp?':'+fp:'');
 export function parseContact(value){
- const handle=/^heshlynk:add:([a-z][a-z0-9_]{2,23})$/.exec(value)?.[1];
+ const handle=/^heshlynk:add:([a-z][a-z0-9_]{2,23})(?::[\w-]{43})?$/.exec(value)?.[1];
  if(!handle)throw Error('Choose a Heshlynk contact code.');
  return handle;
 }
@@ -47,7 +47,7 @@ export function nearby({el,open,button,cleanup,me,toast,crypt}){
     const width=canvas.width=Math.max(1,Math.round(w*scale)),height=canvas.height=Math.max(1,Math.round(h*scale));
     ctx.drawImage(source,0,0,width,height);
     const code=decode(ctx.getImageData(0,0,width,height).data,width,height,{inversionAttempts:'dontInvert'});
-    if(code&&!done){await onRead(code.data,()=>done);stop()}
+    if(code&&!done){await onRead(code.data,()=>done,source===video);stop()}
     else if(source!==video)status.textContent='No QR found. Try a clearer photo.';
    }catch(e){status.textContent=e.message||'Could not scan this code.'}finally{busy=false}
   }
@@ -67,7 +67,7 @@ export function nearby({el,open,button,cleanup,me,toast,crypt}){
    tick();
   }catch{stream?.getTracks().forEach(t=>t.stop());video.hidden=true;status.textContent='Camera unavailable. Choose a QR image or grant camera permission.'}
  }
- function share(){open('My QR',draw(contactCode(me.handle)),el('h3','qrName','@'+me.handle),el('p','detail',me.prefs.discoverable===false?'New contacts cannot find you with this code. Enable username or QR discovery in Privacy first.':'This code shares your username. You still approve requests.'))}
+ async function share(){open('My QR',draw(contactCode(me.handle,await fingerprint(me.pub))),el('h3','qrName','@'+me.handle),el('p','detail',me.prefs.discoverable===false?'New contacts cannot find you with this code. Enable username or QR discovery in Privacy first.':'Scan in person to verify my username and security code.'))}
  function exchange(p,history=[]){
   const feed=el('div','nearbyFeed');
   for(const note of history)feed.append(el('article','bubble'+(note.mine?' mine':''),note.text));
@@ -89,5 +89,5 @@ export function nearby({el,open,button,cleanup,me,toast,crypt}){
   open('Offline exchange',el('h3','',p.name),el('p','detail','Nearby, without internet. Messages here are encrypted for this contact and stay only until you close the exchange.'),feed,input,send,receive);
   feed.scrollTop=feed.scrollHeight;
  }
- return {share,scanContact:found=>scan(value=>found(parseContact(value))),exchange};
+ return {share,scanContact:found=>scan((value,closed,camera)=>found(parseContact(value),value.split(':')[3]||'',camera)),exchange};
 }

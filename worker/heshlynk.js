@@ -368,6 +368,40 @@ async function api(req,env,ctx,u){
  const me=await one('SELECT '+columnsNeeded+',d.id device,d.active,d.via_android,d.endpoint IS NOT NULL subscribed FROM devices d JOIN members m ON m.id=d.owner WHERE d.token=? AND d.expires>?',token,t);
  assert(me,'Please sign in again.',401);
  const id=me.id,p=getPrefs(me);
+ const blockActions=(other,pair,on)=>[
+  sql('INSERT INTO sides(owner,peer,blocked) VALUES(?,?,?) ON CONFLICT(owner,peer) DO UPDATE SET blocked=excluded.blocked',id,other,+!!on),
+  sql("UPDATE calls SET status='ended',offer=NULL,answer=NULL WHERE pair=? AND status IN ('ringing','active')",pair),
+  sql('DELETE FROM ink WHERE pair=?',pair),sql('DELETE FROM letters WHERE pair=? AND at>?',pair,t)
+ ];
+ if(op==='report'){
+  await limit('report:'+id,10,3600000);
+  const {kind,target,reason,note='',attachment,block=false}=q;
+  const group=kind==='group';
+  check((group||kind==='user')&&typeof target==='string'&&
+   (group?/^[a-f0-9-]{36}$/:/^[\w-]{20}$/).test(target)&&target!==id);
+  check(['spam','harassment','impersonation','scam','unsafe','other'].includes(reason));
+  check(typeof note==='string'&&note.length<=500&&!note.includes('\0')&&typeof block==='boolean'&&(!block||!group));
+  const pair=[id,target].sort().join('.');
+  const subject=group?await one('SELECT m.joined,c.version FROM circle_members m JOIN circles c ON c.id=m.room WHERE m.room=? AND m.person=?',target,id):
+   await one('SELECT id,prefs FROM members WHERE id=?',target);
+  assert(subject,'Report target unavailable.');
+  if(!group&&getPrefs(subject).discoverable===false)assert(await one('SELECT 1 FROM links WHERE pair=?',pair));
+  let author=null;
+  if(attachment!==undefined){
+   check(attachment?.consent===true&&Number.isSafeInteger(attachment.id)&&attachment.id>0&&
+    typeof attachment.text==='string'&&attachment.text.trim().length>0&&attachment.text.length<=10000&&!attachment.text.includes('\0'));
+   const message=group?subject.joined&&await one(`SELECT author FROM circle_posts p WHERE room=? AND seq=? AND author<>?
+     AND (expires IS NULL OR expires>?) AND NOT EXISTS(SELECT 1 FROM circle_hidden h WHERE h.room=p.room AND h.seq=p.seq AND h.person=?)
+     AND (p.version=? OR EXISTS(SELECT 1 FROM circle_keys k WHERE k.room=p.room AND k.person=? AND k.version=p.version))`,target,attachment.id,id,t,id,subject.version,id):
+    await one(`SELECT author FROM letters WHERE pair=? AND id=? AND author=? AND at<=? AND (expires IS NULL OR expires>?)
+     AND media=0 AND onceonly=0 AND hidden_${id<target?'a':'b'}=0 AND at>coalesce((SELECT cleared FROM sides WHERE owner=? AND peer=?),0)`,
+     pair,attachment.id,target,t,t,id,target);
+   assert(message,'Message unavailable.');author=message.author;
+  }
+  await db.batch([sql('INSERT INTO abuse_reports(created,reporter,kind,target,reason,note,message_id,message_author,message_text) VALUES(?,?,?,?,?,?,?,?,?)',
+    t,id,kind,target,reason,note,attachment?.id??null,author,attachment?.text??null),...(block?blockActions(target,pair,true):[])]);
+  return {};
+ }
  if(op==='turn'){
   await limit('turn:'+id,10);
   const iceServers=[{urls:'stun:stun.cloudflare.com:3478'},{urls:'stun:stun.l.google.com:19302'}];
@@ -529,7 +563,12 @@ async function api(req,env,ctx,u){
   if(!a||b?.blocked)return {};
   const l=await one('SELECT accepted FROM links WHERE pair=?',[id,a.id].sort().join('.'));
   if(!l?.accepted&&getPrefs(a).discoverable===false)return {};
-  return {person:profile(a,!!l?.accepted)};
+  const person=profile(a,!!l?.accepted);
+  if(q.fingerprint!==undefined){
+   assert(q.fingerprint===await hash(a.pub),'Security code does not match',409);
+   person.pub=a.pub;
+  }
+  return {person};
  }
  if(op==='sync'){
   if(t-me.active>=30000||!me.seen||t-me.seen>30000){
@@ -719,18 +758,17 @@ async function api(req,env,ctx,u){
   return {data,keys,people:after?undefined:await people(),...seat,now:t};
  }
  if(op==='blocked')return {people:await all('SELECT id,name,handle FROM members JOIN sides ON peer=id WHERE owner=? AND blocked=1',id)};
- const peer=await one('SELECT id,prefs FROM members WHERE id=? AND id<>?',text(q.peer,32),id);
+ const peer=await one('SELECT id,prefs,pub FROM members WHERE id=? AND id<>?',text(q.peer,32),id);
  check(peer,'Contact unavailable.');
  const other=peer.id,pair=[id,other].sort().join('.'),side=id<other?'a':'b',prefs=getPrefs(peer);
  const rel=await one(`SELECT l.*,s.blocked,s.cleared,b.blocked denied FROM links l LEFT JOIN sides s ON s.owner=? AND s.peer=? LEFT JOIN sides b ON b.owner=? AND b.peer=? WHERE pair=?`,id,other,other,id,pair);
  if(op==='block'){
-  await db.batch([sql('INSERT INTO sides(owner,peer,blocked) VALUES(?,?,?) ON CONFLICT(owner,peer) DO UPDATE SET blocked=excluded.blocked',id,other,+!!q.on),
-   sql("UPDATE calls SET status='ended',offer=NULL,answer=NULL WHERE pair=? AND status IN ('ringing','active')",pair),
-   sql('DELETE FROM ink WHERE pair=?',pair),sql('DELETE FROM letters WHERE pair=? AND at>?',pair,t)]);
+  await db.batch(blockActions(other,pair,q.on));
   return {};
  }
  if(op==='request'){
   await limit('request:'+id,20,3600000);
+  if(q.fingerprint!==undefined)assert(q.fingerprint===await hash(peer.pub),'Security code does not match',409);
   assert(!rel&&prefs.discoverable!==false&&(!prefs.requests||prefs.requests==='everyone'),'Requests are unavailable.');
   assert(!(await one('SELECT owner FROM sides WHERE blocked=1 AND ((owner=? AND peer=?) OR (owner=? AND peer=?))',id,other,other,id)));
   await db.batch([sql('INSERT INTO links(pair,src,dst) VALUES(?,?,?)',pair,id,other),

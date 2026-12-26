@@ -1,6 +1,6 @@
 import './alerts.js';
 import {directRef,directQuote,paintQuote,quoteLoader,unavailable} from './quotes.js';
-import {inviteHandle,inviteLink,searchMatch,searchPages,firstUnread,filters,chatSnippet,chatAccess,searchLabel,includesChat,toggleMember,updateList,previewIdentity,contactContext,cleanName,resolveNames,pollDelay,refreshThread} from './inbox.js';
+import {reportPayload,inviteHandle,inviteLink,searchMatch,searchPages,firstUnread,filters,chatSnippet,chatAccess,searchLabel,includesChat,toggleMember,updateList,previewIdentity,contactContext,cleanName,resolveNames,pollDelay,refreshThread} from './inbox.js';
 import {autoUpdates,androidUpdate} from './updates.js';
 import {androidFiles} from './android.js';
 import {portrait} from './portrait.js';
@@ -9,7 +9,7 @@ import {forwardPacket,forwardable,copyText,messageStatus,outbox,capsuleDate,anni
 import {editImage,dataURL,matchPhoto,slider} from './studio.js';
 import {arrivals,visibleReceipt,quietHours} from './composition.js';
 import {reconcile,rowStamp,unchanged,activeLook,saveLook,reveal,scrollEdge,moveNav,arrive,revealThread,stopMotion} from './motion.js';
-import {storeMedia,deviceStorage,protectStorage,purgeMedia,finishDelivery,privateRecord,local,credentials,createKeys,seal,read,contactPins,securityCode,un64,b64,sealNotice} from './crypto.js';
+import {storeMedia,deviceStorage,protectStorage,purgeMedia,finishDelivery,privateRecord,local,credentials,createKeys,seal,read,contactPins,securityCode,fingerprint,un64,b64,sealNotice} from './crypto.js';
 import {calling,callDetails,importTone,loopTone} from './calls.js';
 import {applyByte,byteBanner,decorateEmpty,byteSwitch,byteSend} from './byte.js';
 import {installSwipe,keepComposerFocus} from './gestures.js';
@@ -200,6 +200,8 @@ async function reviewKey(issue){
   accept.disabled=true;
   try{
    await pins.accept(issue);close();syncStamp='';
+   if(person)person.verified=false;
+   if(peer?.id===id){peer.verified=false;refreshPeer()}
    keyBanner();
    if(peer?.id===id){signature='';threadLoaded=false;rows=[];log.replaceChildren()}
    for(const [room,problem] of rotationIssues)if(problem.id===id)rotationIssues.delete(room);
@@ -212,7 +214,12 @@ async function reviewKey(issue){
   accept,button('Cancel',close,'plain wide'));
 }
 async function pinContacts(list){
- await Promise.all(list.filter(p=>p.state==='friend').map(p=>pins.observe(p)));
+ await Promise.all(list.map(async p=>{
+  p.verified=false;
+  if(p.state!=='friend')return;
+  await pins.observe(p);
+  p.verified=await pins.verified(p);
+ }));
  keyBanner();
 }
 function finishRotations(ids){
@@ -679,15 +686,15 @@ async function copyUsername(){
 $('copyHandle').onclick=copyUsername;
 async function shareContact(){
  if(me.prefs.discoverable===false||me.prefs.requests==='nobody')return open('Contact sharing',el('p','','New contact requests are private. Review your privacy settings to share your username.'),button('Privacy settings',privacySettings,'primary wide','shield'));
- const url=inviteLink(me.handle,location.origin);
+ const url=inviteLink(me.handle,location.origin,await fingerprint(user.pub));
  try{
   if(navigator.share)return await navigator.share({title:'Heshlynk',text:'Find me on Heshlynk · @'+me.handle,url});
  }catch(e){if(e.name==='AbortError')return}
  try{await navigator.clipboard.writeText(url);toast('Contact link copied')}
  catch{const link=field('My contact link',url);link.controlEl.readOnly=true;open('Share contact',link);link.controlEl.select()}
 }
-function findHandle(handle){
- $('add').onclick();
+function findHandle(handle,fp='',camera=false){
+ addContact({handle,fp,camera});
  const input=content.querySelector('form input');
  input.value=handle;input.form.requestSubmit();
 }
@@ -803,7 +810,7 @@ function renderList(){
  const frag=document.createDocumentFragment();
  if(!page&&!tab&&!q&&invited&&invited!==me.handle){
   const invite=el('div','contactInvite'),handle=invited;
-  invite.append(button('Find @'+handle,()=>{clearInvite();findHandle(handle)},'primary','search'),button('Dismiss',clearInvite,'plain'));
+  invite.append(button('Find @'+handle,()=>{const fp=location.hash.split('&fp=')[1]||'';clearInvite();findHandle(handle,fp)},'primary','search'),button('Dismiss',clearInvite,'plain'));
   frag.append(invite);
  }
  const found=p=>p&&!isHidden(p)&&(p.name+' '+(p.profileName||'')+' @'+p.handle).toLowerCase().includes(q);
@@ -901,10 +908,12 @@ $('filter').oninput=renderList;
 function refreshPeer(){
  if(!peer)return;
  keyBanner();
- const header=$('person'),stamp=[peer.id,peer.name,peer.photo];
+ const verified=peer.verified&&!pins.issue(peer.id);
+ const header=$('person'),stamp=[peer.id,peer.name,peer.photo,verified];
  if(!unchanged(header.lastContact,stamp)){
   header.lastContact=stamp;const photo=avatar(peer);const image=photo.querySelector('img');if(image)image.onclick=null;header.replaceChildren(photo,nameBox(peer));
-  header.setAttribute('aria-label',peer.name+' · Contact details');
+  if(verified)header.querySelector('.grow').append(verifiedBadge());
+  header.setAttribute('aria-label',peer.name+(verified?' · Verified':'')+' · Contact details');
  }
  const line=$('typing'),message=peer.typing?'Typing':'';
  if(line.textContent!==message){
@@ -1060,11 +1069,15 @@ async function act(op,args,done=true){
  const r=await api(op,args);
  if(done)close();await sync();return r;
 }
-$('add').onclick=$('findUser').onclick=()=>{
+$('add').onclick=$('findUser').onclick=()=>addContact();
+function addContact(invite){
  const f=el('form'),field=el('input'),out=el('div');
  field.placeholder='Exact username';field.autocomplete='off';field.required=true;field.setAttribute('aria-label','Username');
  field.autocapitalize='none';field.spellcheck=false;field.maxLength=25;
+ const expected=invite?.fp;
+ if(expected)field.readOnly=true;
  f.append(field,el('button','primary wide','Find contact'));
+ field.oninput=()=>out.replaceChildren();
  f.onsubmit=async e=>{
   e.preventDefault();
   const handle=field.value.trim().replace(/^@/,'').toLowerCase();
@@ -1074,15 +1087,41 @@ $('add').onclick=$('findUser').onclick=()=>{
   if(submit.disabled)return;
   submit.disabled=true;out.replaceChildren();
   let p;
-  try{p=(await api('find',{handle})).person}
-  catch(error){out.textContent=error.status===429?'Too many searches. Try again in a minute.':'Could not search. Check your connection and try again.';return}
+  if(expected&&invite.handle!==handle){out.textContent='Security code does not match';submit.disabled=false;return}
+  try{p=(await api('find',{handle,...(expected?{fingerprint:expected}:{})})).person}
+  catch(error){out.textContent=error.status===409?'Security code does not match':error.status===429?'Too many searches. Try again in a minute.':'Could not search. Check your connection and try again.';return}
   finally{submit.disabled=false}
   if(!f.isConnected||field.value.trim().replace(/^@/,'').toLowerCase()!==handle)return;
   if(!p){out.textContent='No matching user.';return}
   const c=contacts.find(x=>x.id===p.id);
   if(c&&isHidden(c)){out.textContent='No matching user.';return}
-  out.replaceChildren(contactRow(p,'@'+p.handle,()=>contactInfo(c||p)));
-  if(!c)out.append(button('Send contact request',async()=>{await act('request',{peer:p.id});pages(1);toast('Request sent')},'primary wide'));
+  if(expected){
+   const vault=pins;
+   try{
+    if(p.handle!==handle||!p.pub||await fingerprint(p.pub)!==expected||c?.pub&&c.pub!==p.pub)throw Error();
+    if(!f.isConnected||pins!==vault)return;
+    await vault.bindInvite(p,expected);
+   }catch{out.textContent='Security code does not match';return}
+   if(!f.isConnected||pins!==vault)return;
+   if(invite.camera){
+    const mark=button('Confirm in-person scan',async()=>{
+     if(pins!==vault||!mark.isConnected)return;
+     mark.disabled=true;
+     try{
+      const verified=await vault.bindInvite(p,expected,true,true);
+      if(!verified||pins!==vault)return;
+      for(const x of [p,c,peer,...contacts])if(x?.id===p.id&&x.pub===p.pub)x.verified=true;
+      mark.textContent='Verified';refreshPeer();syncStamp='';
+     }catch{out.textContent='Security code does not match'}
+    },'outline wide','shield');
+    out.append(el('p','detail','Only confirm if @'+handle+' is here and showing My QR on their own device.'),mark);
+   }
+  }
+  out.prepend(contactRow(p,'@'+p.handle,()=>contactInfo(c||p)));
+  if(!c)out.append(button('Send contact request',async()=>{
+   try{await act('request',{peer:p.id,...(expected?{fingerprint:expected}:{})});pages(1);toast('Request sent')}
+   catch(e){if(expected&&e.status===409)out.textContent='Security code does not match';else report(e)}
+  },'primary wide'));
  };
  const qr=el('div','qrTools');
  qr.append(button('Scan QR',scanFriend,'outline','qr'),button('My QR',shareCode,'outline','users'));
@@ -1092,14 +1131,12 @@ let protectedChats=new Set(),lockUnknown=false;
 const access=p=>chatAccess(p.id,!!user?.pin,lockUnknown,protectedChats);
 const isHidden=p=>access(p).hidden;
 const isProtected=p=>access(p).locked;
-const toolContext=()=>({el,button,encryptionMark,messageSheet,confirmRemoval,clearSelection,api,crypt,me,reviewKey,rotationIssues,contacts:contacts.filter(p=>!isHidden(p)),toast,open,cleanup:fn=>overlayCleanup=fn});
-const nearbyTools=async()=> (await import('./nearby.js')).nearby(toolContext());
+const toolContext=()=>({reportAbuse,el,button,encryptionMark,messageSheet,confirmRemoval,clearSelection,api,crypt,me,reviewKey,rotationIssues,contacts:contacts.filter(p=>!isHidden(p)),toast,open,cleanup:fn=>overlayCleanup=fn});
+const nearbyTools=async()=> (await import('./nearby.js')).nearby({...toolContext(),me:{...me,pub:user.pub}});
 async function scanFriend(){
- (await nearbyTools()).scanContact(handle=>{
-  $('add').onclick();const input=content.querySelector('form input');input.value=handle;input.form.requestSubmit();
- });
+ (await nearbyTools()).scanContact((handle,fp,camera)=>findHandle(handle,fp,camera));
 }
-async function shareCode(){(await nearbyTools()).share()}
+async function shareCode(){return (await nearbyTools()).share()}
 let groupPanel=null;
 function drawGroups(list,query){
  if(groupPanel){
@@ -1332,6 +1369,27 @@ function editContactName(person){
   el('p','detail','Only you see this name. It syncs across your devices.'),form);
  input.focus();input.select();
 }
+function reportAbuse(kind,target,label,message){
+ const note=field('Note (optional)','','textarea');note.controlEl.maxLength=500;
+ const reason=picker('Reason',{'':'Choose',spam:'Spam',harassment:'Harassment',impersonation:'Impersonation',scam:'Scam',unsafe:'Unsafe content',other:'Other'},'',()=>{});
+ const block=toggle('Also block',false,()=>{}),attach=toggle('Attach this message. The Heshlynk owner will be able to read it.',false,()=>{});
+ const send=button('Send report',async()=>{
+  const choice=reason.querySelector('select').value;
+  if(!choice)return toast('Choose a reason');
+  send.disabled=true;
+  try{
+   await api('report',reportPayload(kind,target,choice,note.controlEl.value,block.querySelector('input').checked,message,attach.querySelector('input').checked));
+   if(send.isConnected)close();
+   toast('Report sent');syncStamp='';sync();
+  }catch(e){send.disabled=false;report(e)}
+ },'primary wide');
+ open('Report',el('h3','',label),reason,note,el('p','detail','The Heshlynk owner receives your account ID, reason and note.'),
+  ...(message?[el('blockquote','reportPreview',message.text),attach]:[el('p','detail','No messages included. To attach one, choose Report on a received text.')]),
+  ...(kind==='user'?[block]:[]),send);
+}
+function verifiedBadge(){
+ const badge=el('span','verifiedBadge','Verified');icon(badge,'shield');return badge;
+}
 function contactInfo(p,verified=false){
  const id=p.id;
  if(p.state==='friend'&&isProtected(p)&&peer?.id!==id&&!verified)return verifyChat(()=>contactInfo(p,true));
@@ -1347,6 +1405,7 @@ function contactInfo(p,verified=false){
    view.setAttribute('aria-label','View profile photo');view.append(photo);hero.append(view);
   }else hero.append(photo);
   hero.append(el('h3','',p.name),el('p','detail','@'+p.handle));
+  if(p.verified&&!pins.issue(id))hero.append(verifiedBadge());
   if(p.mood)hero.append(el('span','profileMood',p.mood));
   const current=()=>contacts.find(c=>c.id===id&&c.state==='friend');
   const go=action=>{const person=current();if(!person)return toast('Contact unavailable.');close();action(person)};
@@ -1371,10 +1430,12 @@ function contactInfo(p,verified=false){
   items.push(editNameAction(p));
   if(!isHidden(p))items.push(button(isProtected(p)?'Remove chat lock':'Lock chat on device',()=>toggleChatLock(p),'line','lock'),button('Hide chat',()=>hideChat(p),'line','concealed'));
   const details=el('details','friendSafety'),code=el('p','code');
-  details.append(el('summary','','Verify encryption'),el('p','detail','Compare this safety code with your contact on another channel.'),code);
+  details.append(el('summary','','Compare security code'),el('p','detail','Compare this safety code with your contact on another channel.'),code);
   crypt(p).then(x=>code.textContent=x.code).catch(()=>code.textContent='Code unavailable.');
+  if(!p.verified||pins.issue(id))details.append(button('Scan QR in person',scanFriend,'outline wide','qr'));
   items.push(details);
  }
+ items.push(button('Report',()=>reportAbuse('user',id,p.name),'line','shield'));
  items.push(button('Block contact',()=>confirmIt('Block '+p.name+'?','This stops messages and calls. Scheduled messages between you will be cancelled.',async()=>{await api('block',{peer:id,on:true});await sync()}),'danger wide'));
  open(p.state==='friend'?'Contact details':p.name,...items);
 }
@@ -1881,6 +1942,7 @@ function messageActions(m){
  if(mine&&!m.media&&!m.data.tasks&&!m.data.game)items.push(['edit','Edit message','ink',()=>startReply(m,true)]);
  if(!planned)items.push(['hide','Delete for me','trash',()=>confirmRemoval(node,()=>run('hide'))]);
  if(mine)items.push(['delete',planned?'Cancel scheduled message':'Delete for everyone','trash',()=>confirmRemoval(node,()=>run('delete'),true,planned)]);
+ if(!mine&&!m.media&&!m.onceonly&&m.data.text)items.push(['report','Report','shield',()=>reportAbuse('user',p.id,p.name,{id:m.id,text:m.data.text})]);
  messageSheet(node,'Message',items,[react]);
 }
 installSwipe(id=>{
@@ -2974,6 +3036,7 @@ function settings(){
  selectPref('ttl','My new messages',timers,0),button('Open encrypted backup',openBackup,'line','saved'),
  ...(oldCopies.length?[button('Open saved Orbit chats',oldChats,'line')]:[]),
  el('h3','sectionTitle','This device'),button('Storage',storageSettings,'line','file'),button(androidUpdate(navigator.userAgent,releases.android).available?'App updates · New version':releases.available?'App updates · Ready':'App updates',showUpdates,'line','restore'),...(!nativeAndroid?[button('Get Heshlynk',installOptions,'line','down')]:[]),
+ button('Privacy notice · Draft',()=>location.assign('/privacy.html'),'line','shield'),
  button('Restore default settings',restoreSettings,'line','restore'),
  button('Sign out',()=>logout(),'line danger'));
 }

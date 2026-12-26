@@ -46,3 +46,18 @@ Keep deployment credentials and signing keys outside the repository. See the [co
 Install the [signed APK](android/Heshlynk.apk) over 2.3. The Android shell uses an origin-checked WebMessagePort. The Sound menu lists available routes. Android 12 and later use communication devices. Older phones use speakerphone, wired priority and Bluetooth SCO. A route reset cancels unfinished switches at hangup.
 
 Voice calls use a microphone foreground service and can turn off the screen at the earpiece on supported phones. Video adds the camera service type and system picture-in-picture for connected calls. See [Android setup and device tests](android/README.md).
+
+## Contact verification and reports
+
+New contact links and My QR carry the username and full base64url SHA-256 fingerprint of the encoded public key. Legacy codes still allow contact requests. Compare in person before confirming a live scan. A camera cannot distinguish the real owner's screen from a forwarded screenshot. Verification is stored with the encrypted local pin and does not transfer to a replacement key or a new device.
+
+Apply `drizzle/0018_abuse_reports.sql` after 0017 before deploying the Worker. No additional secrets or packages are required. The draft notice is at `/privacy.html`.
+
+Use the private D1 console to review reports. Limit database access to authorized reviewers. The last three fields are empty unless the reporter opted in. The server checks the message reference and author, but the plaintext is supplied by the reporter and cannot be authenticated as an exact transcript. Review it as an allegation. Account deletion removes reports submitted by that account. Reports from others may remain.
+
+```sql
+SELECT id, datetime(created / 1000, 'unixepoch') AS reported_utc,
+       reporter, kind, target, reason, note, message_id, message_author, message_text
+FROM abuse_reports
+ORDER BY id DESC LIMIT 50;
+```

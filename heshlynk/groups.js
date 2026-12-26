@@ -100,7 +100,7 @@ export function rotationBanner(node,send,pending,sending=false){
  send.disabled=!!pending||sending;
 }
 const timers=[[0,'Off'],[3600,'1 hour'],[86400,'1 day'],[604800,'7 days']];
-export function groups({encryptionMark,messageSheet,confirmRemoval,clearSelection,me,contacts,crypt,api,el,open,button,toast,cleanup,showGroups,rotationIssues,reviewKey},start='list'){
+export function groups({reportAbuse,encryptionMark,messageSheet,confirmRemoval,clearSelection,me,contacts,crypt,api,el,open,button,toast,cleanup,showGroups,rotationIssues,reviewKey},start='list'){
  let dirty=false;
  const hint=text=>el('p','detail',text);
  function create(){
@@ -235,6 +235,7 @@ export function groups({encryptionMark,messageSheet,confirmRemoval,clearSelectio
   open('Group details',el('h3','',room.name),hint(room.total+' people · Owner @'+(room.handle||'deleted')),
    ...controls,...(invite&&room.key?[button('Join group',async()=>{await api('circleJoin',{room:room.id});chat(await currentRoom(room.id,ctx))},'primary wide')]:[]),
    ...(!invite&&room.key?[button('Back to chat',()=>chat(room),'primary wide')]:[]),
+   button('Report',()=>reportAbuse('group',room.id,room.name),'line','shield'),
    hint('Leaving removes your access. Earlier messages remain with the group.'),action,button('All groups',()=>list(),'plain wide'));
  }
  function chat(room){
@@ -300,6 +301,7 @@ export function groups({encryptionMark,messageSheet,confirmRemoval,clearSelectio
      hint(post.expires?'Expires · '+time(post.expires):'Expiry · Off')]);
    }],['hide','Delete for me','trash',()=>confirmRemoval(node,()=>more('circleHide'))]);
    if(mine)items.push(['delete','Delete for everyone','trash',()=>confirmRemoval(node,()=>more('circleDelete'),true)]);
+   if(!mine&&content?.text)items.push(['report','Report','shield',()=>reportAbuse('group',room.id,room.name,{id:post.seq,text:content.text})]);
    messageSheet(node,'Group message',items);
   }
   const bubble=seq=>log.querySelector('[data-letter="'+seq+'"]');

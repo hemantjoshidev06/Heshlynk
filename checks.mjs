@@ -2465,3 +2465,87 @@ test('Android 12+ confirms the actual route and cleans up its listener on reset'
  const calls=readFileSync('heshlynk/calls.js','utf8');
  assert.match(calls,/HeshlynkAudio\?\.reset[\s\S]{0,80}nativeCall\?\.\('end'\)/);
 });
+
+import {fingerprint} from './heshlynk/crypto.js';
+import {reportPayload} from './heshlynk/inbox.js';
+test('contact invites bind both lookups and requests without exposing stranger keys',async()=>{
+ const a=await account('north'),b=await account('south'),handle=b.handle,fp=await fingerprint(b.pub);
+ const link=new URL(inviteLink(handle,origin,fp));
+ assert.equal(inviteHandle(link.hash),handle);
+ assert.equal(new URLSearchParams(link.hash.slice(1)).get('fp'),fp);
+ assert.equal(parseContact(contactCode(handle,fp)),handle);
+ const value=contactCode(handle,fp),q=matrix(value),n=q.getModuleCount(),w=(n+8)*5,rgba=new Uint8ClampedArray(w*w*4).fill(255);
+ for(let y=0;y<n*5;y++)for(let x=0;x<n*5;x++)if(q.isDark(Math.floor(y/5),Math.floor(x/5))){
+  const i=((y+20)*w+x+20)*4;rgba.fill(0,i,i+3);
+ }
+ assert.equal(decodeQR(rgba,w,w).data,value);
+ assert.equal((await req('find',{handle},a)).person.pub,undefined);
+ const wrong=await fingerprint(a.pub);
+ assert.equal((await req('find',{handle,fingerprint:wrong},a,409)).error,'Security code does not match');
+ await req('request',{peer:b.id,fingerprint:wrong},a,409);
+ const p=(await req('find',{handle,fingerprint:fp},a)).person;
+ assert.equal(p.pub,b.pub);
+ const storage=pinStorage(),pins=await contactPins(a,storage);
+ await assert.rejects(pins.bindInvite(p,wrong,true,true),/Security code does not match/);
+ for(const flags of [[false,false],[false,true],[true,false]])assert.equal(await pins.bindInvite(p,fp,...flags),false);
+ assert.equal(await pins.bindInvite(p,fp,true,true),true);
+ const reopened=await contactPins(a,storage);
+ assert.equal(await reopened.verified(p),true);
+ assert.equal(await reopened.verified({...p,pub:a.pub}),false);
+ const replacement=await account('replacement');
+ await reopened.observe({...p,state:'friend',pub:replacement.pub});
+ await reopened.accept(reopened.issue(p.id));
+ assert.equal(await reopened.verified({...p,pub:replacement.pub}),false);
+ await req('request',{peer:b.id,fingerprint:fp},a);
+});
+test('user reports require authentication, opt-in and an eligible text, and can block',async()=>{
+ const {a,b,ba}=await pairUp();
+ const {id}=await req('send',{...ba,body:'t'.repeat(90)},b);
+ const message={id,text:'single example',extra:'excluded'};
+ const payload=reportPayload('user',b.id,'spam','',false,message,false);
+ assert.ok(!JSON.stringify(payload).includes(message.text));
+ await req('report',payload,undefined,401);
+ await req('report',{...payload,note:'x'.repeat(501)},a,400);
+ await req('report',{...payload,reason:'unknown'},a,400);
+ await req('report',{...payload,attachment:message},a,400);
+ await req('report',{...payload,attachment:{...message,id:id+1,consent:true}},a,403);
+ await req('report',payload,a);
+ assert.equal((await DB.prepare('SELECT message_text FROM abuse_reports').first()).message_text,null);
+ const send=reportPayload('user',b.id,'scam','x'.repeat(500),true,message,true);
+ assert.equal(send.attachment.extra,undefined);
+ await req('report',send,a);
+ const row=await DB.prepare('SELECT * FROM abuse_reports ORDER BY id DESC').first();
+ assert.equal(row.message_author,b.id);assert.equal(row.message_text,message.text);
+ await req('send',{...ba,body:'t'.repeat(90)},b,403);
+});
+test('report quota belongs to the authenticated reporter',async()=>{
+ const {a,b}=await pairUp(),payload={kind:'user',target:b.id,reason:'other'};
+ for(let i=0;i<10;i++)await req('report',payload,a);
+ await req('report',payload,a,429);
+ await req('report',{...payload,target:a.id},b);
+});
+test('group reports respect membership, join status, hidden posts and author',async()=>{
+ const {a,b}=await pairUp(),c=await account('cedar'),d=await account('spruce');
+ await req('request',{peer:c.id},a);await req('respond',{peer:a.id,accept:true},c);
+ const plan=await createCircle('Study',[a,b,c],p=>channel(a,p)),{room}=plan;
+ await req('circleCreate',plan,a);await req('circleJoin',{room},b);
+ const owner=await unlockRoom((await req('circles',{},a)).rooms[0],a,p=>channel(a,p));
+ const {seq}=await req('circleSend',await postBox(owner,a,'example'),a);
+ const data=reportPayload('group',room,'harassment','',false,{id:seq,text:'example'},true);
+ await req('report',data,d,403);await req('report',data,c,403);await req('report',data,a,403);
+ await req('report',{...data,block:true},b,400);
+ await DB.prepare('UPDATE circle_posts SET version=42 WHERE seq=?').bind(seq).run();
+ await req('report',data,b,403);
+ await DB.prepare('UPDATE circle_posts SET version=1 WHERE seq=?').bind(seq).run();
+ await req('report',data,b);
+ assert.equal((await DB.prepare('SELECT message_author FROM abuse_reports').first()).message_author,a.id);
+ await req('circleHide',{room,seq},b);await req('report',data,b,403);
+});
+test('draft notice ships as static HTML with a stylesheet and no scripts',async()=>{
+ const get=path=>worker.fetch(new Request(origin+path),{DB});
+ const page=await get('/privacy.html');assert.equal(page.status,200);
+ const html=await page.text();
+ for(const phrase of ['Draft','notification tokens','Assistant questions are not end-to-end encrypted','Delete account and data'])assert.ok(html.includes(phrase));
+ assert.doesNotMatch(html,/<script|<style| style=/i);
+ assert.equal((await get('/privacy.css')).status,200);
+});
