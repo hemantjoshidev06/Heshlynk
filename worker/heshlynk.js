@@ -293,16 +293,19 @@ async function api(req,env,ctx,u){
   // Keep a bounded request open between updates instead of waking the phone
   // for each check. Only a live native subscription can wait here.
   if(op==='alertInbox'&&q.wait===true&&str(q.since,80)){
-   for(let i=0;i<5;i++){
+   // Check an indexed marker, never fetch the conversation in this loop.
+   // Keep well inside the Android read timeout even with slow D1 round trips.
+   const until=Date.now()+20000;
+   for(let i=0;i<20&&Date.now()<until;i++){
     const current=await one('SELECT native_signal FROM devices WHERE alert_hash=? AND via_android=2 AND endpoint IS NOT NULL AND expires>?',proof,Date.now());
     assert(current,'Direct alerts disabled.',410);
-    if(current.native_signal!==q.since||req.signal.aborted)break;
+    if(current.native_signal!==q.since||req.signal?.aborted)break;
     // A text can replace the call marker before a phone reconnects. Never park
     // a live recipient behind another long poll, regardless of the marker.
     if(i===0&&q.ringState===true&&await one(`SELECT 1 FROM devices d JOIN links l ON (l.src=d.owner OR l.dst=d.owner)
      JOIN calls c ON c.pair=l.pair WHERE d.alert_hash=? AND d.via_android=2 AND l.accepted=1
      AND c.caller<>d.owner AND c.status='ringing' AND c.at>? LIMIT 1`,proof,Date.now()-55000))break;
-    await new Promise(resolve=>setTimeout(resolve,4000));
+    await new Promise(resolve=>setTimeout(resolve,950));
    }
   }
   const clock=Date.now();
@@ -349,7 +352,8 @@ async function api(req,env,ctx,u){
     const fresh=marker!==q.since;
     const test=fresh&&marker.startsWith('test:')&&Number(marker.slice(5))>clock-90000;
     if(q.ringState===true){
-     return {native:true,marker,test,quiet,packets,call:!!live,ring:live?live.id:'',ringMs:live?Math.max(0,live.at+55000-clock):0,
+     const testRing=fresh&&!live&&!quiet&&prefs.push&&marker.startsWith('ringtest:')&&Number(marker.slice(9))>clock-15000;
+     return {native:true,marker,test,quiet,packets,...(testRing?{testRing:true}:{}),call:!!live,ring:live?live.id:'',ringMs:live?Math.max(0,live.at+55000-clock):0,
       ...(previews?{owner:d.owner,caller:live?.caller,video:!!live?.video}:{})};
     }
     const call=fresh&&marker.startsWith('call:')&&!isQuiet(prefs,clock)&&!!await one(`SELECT 1 FROM calls c JOIN links k ON k.pair=c.pair
@@ -491,6 +495,18 @@ async function api(req,env,ctx,u){
   const d=await one('SELECT endpoint,via_android FROM devices WHERE id=?',me.device);
   check(d?.endpoint,'Enable alerts on this device first.');
   if(d.via_android===2){
+   if(q.ringTest===true){
+    check(!isQuiet(getPrefs(me),t)&&getPrefs(me).sound!==false,'Call sounds are off or quiet hours are active.');
+    // Leave time to lock the phone. Never overwrite a real alert in the meantime.
+    const target=await one('SELECT native_signal,alert_hash FROM devices WHERE id=? AND via_android=2',me.device);
+    assert(target);
+    defer((async()=>{
+     await new Promise(resolve=>setTimeout(resolve,6000));
+     await run('UPDATE devices SET native_signal=? WHERE id=? AND via_android=2 AND alert_hash=? AND native_signal=?',
+      'ringtest:'+Date.now(),me.device,target.alert_hash,target.native_signal);
+    })());
+    return {accepted:true,native:true,ringTest:true};
+   }
    await run('UPDATE devices SET native_signal=? WHERE id=? AND via_android=2','test:'+t,me.device);
    return {accepted:true,native:true};
   }
@@ -1022,6 +1038,18 @@ async function api(req,env,ctx,u){
    assert(c.caller!==id&&c.status==='ringing'&&c.at>t-60000&&cipher(q.data,90000));
    const won=await one("UPDATE calls SET status='active',answer=?,updated=? WHERE id=? AND status='ringing' RETURNING id",q.data,t,cid);
    assert(won,'Call answered elsewhere.');
+  }
+  // Short wait for the caller only. Return no SDP from a stale authorization
+  // after waiting. The normal get rechecks the session, block and pair.
+  if(q.action==='wait'){
+   assert(c.caller===id);
+   await limit('wait-call:'+id,24);
+   let status=c.status;
+   for(let i=0;i<12&&status==='ringing'&&!req.signal?.aborted&&Date.now()-c.at<55000;i++){
+    await new Promise(resolve=>setTimeout(resolve,320));
+    status=(await one('SELECT status FROM calls WHERE id=? AND pair=?',cid,pair))?.status||'ended';
+   }
+   return {status:status==='ringing'&&Date.now()-c.at>=55000?'missed':status};
   }
   if(q.action==='get')return {data:c.caller===id?c.answer:c.offer,status:c.status};
   return {};

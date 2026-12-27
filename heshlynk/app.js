@@ -601,14 +601,16 @@ window.addEventListener('beforeinstallprompt',event=>{
 window.addEventListener('appinstalled',()=>{installPrompt=null;close();toast('Heshlynk installed')});
 function installOptions(){
  const apk=el('a','primary wide apkLink','Download Android APK');
- apk.href='/Heshlynk.apk?v=21';apk.download='Heshlynk-2.1.apk';
+ const release=releases.android;
+ apk.href='/Heshlynk.apk'+(release?.code?'?v='+release.code:'');
+ apk.download=release?.version?'Heshlynk-'+release.version+'.apk':'Heshlynk.apk';
  const web=button('Install web app',async()=>{
   if(!installPrompt)return;
   const event=installPrompt;installPrompt=null;web.hidden=true;
   await event.prompt();await event.userChoice;
  },'outline wide');
  web.id='installWeb';web.hidden=!installPrompt;
- open('Get Heshlynk',el('h3','','Android'),el('p','','Version 2.1 supports incoming call controls, direct notifications and in-app Android updates. It opens in its own app window on Android 7 or newer. Install over the previous APK and sign in once. Keep your old browser data for access to earlier downloads and local notes.'),apk,
+ open('Get Heshlynk',el('h3','','Android'),el('p','','Install over the previous APK on Android 7 or newer. Open Settings → Notifications → Test background ring to check delivery. Keep your old browser data for earlier downloads and local notes.'),apk,
  el('small','detail','Open the downloaded APK on your phone. Only install files from a source you trust. This app is distributed directly, outside Google Play.'),web,
  el('p','detail','Prefer the web app? In a supported browser, choose Install app. Some browsers only offer a shortcut.'));
 }
@@ -1031,8 +1033,10 @@ async function sync(){
   }
   if(x.me.id!==user.id||x.me.pub!==user.pub)throw Error('Your account security code changed.');
   await pinContacts(x.contacts);
-  await loadSnippets(x.contacts,cached);
-  await resolveNames(x.contacts,contacts,async(id,box)=>read((await crypt(me)).key,contactContext(me.id,id),box));
+  await Promise.all([
+   loadSnippets(x.contacts,cached),
+   resolveNames(x.contacts,contacts,async(id,box)=>read((await crypt(me)).key,contactContext(me.id,id),box))
+  ]);
   if(!ready)return;
   if(namesAtStart!==nameVersion){syncStamp='';sync.again=true;return}
   $('groups').classList.toggle('groupNews',!!x.groupNews);syncStamp=x.stamp||'';
@@ -1090,7 +1094,8 @@ function poll(){
    if(Date.now()>=reconnectAt)await sync();
   }
   poll();
- },pollDelay(phone.active,!!peer,Date.now()-lastInteraction));
+ },Math.min(pollDelay(phone.active,!!peer,Date.now()-lastInteraction),
+  nativeAlertsV2&&me?.nativeAlerts?8000:peer?1350:2400));
 }
 
 async function act(op,args,done=true){
@@ -2867,6 +2872,11 @@ async function androidSound(kind){
    await update({},{sound:true});
   }
   if(!kind)return toast('Notifications on');
+  if(kind==='ringTest'){
+   if(phone.active)return toast('Finish your call first');
+   const result=await api('testAlert',{ringTest:true});
+   return toast(result.ringTest?'Lock your phone now. Test ring in 6 seconds.':'Test unavailable. Try again later.');
+  }
   await saveOnPhone.alerts(kind==='messages'&&nativeAlertsV2?'messages':kind==='calls'&&nativeTone?'ringtone':'settings');
  }catch(e){
   if(e.message.startsWith('Allow notifications'))return saveOnPhone.alerts('settings').catch(()=>toast(e.message));
@@ -2900,6 +2910,13 @@ function notifications(){
   const end=el('span','soundEnd');icon(end,'back');row.append(end);
  }
  open('Notifications',messages,calls,hours);
+ if(nativeAlertsV2&&Number(navigator.userAgent.match(/HeshlynkBuild\/(\d+)/)?.[1])>=25){
+  const test=button('Test background ring',async()=>{
+   test.disabled=true;
+   try{await androidSound('ringTest')}finally{setTimeout(()=>test.disabled=false,15000)}
+  },'plain wide','bell');
+  content.append(test);
+ }
 }
 function securitySettings(){
  open('Security',button(user.pin?'Turn off PIN':'Set app PIN',async()=>{
@@ -3111,6 +3128,7 @@ for(const [id,action] of Object.entries({
  $(id).onclick=()=>{shortcuts.close();return action()};
 }
 const phone=calling({nativeCall:state=>saveOnPhone?.call?.(state),api,crypt,ding,quiet,toast,avatar,refresh:wakeInbox,me:()=>me});
+if(nativeAlertsV2)saveOnPhone.onInbox(wakeInbox);
 if(nativeAlertsV2)saveOnPhone.onAnswer(id=>{phone.answerFromAlert(id);wakeInbox()});
 $('voiceCall').onclick=()=>phone.start(peer,false);$('videoCall').onclick=()=>phone.start(peer,true);
 // Keep one browser step above the inbox. Back always unwinds visible layers,

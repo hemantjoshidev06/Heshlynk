@@ -765,7 +765,7 @@ import {androidFiles,barHex} from './heshlynk/android.js';
 test('Android starts only the built-in WebView and never hands startup or errors to a browser',async()=>{
  const src=readFileSync('android/Launcher.java','utf8');
  const manifest=readFileSync('android/AndroidManifest.xml','utf8');
- assert.match(manifest,/android:versionCode="24"/);
+ assert.match(manifest,/android:versionCode="25"/);
  assert.match(manifest,/android.permission.INTERNET/);
  assert.match(manifest,/android:usesCleartextTraffic="false"/);
  assert.doesNotMatch(manifest,/CustomTabs|asset_statements|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE/);
@@ -1359,13 +1359,14 @@ test('Android release metadata matches the exact signed bytes and distinguishes 
  const get=path=>worker.fetch(new Request(origin+path),{DB});
  const {android}=await (await get('/release.json')).json();
  const apk=Buffer.from(await (await get('/Heshlynk.apk?v='+android.code)).arrayBuffer());
- assert.deepEqual(android,{code:24,version:'2.4',bytes:apk.length,sha256:createHash('sha256').update(apk).digest('hex')});
+ assert.deepEqual(android,{code:25,version:'2.5',bytes:apk.length,sha256:createHash('sha256').update(apk).digest('hex')});
  const ua='Mozilla/5.0 (Android) HeshlynkAndroid/2.1 HeshlynkBuild/21';
  assert.equal(androidUpdate('HeshlynkAndroid/1.8 HeshlynkBuild/18',android).inApp,true);
  assert.equal(androidUpdate(ua,android).available,true);
  assert.equal(androidUpdate('HeshlynkAndroid/2.2 HeshlynkBuild/22',android).available,true);
  assert.equal(androidUpdate('HeshlynkAndroid/2.3 HeshlynkBuild/23',android).available,true);
- assert.equal(androidUpdate('HeshlynkAndroid/2.4 HeshlynkBuild/24',android).available,false);
+ assert.equal(androidUpdate('HeshlynkAndroid/2.4 HeshlynkBuild/24',android).available,true);
+ assert.equal(androidUpdate('HeshlynkAndroid/2.5 HeshlynkBuild/25',android).available,false);
  assert.equal(androidUpdate(ua,{code:17,version:'1.7'}).available,false);
  const future=androidUpdate(ua,{code:22,version:'2.2'});
  assert.ok(future.available&&future.inApp);assert.equal(future.latest,'2.2');
@@ -2621,4 +2622,66 @@ test('group read receipts reject bad values and cannot advance past unavailable 
   await req('circleHistory',{...params,seenThrough},b);
  const row=(await req('circles',{},b)).rooms.find(x=>x.id===room);
  assert.equal(row.seen,0);assert.equal(row.unread,1);
+});
+
+import {gatherRoutes} from './heshlynk/calls.js';
+test('native inbox wakes a parked request for a message and a call within one short check',async()=>{
+ const {a,b,ab}=await pairUp(),proof='5'.repeat(43);
+ await req('enableNative',{proof},b);
+ let {marker}=await req('alertInbox',{proof,ringState:true});
+ for(const op of ['send','call']){
+  const start=Date.now(),waiting=req('alertInbox',{proof,ringState:true,wait:true,since:marker});
+  await new Promise(resolve=>setTimeout(resolve,85));
+  const posted=await backgroundRequest(op,{...ab,body:'m'.repeat(100),data:'c'.repeat(100)},a);
+  const frame=await waiting;
+  assert.ok(Date.now()-start<2900);
+  assert.notEqual(frame.marker,marker);marker=frame.marker;
+  if(op==='call')assert.equal(frame.ring,posted.id);
+  else assert.equal(frame.packets[0].id,posted.id);
+ }
+});
+test('only the caller can wait for an answer and no SDP travels over the wake-up path',async()=>{
+ const {a,b,ab,ba}=await pairUp();
+ const {id:call}=await backgroundRequest('call',{...ab,data:'a'.repeat(100)},a);
+ await req('signal',{...ba,call,action:'wait'},b,403);
+ const waiting=req('signal',{...ab,call,action:'wait'},a);
+ await new Promise(resolve=>setTimeout(resolve,50));
+ await req('signal',{...ba,call,action:'answer',data:'b'.repeat(100)},b);
+ assert.deepEqual(await waiting,{status:'active'});
+ await req('signal',{...ba,call,action:'end'},b);
+ assert.deepEqual(await req('signal',{...ab,call,action:'wait'},a),{status:'ended'});
+});
+test('pooled routes start promptly and a configured relay gets time to arrive',async()=>{
+ const direct={localDescription:{sdp:'a=candidate:1 1 udp 123 192.0.2.1 3478 typ srflx'}};
+ const start=Date.now();
+ await gatherRoutes(direct,[{urls:'stun:example.org'}]);
+ assert.ok(Date.now()-start<1500);
+ let done=false;
+ const pc={...direct};
+ const pending=gatherRoutes(pc,[{urls:['turn:example.org']}]).then(()=>done=true);
+ await new Promise(resolve=>setTimeout(resolve,260));
+ assert.equal(done,false);
+ pc.onicecandidate({candidate:{type:'relay'}});
+ await pending;assert.equal(pc.onicecandidate,null);
+});
+test('background call delivery uses a bounded ringtone player, boot opt-in and a private wake-up',()=>{
+ const service=readFileSync('android/MessageService.java','utf8'),launcher=readFileSync('android/Launcher.java','utf8');
+ for(const value of ['tone=incomingTone(this)','if(!tone.isPlaying())tone.play()','tone.stop()','getCurrentInterruptionFilter','timer.postDelayed(expireRing','ACTION_MY_PACKAGE_REPLACED','ACTION_BOOT_COMPLETED','s.timer.post(s::stopRing)','player.quitSafely()'])assert.ok(service.includes(value),value);
+ assert.match(launcher,/a\.inside\(\)\)a\.notifyPage\(a\.channel,"inbox:changed"\)/);
+});
+
+test('a background ring test is one-shot, silent during quiet settings and never creates a call',async()=>{
+ const b=await account('testring'),proof='Z'.repeat(43);
+ await req('enableNative',{proof},b);
+ const inbox=since=>req('alertInbox',{proof,since,ringState:true});
+ const {marker}=await inbox('initial');
+ await req('profile',{patch:true,prefs:{sound:false}},b);
+ await req('testAlert',{ringTest:true},b,400);
+ await req('profile',{patch:true,prefs:{sound:true}},b);
+ const result=await backgroundRequest('testAlert',{ringTest:true},b);
+ assert.equal(result.ringTest,true);
+ const frame=await inbox(marker);
+ assert.equal(frame.testRing,true);assert.equal(frame.call,false);assert.equal(frame.ring,'');
+ assert.equal((await inbox(frame.marker)).testRing,undefined);
+ assert.deepEqual((await req('sync',{},b)).calls,[]);
 });

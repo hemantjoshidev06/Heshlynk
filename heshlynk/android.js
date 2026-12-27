@@ -40,7 +40,7 @@ export function audioOrigin(build,origin,path){
  return origin===(build===22?'https://orbit-heshverse.minordove32.chatgpt.site':'https://heshlynk.heshlynk.workers.dev');
 }
 export function androidFiles(notice){
- let port,active,request,directory,answer;
+ let port,active,request,directory,answer,inbox;
  const attach=event=>{
   if(event.data!=='heshlynk-files'||event.ports?.length!==1||port)return;
   port=event.ports[0];
@@ -55,6 +55,7 @@ export function androidFiles(notice){
   if(typeof document!=='undefined'&&parseFloat(navigator.userAgent.match(/HeshlynkAndroid\/([\d.]+)/)?.[1])>=1.5)watchBars(port);
   port.onmessage=async({data})=>{
    if(typeof data!=='string')return;
+   if(data==='inbox:changed'){if(build>=25&&trusted())inbox?.();return}
    if(data.startsWith('audio:')){audio?.receive(data);return}
    if(data.startsWith('pip:')){
     if(audio&&trusted())document.documentElement.toggleAttribute('data-pip',data==='pip:on');
@@ -96,6 +97,7 @@ export function androidFiles(notice){
   if(!hadPort&&port&&directory){port.postMessage(directory);directory=null}
  });
  save.onAnswer=fn=>answer=fn;
+ save.onInbox=fn=>inbox=fn;
  save.directory=record=>{
   const payload='directory:'+JSON.stringify(record);
   if(!port)directory=payload;

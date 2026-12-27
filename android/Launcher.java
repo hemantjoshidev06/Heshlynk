@@ -20,6 +20,14 @@ import java.util.concurrent.Executors;
 public final class Launcher extends Activity {
  private static final String HOST="heshlynk.heshlynk.workers.dev";
  static volatile boolean visible;
+ private static volatile Launcher foreground;
+ // Send only a wake-up. The page must fetch and authenticate its own inbox.
+ static void inboxChanged(){
+  Launcher a=foreground;
+  if(a!=null)a.runOnUiThread(()->{
+   if(foreground==a&&visible&&a.channel!=null&&a.inside())a.notifyPage(a.channel,"inbox:changed");
+  });
+ }
  static final String HOME="https://"+HOST+"/";
  private static final int PICK=101, MEDIA=102, SAVE=103, NOTICES=104;
  private WebMessagePort permissionPort;
@@ -461,8 +469,8 @@ public final class Launcher extends Activity {
   });
  }
  @Override public void onBackPressed(){back();}
- @Override protected void onPause(){visible=false;stopTone();if(web!=null&&!live)web.onPause();super.onPause();}
- @Override protected void onResume(){super.onResume();visible=true;MessageService.clearMessages(this);MessageService.resume(this);if(web!=null)web.onResume();
+ @Override protected void onPause(){if(foreground==this)foreground=null;visible=false;stopTone();if(web!=null&&!live)web.onPause();super.onPause();}
+ @Override protected void onResume(){super.onResume();foreground=this;visible=true;MessageService.clearMessages(this);MessageService.resume(this);if(web!=null)web.onResume();
   if(waitingCall!=null){boolean video="video".equals(waitingCall);waitingCall=null;beginCall(video);
    if(waitingVideoConnected&&live&&videoCall)autoPip(true);
    waitingVideoConnected=false;}

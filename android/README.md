@@ -1,6 +1,6 @@
 # Heshlynk on Android
 
-Heshlynk.apk is a signed Android package for app.heshlynk.messenger, version 2.4 (24). Install it over the existing version. The new layout extends behind system bars on Android 11 and newer. Earlier Android versions use theme-matched bar colors. It opens the production HTTPS site in a dedicated Android System WebView, with no browser on startup or fallback tab. A deliberate tap on an external HTTP link can open another app. Connection failures present a retry button. The app needs an up-to-date Android System WebView.
+Heshlynk.apk is a signed Android package for app.heshlynk.messenger, version 2.5 (25). Install it over the existing version. The new layout extends behind system bars on Android 11 and newer. Earlier Android versions use theme-matched bar colors. It opens the production HTTPS site in a dedicated Android System WebView, with no browser on startup or fallback tab. A deliberate tap on an external HTTP link can open another app. Connection failures present a retry button. The app needs an up-to-date Android System WebView.
 
 The WebView has its own session, so sign in once with your existing email or username and password. Contact and message history syncs from the same server. Earlier browser-only attachments, drafts, wallpapers, app lock, notes and settings stored on the device are still in the previous browser. For older media use Back up this chat in that browser and Open encrypted backup in the app. Do not clear the browser's storage. An exported backup opens separately.
 
@@ -14,7 +14,7 @@ Before updating from 2.2 or earlier, finish queued sends, save drafts, download 
 
 ## Updates
 
-Install 2.3 over your existing APK once. For future releases open Settings → App updates → Check now → Update Heshlynk. Android may ask to review permission for Heshlynk to request installs. The [system package installer](https://developer.android.com/reference/android/content/pm/PackageInstaller) asks you to confirm the update. Canceling leaves the current version installed. No file manager, storage permission or browser is needed after 1.8.
+Install 2.5 over your existing APK once. For future releases open Settings → App updates → Check now → Update Heshlynk. Android may ask to review permission for Heshlynk to request installs. The [system package installer](https://developer.android.com/reference/android/content/pm/PackageInstaller) asks you to confirm the update. Canceling leaves the current version installed. No file manager, storage permission or browser is needed after 1.8.
 
 The installer fetches only the fixed HTTPS release metadata and APK, with no redirects. It checks the length, SHA-256 digest, app ID, higher version code, version name and signing identity before staging a private Android installation session. Never rotate the signing certificate on this feed. Build the signed APK first and then run assemble.mjs to regenerate release.json. Keep versionCode strictly increasing. The app reports the installed Android version automatically.
 
@@ -22,7 +22,9 @@ For a local download check with JDK 17, compile ReleaseFile.java and tests/Relea
 
 ## Background alerts
 
-Open Settings → Notifications and select **Message notifications** or **Call ringtone**. Allow notifications when prompted. Android 8 and newer use separate [notification channels](https://developer.android.com/develop/ui/compose/notifications/channels). On Android 7 the Sound screen is device-wide. App-level notification permission, channel importance, Android Do Not Disturb, battery restrictions and chat mutes still apply. Reopen the app after a force-stop or reboot.
+Open Settings → Notifications and select **Message notifications** or **Call ringtone**. Allow notifications when prompted. Android 8 and newer use separate [notification channels](https://developer.android.com/develop/ui/compose/notifications/channels). On Android 7 the Sound screen is device-wide. App-level notification permission, channel importance, Android Do Not Disturb, battery restrictions and chat mutes still apply. Reopen the app after a force-stop. After an update or reboot Android can restart opted-in delivery after unlock. [Doze](https://developer.android.com/training/monitoring-device-state/doze-standby) can suspend the network. This build uses a foreground listener and has no native FCM wake-up.
+
+On build 25 or later, tap **Test background ring** and lock the phone within six seconds. Expect a short ringtone and a test notification. The check uses the same server, device proof, background listener and ringtone player as incoming calls. A new real alert supersedes the check. Repeat on Wi-Fi and mobile data. For a real call, check remote cancel, answer, decline and caller hangup. Confirm vibration-only, mute and quiet hours remain silent.
 
 The user-enabled [remote messaging foreground service](https://developer.android.com/develop/background-work/services/fgs/service-types#remote-messaging) follows live incoming calls even if the wake marker is stale. Android 12 and newer use [CallStyle](https://developer.android.com/reference/android/app/Notification.CallStyle). Older versions use action buttons. Answer opens Heshlynk for the matching live call and still requires app unlock and microphone or camera permission. Decline has a short-lived effect on that specific incoming call. A scoped device proof can only decline a matching incoming call while ringing, fetch alert packets and acknowledge delivery. It cannot answer, retrieve chat history or mark a message read.
 

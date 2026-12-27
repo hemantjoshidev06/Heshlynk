@@ -23,6 +23,26 @@ export async function callServers(api){
  }catch{/* Allow calls to continue during a rolling server upgrade. */}
  return [{urls:'stun:stun.cloudflare.com:3478'},{urls:'stun:stun.l.google.com:19302'}];
 }
+// A pooled candidate may already be in the SDP when setLocalDescription resolves.
+// Keep a longer window for TURN so a fast direct candidate cannot crowd out a relay.
+export function gatherRoutes(pc,servers){
+ if(pc.iceGatheringState==='complete')return Promise.resolve();
+ const turn=servers.some(s=>[s.urls].flat().some(url=>/^turns?:/i.test(url)));
+ return new Promise(resolve=>{
+  let grace;
+  const done=()=>{
+   clearTimeout(limit);clearTimeout(grace);
+   pc.onicecandidate=pc.onicegatheringstatechange=null;resolve();
+  };
+  const limit=setTimeout(done,turn?4500:2400);
+  const candidate=type=>{
+   if(!grace&&(type==='relay'||!turn&&type==='srflx'))grace=setTimeout(done,180);
+  };
+  pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==='complete')done()};
+  pc.onicecandidate=e=>e.candidate?candidate(e.candidate.type):done();
+  for(const match of (pc.localDescription?.sdp||'').matchAll(/ typ (srflx|relay)\b/g))candidate(match[1]);
+ });
+}
 // Only the selected pair describes the active path. Gathered candidates do not.
 export function selectedRoute(stats){
  const reports=Array.from(stats.values());
@@ -272,7 +292,7 @@ export function calling({nativeCall,api,crypt,me,quiet,toast,ding,avatar,refresh
   active=null;
   globalThis.window?.HeshlynkAudio?.reset?.()?.catch(()=>{});
   nativeCall?.('end');document.documentElement?.removeAttribute?.('data-pip');lastEnded=c.id;c.stopRing?.();clearTimeout(c.timeout);clearInterval(c.clock);
-  c.pc?.close();c.stream?.getTracks().forEach(t=>t.stop());
+  c.wait?.abort();c.pc?.close();c.stream?.getTracks().forEach(t=>t.stop());
   remote.onplaying=remote.onresize=null;
   local.srcObject=remote.srcObject=null;
   leaveFullscreen();floating.close();
@@ -291,14 +311,17 @@ export function calling({nativeCall,api,crypt,me,quiet,toast,ding,avatar,refresh
    // Fetch the encrypted offer while Android opens the microphone.
    const offer=answer?api('signal',{peer:c.person.id,call:c.id,action:'get'}):null;
    offer?.catch(()=>{});
+   const setup=Promise.all([Promise.resolve().then(()=>crypt(c.person)),callServers(api)]).then(([{key},iceServers])=>{
+    if(c===active)c.pc=new RTCPeerConnection({iceServers,iceCandidatePoolSize:1});
+    return {key,iceServers};
+   });
+   setup.catch(()=>{});
    const stream=await navigator.mediaDevices.getUserMedia({audio:true,video:!!c.video});
    if(active!==c){stream.getTracks().forEach(x=>x.stop());return}
    c.stream=stream;nativeCall?.(c.video?'video':'voice');if(c.video)local.srcObject=stream;updateControls(c);
-   const {key}=await crypt(c.person);
+   const {key,iceServers}=await setup;
    if(active!==c)return;
-   const iceServers=await callServers(api);
-   if(active!==c)return;
-   const pc=c.pc=new RTCPeerConnection({iceServers});
+   const pc=c.pc;
    const reveal=()=>{
     if(active!==c||!c.video||!remote.videoWidth||!remote.videoHeight)return;
     dialog.classList.toggle('hasVideo',true);fit.hidden=false;
@@ -332,23 +355,16 @@ export function calling({nativeCall,api,crypt,me,quiet,toast,ding,avatar,refresh
     await pc.setRemoteDescription(await read(key,'call/'+c.person.id,data));
    }
    await pc.setLocalDescription(answer?await pc.createAnswer():await pc.createOffer());
-   if(pc.iceGatheringState!=='complete')await new Promise(resolve=>{
-    let grace;
-    const done=()=>{clearTimeout(t);clearTimeout(grace);pc.onicecandidate=pc.onicegatheringstatechange=null;resolve()};
-    const t=setTimeout(done,4500);
-    pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==='complete')done()};
-    pc.onicecandidate=e=>{
-     if(!e.candidate)done();
-     else if(!grace&&['srflx','relay'].includes(e.candidate.type))grace=setTimeout(done,350);
-    };
-   });
+   await gatherRoutes(pc,iceServers);
    if(c!==active)return;
    const data=await seal(key,'call/'+me().id,pc.localDescription.toJSON());
    const r=await api(answer?'signal':'call',{action:'answer',call:c.id,video:!!c.video,peer:c.person.id,data});
    if(!answer)c.id=r.id;
    if(c!==active){api('signal',{action:'end',call:c.id,peer:c.person.id}).catch(()=>{});return}
    show(c,false);$('callState').textContent=answer?'Connecting…':'Ringing…';
-   c.ready=true;updateControls(c);if(pc.connectionState==='connected')connected(c);refresh();
+   c.ready=true;updateControls(c);if(pc.connectionState==='connected')connected(c);
+   if(!answer)watchAnswer(c);
+   refresh();
   }catch(e){if(c===active){stop();toast(e.message)}}
  }
  function begin(person,video,id,at=Date.now()){
@@ -373,14 +389,34 @@ export function calling({nativeCall,api,crypt,me,quiet,toast,ding,avatar,refresh
   if(!row){if(c.stopRing)stop(false);return}
   if(['declined','ended','cancelled','missed'].includes(row.status)||c.incoming&&!c.pc&&row.status==='active'){stop(false);return}
   if(row.status==='ringing')checkAnswer();
-  if(!c.incoming&&row.status==='active'&&!c.answered){
+  if(!c.incoming&&row.status==='active')await applyAnswer(c);
+ }
+ async function applyAnswer(c){
+  if(c!==active||c.answered||c.applying)return;
+  c.applying=true;c.wait?.abort();
+  try{
+   const [{data,status},{key}]=await Promise.all([api('signal',{peer:c.person.id,call:c.id,action:'get'}),crypt(c.person)]);
+   if(c!==active)return;
+   if(status!=='active'){stop(false);return}
+   const description=await read(key,'call/'+c.person.id,data);
+   if(c!==active)return;
+   await c.pc.setRemoteDescription(description);
    c.answered=true;
-   try{
-    const {data}=await api('signal',{peer:c.person.id,call:c.id,action:'get'});
-    const {key}=await crypt(c.person);
-    await c.pc.setRemoteDescription(await read(key,'call/'+c.person.id,data));
-   }catch{if(active===c)stop()}
-  }
+  }catch(error){
+   // A temporary transport failure can retry via the next ordinary sync.
+   if(active===c&&(error.status||!(error instanceof TypeError||error.name==='TimeoutError')))stop();
+  }finally{c.applying=false}
+ }
+ async function watchAnswer(c){
+  c.wait=new AbortController();
+  try{
+   while(c===active&&!c.answered&&!c.wait.signal.aborted){
+    const {status}=await api('signal',{peer:c.person.id,call:c.id,action:'wait'},c.wait.signal);
+    if(c!==active||c.wait.signal.aborted)return;
+    if(status==='active')return await applyAnswer(c);
+    if(status!=='ringing'){if(status)refresh();return}
+   }
+  }catch{/* Normal sync still handles the answer on old or unavailable servers. */}
  }
  $('answer').onclick=()=>connect(active,true);
  $('end').onclick=()=>stop();

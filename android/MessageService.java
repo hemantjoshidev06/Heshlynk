@@ -104,29 +104,118 @@ public final class MessageService extends Service {
   Intent service=new Intent(c,MessageService.class);
   if(Build.VERSION.SDK_INT>=26)c.startForegroundService(service);else c.startService(service);
  }
- static void clearMessages(Context c){manager(c).cancel(MESSAGE);manager(c).cancel(RING);}
+ static void clearMessages(Context c){
+  MessageService s=instance;
+  if(s!=null)s.timer.post(s::stopRing);
+  manager(c).cancel(MESSAGE);manager(c).cancel(RING);
+ }
  static void disable(Context c){
   store(c).edit().clear().apply();
   c.stopService(new Intent(c,MessageService.class));clearMessages(c);manager(c).cancel(TEST);
  }
- private final Handler timer=new Handler(Looper.getMainLooper());
- private final Runnable expireRing=()->manager(this).cancel(RING);
+ // Only rearm delivery for an existing opt-in. Never start capture at boot.
+ public static final class Restart extends BroadcastReceiver {
+  @Override public void onReceive(Context c,Intent intent){
+   if(Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())||Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction()))resume(c);
+  }
+ }
+ private static volatile MessageService instance;
+ private final HandlerThread player=new HandlerThread("Heshlynk-ring");
+ private Handler timer;
+ // A parked HTTPS request can be stuck on the old network after Wi-Fi drops.
+ private final android.net.ConnectivityManager.NetworkCallback network=new android.net.ConnectivityManager.NetworkCallback(){
+  private android.net.Network previous;
+  @Override public void onAvailable(android.net.Network next){
+   android.net.Network last=previous;previous=next;
+   if(last==null||last.equals(next))return;
+   new Handler(Looper.getMainLooper()).post(()->{
+    if(instance==MessageService.this&&current!=null&&current.equals(store(MessageService.this).getString("proof",null)))
+     listen(current);
+   });
+  }
+ };
+ private android.media.Ringtone tone;
+ private Vibrator vibration;
  private volatile String ringing="",dismissed="";
  private boolean quietRing;
- private void updateRing(NotificationManager nm,JSONObject frame,boolean silent,JSONObject people){
+ private long deadline;
+ @Override public void onCreate(){
+  super.onCreate();player.start();timer=new Handler(player.getLooper());instance=this;
+  try{getSystemService(android.net.ConnectivityManager.class).registerDefaultNetworkCallback(network);}catch(RuntimeException ignored){}
+ }
+ private void stopRing(){
+  timer.removeCallbacks(expireRing);timer.removeCallbacks(maintain);
+  ringing="";
+  if(tone!=null){try{tone.stop();}catch(RuntimeException ignored){}tone=null;}
+  if(vibration!=null){try{vibration.cancel();}catch(RuntimeException ignored){}vibration=null;}
+  manager(this).cancel(RING);
+ }
+ private final Runnable expireRing=this::stopRing;
+ private boolean audible(){
+  android.media.AudioManager audio=getSystemService(android.media.AudioManager.class);
+  if(!allowed(this)||manager(this).getCurrentInterruptionFilter()!=NotificationManager.INTERRUPTION_FILTER_ALL||
+   audio==null||audio.getRingerMode()!=android.media.AudioManager.RINGER_MODE_NORMAL||
+   audio.getStreamVolume(android.media.AudioManager.STREAM_RING)==0)return false;
+  if(Build.VERSION.SDK_INT<26)return true;
+  NotificationChannel ch=manager(this).getNotificationChannel(CALLS);
+  return ch!=null&&ch.getImportance()>=NotificationManager.IMPORTANCE_DEFAULT&&ch.getSound()!=null;
+ }
+ private final Runnable maintain=new Runnable(){
+  @Override public void run(){
+   if(instance!=MessageService.this||Launcher.visible||ringing.equals(dismissed)||SystemClock.elapsedRealtime()>=deadline){stopRing();return;}
+   if(tone==null)return;
+   try{
+    if(!audible()){tone.stop();if(vibration!=null)vibration.cancel();return;}
+    // Some Android versions and ringtone providers ignore looping.
+    if(!tone.isPlaying())tone.play();
+    timer.postDelayed(this,750);
+   }catch(RuntimeException ignored){}
+  }
+ };
+ private void vibrateIfEnabled(){
+  if(Build.VERSION.SDK_INT<26)return;
+  NotificationChannel ch=manager(this).getNotificationChannel(CALLS);
+  if(ch==null||!ch.shouldVibrate())return;
+  long[] pattern=ch.getVibrationPattern();
+  if(pattern==null||pattern.length<2)pattern=new long[]{0,400,350,400,1750};
+  vibration=getSystemService(Vibrator.class);
+  if(vibration!=null)vibration.vibrate(VibrationEffect.createWaveform(pattern,0),
+   new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build());
+ }
+ private void updateRing(Thread source,JSONObject frame,boolean silent,JSONObject people,long received){
+  if(instance!=this||receiver!=source)return;
   String id=frame.optString("ring","");
   long remaining=Math.min(55000L,frame.optLong("ringMs",0));
-  // Support the previous server during a rolling update.
   if(!frame.has("ring")&&frame.optBoolean("call")){id=frame.optString("marker","");remaining=45000L;}
+  if(frame.optBoolean("testRing")&&id.isEmpty()&&!silent){id="test";remaining=8000;}
+  remaining-=SystemClock.elapsedRealtime()-received;
   if(Launcher.visible||remaining<=0||id.equals(dismissed))id="";
   if(id.equals(ringing)&&(id.isEmpty()||quietRing==silent))return;
-  timer.removeCallbacks(expireRing);nm.cancel(RING);
-  ringing="";quietRing=silent;
+  stopRing();quietRing=silent;
   if(id.isEmpty())return;
-  Notification call=incoming(silent?QUIET:CALLS,NoticeText.name(people,frame.optString("caller","")),id,frame.optBoolean("video"),remaining);
-  if(!silent)call.flags|=Notification.FLAG_INSISTENT;
-  nm.notify(RING,call);ringing=id;
-  timer.postDelayed(expireRing,remaining);
+  deadline=SystemClock.elapsedRealtime()+remaining;
+  String channel=silent?QUIET:CALLS,caller=NoticeText.name(people,frame.optString("caller",""));
+  boolean video=frame.optBoolean("video");
+  try{if(!silent&&audible())tone=incomingTone(this);}catch(RuntimeException ignored){}
+  if(Launcher.visible||receiver!=source||id.equals(dismissed)){stopRing();return;}
+  ringing=id;
+  if(tone!=null){
+   try{tone.play();}catch(RuntimeException failure){try{tone.stop();}catch(RuntimeException ignored){}tone=null;}
+   if(tone!=null){
+    try{vibrateIfEnabled();}catch(RuntimeException ignored){}
+    timer.postDelayed(maintain,750);
+   }
+  }
+  timer.postDelayed(expireRing,Math.max(1,deadline-SystemClock.elapsedRealtime()));
+  // Do not let an unsupported vendor CallStyle prevent ringing or answering.
+  for(int attempt=0;attempt<2;attempt++){
+   try{
+    Notification call=incoming(channel,caller,id,video,remaining,tone!=null,attempt==0);
+    if(!silent&&tone==null)call.flags|=Notification.FLAG_INSISTENT;
+    manager(this).notify(RING,call);return;
+   }catch(RuntimeException ignored){}
+  }
+  stopRing();
  }
  private Notification notice(String channel,String title,String text,boolean ongoing){
   return base(channel,title,text,ongoing,0).build();
@@ -151,7 +240,17 @@ public final class MessageService extends Service {
   }else if(timeout>0)b.setTimeoutAfter(timeout);
   return b;
  }
- private Notification incoming(String channel,String caller,String id,boolean video,long timeout){
+ private void singleSound(Notification.Builder b){
+  // Keep the user's original channel for sound selection without two players.
+  if(Build.VERSION.SDK_INT>=26)b.setGroup("incoming").setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY);
+  else b.setSound(null);
+ }
+ private Notification incoming(String channel,String caller,String id,boolean video,long timeout,boolean manual,boolean styled){
+  if("test".equals(id)){
+   Notification.Builder test=base(channel,"Heshlynk","Test ring · Tap to stop",false,timeout);
+   if(manual)singleSound(test);
+   return test.build();
+  }
   String label=video?"Incoming video call":"Incoming voice call";
   int flags=PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT;
   PendingIntent answer=PendingIntent.getActivity(this,0,new Intent(this,AnswerActivity.class)
@@ -159,7 +258,8 @@ public final class MessageService extends Service {
   PendingIntent decline=PendingIntent.getService(this,0,new Intent(this,MessageService.class).setAction("decline:"+id),flags);
   Notification.Builder b=base(channel,caller,label,false,timeout);
   b.setPublicVersion(base(channel,"Heshlynk",label,false,timeout).build());
-  if(Build.VERSION.SDK_INT>=31){
+  if(manual)singleSound(b);
+  if(styled&&Build.VERSION.SDK_INT>=31){
    android.app.Person person=new android.app.Person.Builder().setName(caller).setImportant(true).build();
    b.setStyle(Notification.CallStyle.forIncomingCall(person,decline,answer).setIsVideo(video));
   }else{
@@ -185,7 +285,7 @@ public final class MessageService extends Service {
   String action=intent==null?null:intent.getAction();
   if(action!=null&&action.matches("decline:[A-Za-z0-9_-]{22}")&&action.substring(8).equals(ringing)){
    final String declined=action.substring(8);
-   dismissed=declined;timer.removeCallbacks(expireRing);manager(this).cancel(RING);
+   dismissed=declined;timer.post(()->{if(declined.equals(ringing))stopRing();});
    new Thread(()->{
     try{post(new JSONObject().put("op","alertDecline").put("proof",proof).put("ring",declined),true);}
     catch(Exception ignored){}
@@ -196,10 +296,13 @@ public final class MessageService extends Service {
   Notification status=notice(STATUS,"Heshlynk","Background delivery is on",true);
   if(Build.VERSION.SDK_INT>=34)startForeground(ONGOING,status,ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING);
   else startForeground(ONGOING,status);
+  timer.post(this::stopRing);listen(proof);
+  return START_STICKY;
+ }
+ private void listen(String proof){
   stopReceiver();current=proof;
   receiver=new Thread(()->receive(proof),"Heshlynk-delivery");
   receiver.start();
-  return START_STICKY;
  }
  private void stopReceiver(){
   Thread old=receiver;receiver=null;
@@ -207,7 +310,11 @@ public final class MessageService extends Service {
   HttpsURLConnection pending=inFlight;
   if(pending!=null)new Thread(pending::disconnect).start();
  }
- @Override public void onDestroy(){stopReceiver();timer.removeCallbacks(expireRing);manager(this).cancel(RING);stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
+ @Override public void onDestroy(){
+  instance=null;
+  try{getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(network);}catch(RuntimeException ignored){}
+  stopReceiver();timer.post(this::stopRing);player.quitSafely();stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();
+ }
  private boolean active(){return Thread.currentThread()==receiver&&!Thread.currentThread().isInterrupted();}
  private JSONObject post(JSONObject data)throws Exception{return post(data,false);}
  private JSONObject post(JSONObject data,boolean decline)throws Exception{
@@ -215,7 +322,7 @@ public final class MessageService extends Service {
   if(!decline){if(!active())throw new InterruptedException();inFlight=c;}
   try{
    c.setRequestMethod("POST");c.setInstanceFollowRedirects(false);c.setUseCaches(false);
-   c.setConnectTimeout(10000);c.setReadTimeout(36500);c.setRequestProperty("Content-Type","application/json");
+   c.setConnectTimeout(6500);c.setReadTimeout(data.optBoolean("wait")?36500:9000);c.setRequestProperty("Content-Type","application/json");
    byte[] payload=data.toString().getBytes(StandardCharsets.UTF_8);
    c.setDoOutput(true);c.setFixedLengthStreamingMode(payload.length);
    try(OutputStream out=c.getOutputStream()){out.write(payload);}
@@ -231,9 +338,9 @@ public final class MessageService extends Service {
  }
  private void receive(String proof){
   String marker=store(this).getString("marker","initial");
-  int backoff=3000;boolean drain=true,following=false;String lastBatch="";
+  int backoff=1000;boolean drain=true,following=false;String lastBatch="",lastCall="";
   while(active()){
-   int delay=1200;
+   int delay=150;
    try{
     if(!allowed(this)){new Handler(Looper.getMainLooper()).post(()->{if(proof.equals(current))stopSelf();});return;}
     JSONObject frame=post(new JSONObject().put("op","alertInbox").put("proof",proof).put("since",marker).put("ringState",true).put("previews",true).put("wait",!drain&&!following));
@@ -250,19 +357,25 @@ public final class MessageService extends Service {
     NotificationManager nm=manager(this);
     if(frame.optBoolean("test"))nm.notify(TEST,notice(MESSAGES,"Heshlynk","Direct notifications are working",false));
     following=!frame.optString("ring","").isEmpty();
+    String call=frame.optString("ring","");
+    if(Launcher.visible&&(!call.equals(lastCall)||!next.equals(marker)||ids.length()>0&&!ids.toString().equals(lastBatch)))Launcher.inboxChanged();
+    lastCall=call;
+    long received=SystemClock.elapsedRealtime();
+    Thread source=Thread.currentThread();
     JSONObject people=!Launcher.visible&&(following||ids.length()>0)?NoticeText.people(this,frame):null;
+    timer.post(()->updateRing(source,frame,silent,people,received));
     if(!Launcher.visible&&ids.length()>0&&!ids.toString().equals(lastBatch)){
      nm.notify(MESSAGE,message(silent||following?QUIET:MESSAGES,people,frame,packets));
     }
-    updateRing(nm,frame,silent,people);
     if(ids.length()>0){
      lastBatch=ids.toString();
      post(new JSONObject().put("op","alertAck").put("proof",proof).put("ids",ids));
     }
     if(!active())return;
     if(!next.equals(marker)){marker=next;store(this).edit().putString("marker",marker).apply();}
-    drain=ids.length()==12;backoff=3000;
-    if(drain)delay=100;
+    drain=ids.length()==12;backoff=1000;
+    if(following)delay=650;
+    if(drain)delay=50;
    }catch(Revoked revoked){
     new Handler(Looper.getMainLooper()).post(()->{
      if(proof.equals(store(this).getString("proof","")))disable(this);
