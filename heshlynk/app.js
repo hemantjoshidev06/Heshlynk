@@ -18,6 +18,7 @@ import {installSwipe,keepComposerFocus} from './gestures.js';
 const byteColors={jade:'Ember',blue:'Tide',plum:'Bloom',rust:'Moss'};
 const $=id=>document.getElementById(id),main=document.querySelector('main'),modal=$('modal'),content=$('content');
 const icons={
+ refreshBoard:'M20 5v6h-6m6 0a8 8 0 1 0-2 7',
  quote:'M10 5 3 11l7 6v-4c5 0 8 1 11 6-1-8-5-10-11-10Z',
  forward:'m14 5 7 6-7 6v-4c-5 0-8 1-11 6 1-8 5-10 11-10Z',
  pin:'M15 3l6 6m-1-1-6 7 .5 4.5-10-10L9 10l7-6M9.5 14.5 3 21',
@@ -122,6 +123,7 @@ function open(title,...children){
  back.replaceChildren();back.title=useBack?'Back':'Close';icon(back,useBack?'returnPage':'x');
  back.onclick=useBack?stepBack:close;
  modal.classList.toggle('groupView',title==='Group chat');
+ modal.classList.toggle('boardView',title==='Class Board');
  modal.classList.toggle('fullPage',settingsRoot||profilePage||modal.open&&modal.classList.contains('fullPage')||['Groups','Create group','Group chat','Offline exchange','Scan QR','My QR'].includes(title));
  modal.classList.toggle('themeEditor',title==='Chat Theme');
  const transition=modal.open&&modal.querySelector('h2').textContent!==title;
@@ -152,7 +154,7 @@ async function api(op,args={},cancel){
  if(!x)throw Object.assign(Error('The server did not return a usable response. Try again.'),{status:503});
  if(!r.ok){
   if(r.status===401&&user&&op!=='login')await reset();
-  throw Object.assign(Error(x.error||'Please retry.'),{status:r.status,retryMs:x.retryMs,reason:x.reason});
+  throw Object.assign(Error(x.error||'Please retry.'),{status:r.status,stepUp:x.stepUp,retryMs:x.retryMs,reason:x.reason});
  }
  return x;
 }
@@ -236,21 +238,32 @@ function appearance(){
  applyByte(p.mode==='byte'?p:{mode:p.mode});
  arrangeInbox(p.mode==='byte');
  const root=document.documentElement;
- root.dataset.accent=peer?.theme||(p.mode==='byte'&&p.byteScene)||p.accent||'jade';
+ root.dataset.accent=peer?.theme||(p.mode==='byte'&&p.byteScene)||p.accent||(p.mode==='byte'?'jade':'iris');
  if(p.mode==='byte'&&(peer?.theme||p.byteScene))root.dataset.byteColor=root.dataset.accent;
  else delete root.dataset.byteColor;
  main.dataset.wall=p.wall||'plain';main.dataset.font=p.font||'medium';
 }
 let mailEnabled=false;
 const aliasProof=async(handle,password)=>(await credentials('@'+handle,password)).proof;
-async function sendCode(email,signup,button){
+async function sendCode(email,signup,button,login=false){
  button.disabled=true;
  try{
-  await api('mailCode',{email,signup});
+  await api('mailCode',{email,signup,login});
   toast('Check your inbox for a code valid for 10 minutes.');
  }finally{button.disabled=false}
 }
-$('getCode').onclick=()=>sendCode($('auth').elements.email.value.trim().toLowerCase(),true,$('getCode'));
+function loginCode(show){
+ const form=$('auth').elements;
+ const alias=show&&!form.email.value.includes('@',1);
+ $('challengeAddress').hidden=form.challengeEmail.disabled=!alias;
+ $('verifySignup').hidden=!show;form.otp.value='';
+}
+$('getCode').onclick=()=>{
+ const form=$('auth').elements;
+ const address=(form.challengeEmail.disabled?form.email:form.challengeEmail).value.trim().toLowerCase();
+ sendCode(address,authMode,$('getCode'),!authMode).catch(e=>$('authError').textContent=e.message);
+};
+$('auth').elements.email.addEventListener('input',()=>{if(!authMode)loginCode(false)});
 function recoverySettings(){
  const current=field('Current password','','password');
  current.controlEl.autocomplete='current-password';
@@ -311,7 +324,7 @@ function auth(create){
  $('auth').elements.email.type=create?'email':'text';
  $('auth').elements.email.placeholder=create?'you@example.com':'you@example.com or @username';
  $('forgot').hidden=create||google;
- $('verifySignup').hidden=!(create&&mailEnabled&&!google);
+ loginCode(false);$('verifySignup').hidden=!(create&&mailEnabled&&!google);
  authMode=create;
  $('title').textContent=$('submit').textContent=create?'Create account':'Sign in';
  $('hint').textContent=google?'Your password unlocks your encrypted history.':create?'Friends can find you by your username.':'Welcome back to Heshlynk.';
@@ -346,14 +359,17 @@ $('auth').onsubmit=async e=>{
   const handle=authMode?data.handle.toLowerCase():email.includes('@',1)?'':email.replace(/^@/,'');
   const byHandle=!authMode&&!!handle;
   const login=await credentials(byHandle?'@'+handle:email,password);
-  const keys=authMode?{...await createKeys(login.key),alias:await aliasProof(handle,password),otp:data.otp}:{};
+  const keys=authMode?{...await createKeys(login.key),alias:await aliasProof(handle,password),otp:data.otp}:{otp:data.otp,challengeEmail:data.challengeEmail};
   const x=await api(authMode?'register':'login',{email:byHandle?'':email,proof:login.proof,name:data.name,handle,...keys,google,label:nativeAndroid?'Heshlynk for Android':/Android/.test(navigator.userAgent)?'Android browser':navigator.platform+' browser'});
   const key=byHandle?(await credentials(x.me.email,password)).key:login.key;
   user={token:x.token,id:x.me.id,pub:x.me.pub,privateKey:await read(key,x.me.pub,x.wrapped)};
   if(!byHandle&&!x.me.aliasEnabled)await api('enableAlias',{proof:login.proof,alias:await aliasProof(x.me.handle,password)}).catch(()=>{});
   await local('put','session',user);locks?.postMessage('login');me=x.me;e.target.reset();await enter();
   if(authMode)auth(false);
- }catch(e){$('authError').textContent=e.message}
+ }catch(e){
+  if(e.stepUp&&!authMode){loginCode(true);($('challengeAddress').hidden?$('getCode'):$('auth').elements.challengeEmail).focus()}
+  $('authError').textContent=e.message;
+ }
  finally{$('submit').disabled=$('switch').disabled=false;$('submit').removeAttribute('aria-busy');$('submit').textContent=authMode?'Create account':'Sign in'}
 };
 async function reset(){
@@ -1164,7 +1180,7 @@ let protectedChats=new Set(),lockUnknown=false;
 const access=p=>chatAccess(p.id,!!user?.pin,lockUnknown,protectedChats);
 const isHidden=p=>access(p).hidden;
 const isProtected=p=>access(p).locked;
-const toolContext=()=>({avatar,reportAbuse,el,button,encryptionMark,messageSheet,confirmRemoval,clearSelection,api,crypt,me,reviewKey,rotationIssues,contacts:contacts.filter(p=>!isHidden(p)),toast,open,cleanup:fn=>overlayCleanup=fn});
+const toolContext=()=>({avatar,mediaNode,reportAbuse,el,button,encryptionMark,messageSheet,confirmRemoval,clearSelection,api,crypt,me,reviewKey,rotationIssues,contacts:contacts.filter(p=>!isHidden(p)),toast,open,cleanup:fn=>overlayCleanup=fn});
 const nearbyTools=async()=> (await import('./nearby.js')).nearby({...toolContext(),me:{...me,pub:user.pub}});
 async function scanFriend(){
  (await nearbyTools()).scanContact((handle,fp,camera)=>findHandle(handle,fp,camera));
@@ -1828,11 +1844,13 @@ function clearSelection(restore=false){
  if(restore)node.querySelector('.msgMenu')?.focus({preventScroll:true});
 }
 sheet.oncancel=e=>{e.preventDefault();clearSelection(true)};
-sheet.onclick=e=>{if(e.target===sheet)clearSelection(true)};
+let pressedBackdrop=false;
+sheet.onpointerdown=e=>{pressedBackdrop=e.target===sheet};
+sheet.onclick=e=>{if(pressedBackdrop&&e.target===sheet)clearSelection(true);pressedBackdrop=false};
 function messageSheet(node,title,actions,extra=[]){
  if(!node?.isConnected)return;
  if(selected&&selected.node!==node)clearSelection();
- selected={node,peer:log.contains(node)?peer.id:null};
+ pressedBackdrop=false;selected={node,peer:log.contains(node)?peer.id:null};
  node.classList.add('messagePicked');
  const head=el('div','sheetTitle'),grid=el('div','messageGrid');
  head.append(el('strong','',title),button('Back',()=>clearSelection(true),'plain','back'));
@@ -2125,11 +2143,11 @@ $('attach').onclick=()=>{
   }),tool('Offline exchange','qr',async()=>{const p=peer;(await nearbyTools()).exchange(p)}),tool('Quiet send','quiet',()=>sendText({silent:true})),tool('Ink Relay','ink',offerGame));
  open('Chat tools',tiles,button('Search messages',()=>view('search'),'line','search'),button('Saved messages',()=>view('saved'),'line','saved'));
 };
-function mediaNode(file,name,src,once=false){
+function mediaNode(file,name,src,once=false,meta={}){
  const type=file.type,photo=photoType(type),voice=/^audio\/(webm|ogg|mp4|mpeg|wav)/.test(type);
  const box=el('div','media');
  if(photo){const img=el('img');img.src=src;img.alt=name;box.append(img)}
- if(voice){box.append(player(el('div'),async()=>file,{},report));return box}
+ if(voice){box.append(player(el('div'),async()=>file,meta,report));return box}
  if(!once){
   const a=el('a','plain',name);a.href=src;a.download=name;a.rel='noopener';
   if(saveOnPhone)a.onclick=e=>{e.preventDefault();saveOnPhone(name,file)};
@@ -2269,7 +2287,7 @@ $('mic').onclick=async()=>{
  }catch(e){stream.getTracks().forEach(t=>t.stop());cancelRecording();throw e}
 };
 $('discard').onclick=cancelRecording;$('stop').onclick=()=>{if(rec?.state==='recording')rec.stop()};
-const accents={jade:'Jade',blue:'Blue',plum:'Plum',rust:'Rust'};
+const accents={iris:'Iris',jade:'Jade',blue:'Blue',plum:'Plum',rust:'Rust'};
 const timers={0:'Keep forever',3600000:'1 hour',86400000:'1 day',604800000:'7 days'};
 function exportFile(name,value){
  const file=new Blob([JSON.stringify(value,null,2)],{type:'application/json'});
@@ -2726,7 +2744,7 @@ function privacySettings(){
 }
 function accentNames(){return me.prefs.mode==='byte'?byteColors:accents}
 function styleSettings(){
- const accent=selectPref('accent','Accent color',accents,'jade');
+ const accent=selectPref('accent','Accent color',accents,'iris');
  accent.classList.add('standardAccent');
  const theme=picker('App mode',{system:'System',light:'Light',dark:'Dark',night:'Night (OLED)',byte:'Byte'},me.prefs.mode||'system',async value=>{
   const nearEnd=log.scrollHeight-log.scrollTop-log.clientHeight<110;
@@ -3155,6 +3173,7 @@ function goBack(){
   if(modal.listBack)return modal.listBack();
   if($('close').disabled)return;
   const title=modal.querySelector('h2').textContent;
+  if(title==='Class Board')return content.querySelector('.boardBack')?.click();
   if(title==='Group chat'&&content.querySelector('.groupSearch:not([hidden])'))return content.querySelector('.groupSearchClose').click();
   if(['Create group','Group chat','Group details'].includes(title))return showGroups();
   if(title==='Call ringtone'||title==='Message notifications'||title==='Quiet hours')return notifications();

@@ -52,11 +52,11 @@ function relayText(buffer){
 async function reclaim(db,bucket,only){
  if(!bucket)return;
  // Do not forget an object if the storage service is down. Its retry record survives.
- const query="SELECT object_key FROM file_relay WHERE (expires<=? OR (letter IS NULL AND staged=0))";
+ const query="SELECT object_key FROM file_relay WHERE (expires<=? OR (letter IS NULL AND post IS NULL AND staged=0))";
  const expired=(await (only?db.prepare(query+" AND object_key=?").bind(Date.now(),only):db.prepare(query+" LIMIT 32").bind(Date.now())).all()).results;
  if(!expired.length)return;
  await bucket.delete(expired.map(r=>r.object_key));
- await db.batch(expired.map(r=>db.prepare("DELETE FROM file_relay WHERE object_key=? AND (expires<=? OR (letter IS NULL AND staged=0))").bind(r.object_key,Date.now())));
+ await db.batch(expired.map(r=>db.prepare("DELETE FROM file_relay WHERE object_key=? AND (expires<=? OR (letter IS NULL AND post IS NULL AND staged=0))").bind(r.object_key,Date.now())));
 }
 async function stageFile(db,bucket,id,file,t,local){
  const {userLimit,relayLimit}=fileLimits(local);
@@ -80,7 +80,7 @@ async function abandon(db,bucket,object){
 }
 async function cleanup(db,bucket){
  const now=Date.now();
- await db.batch(["UPDATE calls SET status='missed',offer=NULL,answer=NULL WHERE status='ringing' AND at+60000<=?", "UPDATE calls SET status='ended',offer=NULL,answer=NULL WHERE status='active' AND updated+28800000<=?", "DELETE FROM ink WHERE expires<=?","DELETE FROM parcels WHERE expires<=?","DELETE FROM letters WHERE expires<=?","DELETE FROM circle_posts WHERE expires<=?","DELETE FROM devices WHERE expires<=?","DELETE FROM alert_links WHERE expires<=?","DELETE FROM alert_queue WHERE expires<=?","DELETE FROM quotas WHERE expires<=?","DELETE FROM rooms WHERE expires<=?","DELETE FROM service_keys WHERE id LIKE 'grant:%' AND json_extract(value,'$.until')<=?"].map(s=>db.prepare(s).bind(now)));
+ await db.batch(["UPDATE calls SET status='missed',offer=NULL,answer=NULL WHERE status='ringing' AND at+60000<=?", "UPDATE calls SET status='ended',offer=NULL,answer=NULL WHERE status='active' AND updated+28800000<=?", "DELETE FROM ink WHERE expires<=?","DELETE FROM parcels WHERE expires<=?","DELETE FROM circle_parts WHERE expires<=?","DELETE FROM letters WHERE expires<=?","DELETE FROM circle_posts WHERE expires<=?","DELETE FROM devices WHERE expires<=?","DELETE FROM alert_links WHERE expires<=?","DELETE FROM alert_queue WHERE expires<=?","DELETE FROM quotas WHERE expires<=?","DELETE FROM rooms WHERE expires<=?","DELETE FROM service_keys WHERE id LIKE 'grant:%' AND json_extract(value,'$.until')<=?"].map(s=>db.prepare(s).bind(now)));
  await reclaim(db,bucket);
 }
 const endpointOK=url=>{try{
@@ -187,22 +187,26 @@ async function api(req,env,ctx,u){
  }
  if(op==='config')return {...(env.AI?{workersAssist:true}:{}),google:!!(env.GOOGLE_ID&&env.GOOGLE_SECRET),mail};
  const mailID=async(email,purpose)=>'grant:otp:'+await hash(purpose+':'+email);
- async function verifyMail(email,purpose){
+ async function verifyMail(email,purpose,reserve=false){
   const code=text(q.otp,12);
   check(/^\d{8}$/.test(code),'Enter the eight-digit code sent to your email.');
   const key=await mailID(email,purpose);
   await limit('verify:'+key,6,600000);
-  const match=await one("DELETE FROM service_keys WHERE id=? AND json_extract(value,'$.until')>? AND json_extract(value,'$.digest')=? RETURNING id",key,t,await mailDigest(key,code));
+  const digest=await mailDigest(key,code);
+  const where=" FROM service_keys WHERE id=? AND json_extract(value,'$.until')>? AND json_extract(value,'$.digest')=?";
+  const match=await one((reserve?'SELECT id':'DELETE')+where+(reserve?'':' RETURNING id'),key,t,digest);
+  if(reserve&&match)return async()=>assert(await one('DELETE'+where+' RETURNING id',key,Date.now(),digest),'Invalid or expired code. Request another.',403);
   assert(match,'Invalid or expired code. Request a new one.');
  }
  if(op==='mailCode'||op==='recover'||op==='recoverFinish'){
   const email=text(q.email,254).toLowerCase(),ip=req.headers.get('cf-connecting-ip')||'local';
   check(/^[^\s@,<>]+@[^\s@,<>]+\.[^\s@,<>]+$/.test(email),'Enter a valid email.');
-  await limit('rescue-ip:'+ip,18,600000);
+  if(op!=='mailCode')await limit('rescue-ip:'+ip,18,600000);
   if(op==='mailCode'){
    assert(mail,'Email delivery is unavailable.',503);
-   await limit('mail:'+email,3,600000);await limit('mail-ip:'+ip,6,3600000);
-   const purpose=q.signup?'signup':'reset',key=await mailID(email,purpose);
+   await limit('mail:'+email,3,600000);await limit('mail-ip:'+ip,60,3600000);
+   await limit('mail-day:'+email,12,day);await limit('mail-all',90,day);
+   const purpose=q.signup?'signup':q.login===true?'login':'reset',key=await mailID(email,purpose);
    const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%100000000).padStart(8,'0');
    await run('INSERT OR REPLACE INTO service_keys(id,value) VALUES(?,?)',key,JSON.stringify({until:t+600000,digest:await mailDigest(key,code)}));
    const response=await fetch('https://api.resend.com/emails',{method:'POST',redirect:'manual',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({from:env.MAIL_FROM,to:[email],subject:'Heshlynk '+purpose+' code',text:'Your '+purpose+' code is '+code+'. It expires in 10 minutes. Never share this code. Ignore this email if you did not request it.'})});
@@ -223,7 +227,7 @@ async function api(req,env,ctx,u){
  }
  if(['register','login','googleInfo'].includes(op)){
   const ip=req.headers.get('cf-connecting-ip')||'local';
-  await limit('login:'+ip,30);
+  if(op!=='register')await limit('login:'+ip,30);
   const g='grant:'+await hash(cookie(req,'oauth')||'none');
   const info=q.google&&JSON.parse((await one('SELECT value FROM service_keys WHERE id=?',g))?.value||'null');
   if(q.google)assert(info?.until>t,'Sign in with Google again.');
@@ -233,12 +237,14 @@ async function api(req,env,ctx,u){
   let row=aliasLogin?await one('SELECT * FROM members WHERE handle=?',text(q.handle,24).toLowerCase()):await one('SELECT * FROM members WHERE email=?',email);
   if(op==='googleInfo'){assert(info);return {email,exists:!!row,linked:row?.google===info.sub}}
   if(op==='register'){
-   await limit('signup:'+ip,12,3600000);
+   await limit('signup:'+ip,100,3600000);
    const id=random(15),handle=text(q.handle,24).toLowerCase();
    check(/^[a-z][a-z0-9_]{2,23}$/.test(handle)&&handle===q.handle,'Use 3–24 lowercase letters, numbers or underscores. Start with a letter.');
-   check(!row&&!(await one('SELECT id FROM members WHERE handle=?',handle)),'That email or username is already in use.');
+   const consume=mail&&!info?await verifyMail(email,'signup',true):null;
+   check(!row,'That email is already in use.');
+   check(!(await one('SELECT id FROM members WHERE handle=?',handle)),'That username is taken. Choose another.');
    check(cipher(q.pub,87)&&q.pub.length===87&&cipher(q.wrapped,1800));
-   if(mail&&!info)await verifyMail(email,'signup');
+   await consume?.();
    await run('INSERT INTO members(id,email,handle,name,verifier,pub,wrapped,google,prefs,alias_hash,verified) VALUES(?,?,?,?,?,?,?,?,?,?,?)',id,email,handle,text(q.name,48)||handle,await verifier(q.proof,id),q.pub,q.wrapped,info?.sub||null,JSON.stringify(initialPrefs),q.alias?await verifier(q.alias,id):null,+(mail||!!info));
    row=await one('SELECT * FROM members WHERE id=?',id);
   }else{
@@ -247,14 +253,30 @@ async function api(req,env,ctx,u){
    const account=row?.id||email||text(q.handle,24).toLowerCase();
    const globalKey='fail:'+await hash(account),networkKey='retry:'+await hash(account+':'+ip);
    const attempts=await all('SELECT bucket,count,expires FROM quotas WHERE bucket IN (?,?) AND expires>?',globalKey,networkKey,t);
+   const highRisk=attempts.some(a=>a.bucket===globalKey&&a.count>=12);
    for(const a of attempts){
-    const delay=a.bucket===globalKey?(a.count>=12?60000:0):a.count<4?0:Math.min(30000,1000*2**(a.count-4));
+    // Never silently drop the distributed-attempt protection if mail is disabled.
+    if(a.bucket===globalKey&&(!highRisk||mail))continue;
+    const delay=a.bucket===globalKey?60000:a.count<4?0:Math.min(30000,1000*2**(a.count-4));
     const retryMs=a.expires-60000+delay-t;
     if(retryMs>0)throw Object.assign(Error('Too many failed sign-ins. Try again shortly.'),{status:429,retryMs});
    }
+   // For aliases use the address entered by the person signing in. Never
+   // disclose the address on file or send mail just because a password failed.
+   let verifiedAddress='';
+   if(highRisk&&mail){
+    const challenge=()=>{throw Object.assign(Error('Enter your password and a fresh email code.'),{status:401,stepUp:true})};
+    verifiedAddress=aliasLogin?text(q.challengeEmail,254).toLowerCase():email;
+    if(!verifiedAddress||!q.otp)challenge();
+    try{await verifyMail(verifiedAddress,'login')}catch(e){
+     if(e.status===400||e.status===403)challenge();
+     throw e;
+    }
+   }
    const v=await verifier(q.proof,row?.id||random(15));
-   if(!row||!same((aliasLogin?row.alias_hash:row.verifier)||'',v)){
+   if(!row||!same((aliasLogin?row.alias_hash:row.verifier)||'',v)||verifiedAddress&&row.email!==verifiedAddress){
     await db.batch([globalKey,networkKey].map(key=>sql('INSERT INTO quotas(bucket,count,expires) VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET count=CASE WHEN expires<=? THEN 1 ELSE count+1 END,expires=excluded.expires',key,t+60000,t)));
+    if(highRisk&&mail)throw Object.assign(Error('Enter your password and a fresh email code.'),{status:401,stepUp:true});
     assert(false,aliasLogin?'Check your username and password. Older accounts must sign in by email once.':'Check your email and password.',401);
    }
    if(attempts.length)await run('DELETE FROM quotas WHERE bucket IN (?,?)',globalKey,networkKey);
@@ -398,7 +420,7 @@ async function api(req,env,ctx,u){
   if(attachment!==undefined){
    check(attachment?.consent===true&&Number.isSafeInteger(attachment.id)&&attachment.id>0&&
     typeof attachment.text==='string'&&attachment.text.trim().length>0&&attachment.text.length<=10000&&!attachment.text.includes('\0'));
-   const message=group?subject.joined&&await one(`SELECT author FROM circle_posts p WHERE room=? AND seq=? AND author<>?
+   const message=group?subject.joined&&await one(`SELECT author FROM circle_posts p WHERE room=? AND seq=? AND author<>? AND media=0
      AND (expires IS NULL OR expires>?) AND NOT EXISTS(SELECT 1 FROM circle_hidden h WHERE h.room=p.room AND h.seq=p.seq AND h.person=?)
      AND (p.version=? OR EXISTS(SELECT 1 FROM circle_keys k WHERE k.room=p.room AND k.person=? AND k.version=p.version))`,target,attachment.id,id,t,id,subject.version,id):
     await one(`SELECT author FROM letters WHERE pair=? AND id=? AND author=? AND at<=? AND (expires IS NULL OR expires>?)
@@ -667,7 +689,7 @@ async function api(req,env,ctx,u){
   const rooms=await all(`SELECT c.id,c.creator,c.creator_pub pub,
     CASE WHEN c.pending=1 THEN (SELECT id FROM members WHERE pub=c.creator_pub LIMIT 1) ELSE c.creator END issuer,
     CASE WHEN c.pending=1 THEN (SELECT handle FROM members WHERE pub=c.creator_pub LIMIT 1) ELSE u.handle END issuerHandle,
-    c.title,c.ttl,c.version,c.roster,c.pending,m.envelope,m.joined,m.seen,u.handle,
+    c.title,c.ttl,c.version,c.roster,c.pending,c.board_owner_only ownerOnly,m.envelope,m.joined,m.seen,u.handle,
     last.seq latest,
     (SELECT count(*) FROM circle_posts p WHERE ${visible} AND p.seq>m.seen AND p.author<>m.person) unread,
     (SELECT count(*) FROM circle_members WHERE room=c.id) total FROM circle_members m
@@ -677,14 +699,14 @@ async function api(req,env,ctx,u){
     ORDER BY coalesce(last.created,c.created) DESC`,t,t,id,id,id);
   return {rooms};
  }
- if(['circleJoin','circleLeave','circleSend','circleHistory','circleHide','circleEdit','circleDelete','circleTimer','circleRotate','circleRoster'].includes(op)){
+ if(['boardPolicy','boardList','boardAdd','boardRemove','circleFile','circleAck','circleReact','circleJoin','circleLeave','circleSend','circleHistory','circleHide','circleEdit','circleDelete','circleTimer','circleRotate','circleRoster'].includes(op)){
   if(op==='circleHide'||op==='circleEdit'){
    check(typeof q.room==='string'&&/^[a-f0-9-]{36}$/.test(q.room)&&Number.isSafeInteger(q.seq)&&q.seq>0);
    if(op==='circleEdit')check(cipher(q.body,12500)&&Number.isSafeInteger(q.version)&&q.version>0);
    await limit(op+':'+id,60);
   }
   const room=text(q.room,36);
-  const seat=await one(`SELECT m.joined,c.creator,c.version,c.roster,c.pending,c.ttl,c.revision+m.hidden_revision revision
+  const seat=await one(`SELECT m.joined,c.creator,c.version,c.roster,c.pending,c.ttl,c.board_owner_only ownerOnly,c.revision+m.hidden_revision revision
    FROM circle_members m JOIN circles c ON c.id=m.room WHERE m.room=? AND m.person=?`,room,id);
   assert(seat,'This group is unavailable.');
   if(op==='circleLeave'){
@@ -695,6 +717,7 @@ async function api(req,env,ctx,u){
    check(Number.isSafeInteger(q.seq));
    assert(seat.joined&&await one(`DELETE FROM circle_posts WHERE room=? AND author=? AND seq=?
     AND EXISTS(SELECT 1 FROM circle_members WHERE room=? AND person=? AND joined=1) RETURNING seq`,room,id,q.seq,room,id),'Only the author can delete this message.');
+   if(env.BUCKET)defer(reclaim(db,env.BUCKET));
    return {};
   }
   const people=()=>all(`SELECT u.id,u.handle,m.joined,CASE WHEN c.creator=? THEN u.pub END pub FROM circle_members m
@@ -747,27 +770,128 @@ async function api(req,env,ctx,u){
     WHERE p.room=? AND p.seq=? AND (p.expires IS NULL OR p.expires>?)
     AND (p.version=c.version OR EXISTS(SELECT 1 FROM circle_keys k WHERE k.room=m.room AND k.person=m.person AND k.version=p.version))
     AND NOT EXISTS(SELECT 1 FROM circle_hidden h WHERE h.room=p.room AND h.person=m.person AND h.seq=p.seq)`;
+  const roomKeys=async versions=>versions.length?all(`SELECT version,pub,envelope,(SELECT id FROM members WHERE pub=k.pub LIMIT 1) issuer,
+   (SELECT handle FROM members WHERE pub=k.pub LIMIT 1) issuerHandle FROM circle_keys k WHERE room=? AND person=? AND version IN (SELECT value FROM json_each(?))`,room,id,JSON.stringify(versions)):[];
+  if(op==='boardPolicy'){
+   check(typeof q.ownerOnly==='boolean');
+   assert(await one('UPDATE circles SET board_owner_only=? WHERE id=? AND creator=? RETURNING id',+q.ownerOnly,room,id));
+   return {};
+  }
+  if(op==='boardList'){
+   const entries=await all(`SELECT b.seq,b.version,b.author,b.body,b.created,p.expires,u.handle
+    FROM circle_board b JOIN members u ON u.id=b.author JOIN circle_posts p ON b.seq=p.seq
+    JOIN circle_members m ON m.room=b.room AND m.person=? AND m.joined=1 JOIN circles c ON c.id=m.room
+    WHERE b.room=? AND (p.expires IS NULL OR p.expires>?)
+     AND NOT EXISTS(SELECT 1 FROM circle_hidden h WHERE h.person=m.person AND h.seq=b.seq AND h.room=b.room)
+     AND (p.version=c.version OR EXISTS(SELECT 1 FROM circle_keys k WHERE k.room=b.room AND k.person=m.person AND k.version=p.version))
+     AND (b.version=c.version OR EXISTS(SELECT 1 FROM circle_keys k WHERE k.room=b.room AND k.person=m.person AND k.version=b.version))
+    ORDER BY b.created DESC LIMIT 100`,id,room,t);
+   return {entries,keys:await roomKeys([...new Set(entries.map(b=>b.version).filter(v=>v!==seat.version))]),...seat,now:t};
+  }
+  if(['boardAdd','boardRemove','circleReact','circleFile','circleAck'].includes(op)){
+   check(Number.isSafeInteger(q.seq)&&q.seq>0);
+   const args=[id,room,q.seq,t];
+   await limit(op+':'+id,op==='boardAdd'?20:90);
+   if(op==='boardRemove'){
+    assert(await one(`DELETE FROM circle_board WHERE room=? AND seq=? AND (author=? OR EXISTS(
+     SELECT 1 FROM circles c WHERE c.id=circle_board.room AND c.creator=?)) RETURNING seq`,room,q.seq,id,id),'Only the author or owner can remove this entry.');
+    return {};
+   }
+   if(op==='boardAdd'||op==='circleReact'){
+    const board=op==='boardAdd';
+    check(Number.isSafeInteger(q.version)&&q.version>0&&(cipher(q.body,board?12500:320)||!board&&q.body===null));
+    const eligible=source+' AND c.pending=0 AND c.version=?';
+    if(board){
+     const added=await one(`INSERT INTO circle_board(room,seq,author,version,body,created)
+      SELECT p.room,p.seq,m.person,c.version,?,? `+eligible+`
+      AND (c.board_owner_only=0 OR c.creator=m.person) AND (SELECT count(*) FROM circle_board WHERE room=c.id)<100
+      ON CONFLICT(room,seq) DO NOTHING RETURNING seq`,q.body,t,...args,q.version);
+     assert(added,'Check Board permissions, space and whether this post is already on the Board.');
+    }else if(q.body===null){
+     assert(await one('SELECT 1 '+eligible,...args,q.version));
+     await run('DELETE FROM circle_reactions WHERE seq=? AND person=?',q.seq,id);
+    }else assert(await one(`INSERT INTO circle_reactions(seq,person,version,body)
+      SELECT p.seq,m.person,c.version,? `+eligible+`
+      ON CONFLICT(seq,person) DO UPDATE SET version=excluded.version,body=excluded.body RETURNING seq`,q.body,...args,q.version));
+    return {};
+   }
+   const post=await one('SELECT p.version,p.author '+source+' AND p.media=1',...args);
+   assert(post,'Attachment unavailable.');
+   if(op==='circleAck'){
+    await run('INSERT OR IGNORE INTO circle_downloads(seq,person) VALUES(?,?)',q.seq,id);
+    // The relay copy is shared. A single download cannot delete another member's file.
+    const outstanding=await one(`SELECT 1 FROM circle_members m JOIN circles c ON c.id=m.room WHERE m.room=? AND m.person<>?
+     AND (?=c.version OR EXISTS(SELECT 1 FROM circle_keys k WHERE k.room=m.room AND k.person=m.person AND k.version=?))
+     AND NOT EXISTS(SELECT 1 FROM circle_downloads d WHERE d.seq=? AND d.person=m.person)
+     AND NOT EXISTS(SELECT 1 FROM circle_hidden h WHERE h.room=m.room AND h.seq=? AND h.person=m.person) LIMIT 1`,
+     room,post.author,post.version,post.version,q.seq,q.seq);
+    if(!outstanding){
+     await db.batch([sql('UPDATE file_relay SET post=NULL WHERE post=?',q.seq),sql('DELETE FROM circle_parts WHERE seq=?',q.seq)]);
+     if(env.BUCKET)defer(reclaim(db,env.BUCKET));
+    }
+    return {};
+   }
+   const ref=await one('SELECT object_key,bytes FROM file_relay WHERE post=? AND expires>?',q.seq,t);
+   let file;
+   if(ref){
+    const object=await env.BUCKET?.get(ref.object_key);
+    assert(object&&object.size===ref.bytes,'File temporarily unavailable.',503);
+    file=relayText(await object.arrayBuffer());
+   }else file=(await all('SELECT payload FROM circle_parts WHERE seq=? AND expires>? ORDER BY part',q.seq,t)).map(x=>x.payload).join('');
+   assert(file&&await one('SELECT 1 '+source,id,room,q.seq,Date.now()),'No longer available on this device.',410);
+   return {file};
+  }
   if(op==='circleHide'||op==='circleEdit'){
    const args=[id,room,q.seq,t];
    if(op==='circleHide')assert(await one('INSERT INTO circle_hidden(room,person,seq) SELECT p.room,m.person,p.seq '+source+' RETURNING seq',...args),'Message unavailable.');
-   else assert(await one('UPDATE circle_posts SET body=?,edited=? WHERE author=? AND version=? AND seq IN (SELECT p.seq '+source+' AND c.pending=0) RETURNING seq',q.body,t,id,q.version,...args),'You can only edit your own available messages.');
+   else assert(await one('UPDATE circle_posts SET body=?,edited=? WHERE media=0 AND author=? AND version=? AND seq IN (SELECT p.seq '+source+' AND c.pending=0) RETURNING seq',q.body,t,id,q.version,...args),'You can only edit your own available messages.');
    return {};
   }
   if(op==='circleSend'){
    check(cipher(q.body,12500)&&typeof q.nonce==='string'&&/^[a-f0-9-]{36}$/.test(q.nonce));
    await limit('circle-send:'+id,75);
-   await run(`INSERT INTO circle_posts(room,author,nonce,body,created,version,expires)
-    SELECT c.id,m.person,?,?,?,c.version,CASE WHEN c.ttl>0 THEN ?+1000*c.ttl END
+   const existing=()=>one('SELECT seq FROM circle_posts WHERE room=? AND author=? AND nonce=?',room,id,q.nonce);
+   const prior=await existing();if(prior)return prior;
+   const file=q.file??'';
+   check(file===''||cipher(file,9400000),'Choose a file up to 5 MiB.');
+   const version=q.version??1;
+   assert(!seat.pending&&version===seat.version,'Group key changed. Try sending again.',409);
+   let object;
+   if(file){
+    await cleanup(db,env.BUCKET);
+    if(env.BUCKET)object=await stageFile(db,env.BUCKET,id,file,t,env.LOCAL);
+    else{
+     const usage=await one('SELECT sum(bytes) total,sum(CASE WHEN owner=? THEN bytes ELSE 0 END) own FROM (SELECT owner,bytes FROM parcels UNION ALL SELECT owner,bytes FROM circle_parts)',id);
+     assert(usage.total+file.length<64000000&&usage.own+file.length<12000000,'Temporary storage is full.',429);
+    }
+   }
+   const parts=[sql(`INSERT INTO circle_posts(room,author,nonce,body,created,version,expires,media)
+    SELECT c.id,m.person,?,?,?,c.version,CASE WHEN c.ttl>0 THEN ?+1000*c.ttl END,?
     FROM circles c JOIN circle_members m ON m.room=c.id WHERE c.id=? AND m.person=? AND m.joined=1 AND c.pending=0 AND c.version=?
-    ON CONFLICT(room,author,nonce) DO NOTHING`,q.nonce,q.body,t,t,room,id,q.version??1);
-   const posted=await one('SELECT seq FROM circle_posts WHERE room=? AND author=? AND nonce=?',room,id,q.nonce);
-   assert(posted,seat.pending?'Waiting for the group owner to refresh encryption.':'Group key changed. Try sending again.',409);return posted;
+    ON CONFLICT(room,author,nonce) DO NOTHING RETURNING seq`,q.nonce,q.body,t,t,+!!file,room,id,version)];
+   const match=' FROM circle_posts WHERE room=? AND author=? AND nonce=? AND media=1 AND body=? AND created=?';
+   const args=[room,id,q.nonce,q.body,t];
+   if(object)parts.push(sql('UPDATE file_relay SET post=(SELECT seq'+match+'),staged=0,expires=? WHERE object_key=? AND staged=1',...args,Math.min(t+3*day,seat.ttl?t+seat.ttl*1000:Infinity),object));
+   else for(let i=0;i<file.length;i+=350000){
+    const part=file.slice(i,i+350000);
+    parts.push(sql('INSERT INTO circle_parts(seq,part,payload,owner,expires,bytes) SELECT seq,?,?,?,min(?,coalesce(expires,?)),?'+match,
+     parts.length-1,part,id,t+3*day,t+3*day,part.length,...args));
+   }
+   try{
+    const posted=(await db.batch(parts))[0].results[0];
+    if(posted)return posted;
+   }catch(e){
+    if(object)await abandon(db,env.BUCKET,object).catch(()=>{});
+    const retry=await existing();if(retry)return retry;throw e;
+   }
+   if(object)await abandon(db,env.BUCKET,object).catch(()=>{});
+   const retry=await existing();assert(retry,'Group key changed. Try sending again.',409);return retry;
   }
   check(q.deferSeen===undefined||typeof q.deferSeen==='boolean');
   if(q.seenThrough!==undefined)check(q.deferSeen===true&&q.room===room&&Number.isSafeInteger(q.seenThrough)&&q.seenThrough>0);
   const before=Number.isSafeInteger(q.before)?q.before:Number.MAX_SAFE_INTEGER;
   const after=Number.isSafeInteger(q.after)?q.after:0;
-  const data=await all(`SELECT p.seq,p.body,p.created,p.nonce,p.author,p.version,p.edited,p.expires,u.handle FROM circle_posts p
+  const data=await all(`SELECT p.seq,p.body,p.created,p.nonce,p.author,p.version,p.edited,p.expires,p.media,u.handle FROM circle_posts p
    JOIN members u ON u.id=p.author JOIN circle_members m ON m.room=p.room AND m.person=? AND m.joined=1
    WHERE NOT EXISTS(SELECT 1 FROM circle_hidden h WHERE h.room=p.room AND h.person=m.person AND h.seq=p.seq)
     AND p.room=? AND p.seq<? AND p.seq>? AND (p.expires IS NULL OR p.expires>?) AND (p.version=? OR
@@ -779,9 +903,15 @@ async function api(req,env,ctx,u){
   const seen=q.deferSeen?q.seenThrough:!q.before&&data[0]?.seq;
   if(seen)await run('UPDATE circle_members SET seen=? WHERE room=? AND person=? AND joined=1 AND seen<? AND EXISTS(SELECT 1 '+source+')',
    seen,room,id,seen,id,room,seen,t);
-  const versions=[...new Set(data.map(p=>p.version).filter(v=>v!==seat.version))];
-  const keys=versions.length?await all('SELECT version,pub,envelope,(SELECT id FROM members WHERE pub=k.pub LIMIT 1) issuer,(SELECT handle FROM members WHERE pub=k.pub LIMIT 1) issuerHandle FROM circle_keys k WHERE room=? AND person=? AND version IN (SELECT value FROM json_each(?))',room,id,JSON.stringify(versions)):[];
-  return {data,keys,people:after?undefined:await people(),...seat,now:t};
+  const targets=Array.isArray(q.reactions)?q.reactions.filter(Number.isSafeInteger).slice(-80):[];
+  const reactions=q.reactions?await all(`SELECT r.seq,r.person,r.version,r.body FROM circle_reactions r
+    JOIN circle_posts p ON p.seq=r.seq JOIN circles c ON c.id=p.room JOIN circle_members m ON m.room=p.room AND m.person=? AND m.joined=1
+    WHERE p.room=? AND r.seq IN (SELECT value FROM json_each(?)) AND (p.expires IS NULL OR p.expires>?)
+     AND (p.version=c.version OR EXISTS(SELECT 1 FROM circle_keys k WHERE k.room=m.room AND k.person=m.person AND k.version=p.version))
+     AND NOT EXISTS(SELECT 1 FROM circle_hidden h WHERE h.room=p.room AND h.seq=p.seq AND h.person=m.person)`,
+    id,room,JSON.stringify([...targets,...data.map(p=>p.seq)]),t):undefined;
+  const versions=[...new Set([...data,...(reactions||[])].map(p=>p.version).filter(v=>v!==seat.version))];
+  return {data,keys:await roomKeys(versions),reactions,people:after?undefined:await people(),...seat,now:t};
  }
  if(op==='blocked')return {people:await all('SELECT id,name,handle FROM members JOIN sides ON peer=id WHERE owner=? AND blocked=1',id)};
  const peer=await one('SELECT id,prefs,pub FROM members WHERE id=? AND id<>?',text(q.peer,32),id);
@@ -999,7 +1129,7 @@ async function api(req,env,ctx,u){
    await cleanup(db,env.BUCKET);
    if(env.BUCKET)object=await stageFile(db,env.BUCKET,id,file,t,env.LOCAL);
    else{
-   const usage=await one('SELECT sum(bytes) total,sum(CASE WHEN owner=? THEN bytes ELSE 0 END) own FROM parcels',id);
+   const usage=await one('SELECT sum(bytes) total,sum(CASE WHEN owner=? THEN bytes ELSE 0 END) own FROM (SELECT owner,bytes FROM parcels UNION ALL SELECT owner,bytes FROM circle_parts)',id);
    assert(usage.total+file.length<64000000&&usage.own+file.length<12000000,'Temporary storage is full. Retrying after delivery.',429);
    }
   }
@@ -1141,6 +1271,6 @@ export default {
     if(tags.includes('*')||tags.includes(headers.ETag.slice(2)))return new Response(null,{status:304,headers});
    }
    return new Response(req.method==='HEAD'?null:binary?Uint8Array.from(atob(assets[name]),c=>c.charCodeAt(0)):assets[name],{headers});
-  }catch(e){return result({error:e.status?e.message:'Service unavailable. Please retry.',...(e.assistFailure?{reason:e.assistFailure}:{}),...(e.retryMs?{retryMs:e.retryMs}:{})},e.status||503,e.retryMs?{'Retry-After':String(Math.ceil(e.retryMs/1000))}:{})}
+  }catch(e){return result({error:e.status?e.message:'Service unavailable. Please retry.',...(e.stepUp?{stepUp:true}:{}),...(e.assistFailure?{reason:e.assistFailure}:{}),...(e.retryMs?{retryMs:e.retryMs}:{})},e.status||503,e.retryMs?{'Retry-After':String(Math.ceil(e.retryMs/1000))}:{})}
  }
 };

@@ -6,6 +6,25 @@ A messenger for the web and Android. Write a message offline, schedule a time ca
 
 [**Open the web app**](https://heshlynk.heshlynk.workers.dev/) · [Android build](android/README.md) · [Technical guide](GUIDE.md) · [Domain migration](MIGRATION.md)
 
+## Class Board and full-screen groups
+
+Open Groups, choose a group and tap **Board**. Hold a message and choose **Add to Board** to save a deadline, note or announcement. A date is optional. Upcoming deadlines are sorted locally, with the nearest one first. The owner can switch between everyone and owner-only posting. The person who added an entry and the owner can remove it. There is one entry per source message and room for 100 entries per group.
+
+Each entry is an encrypted snapshot. Later edits to the chat do not change that snapshot. Hiding a source message hides its entry for you. Removing the original for everyone or letting it expire removes the entry. An invitation does not give access to older key versions. Existing group key rotation and history continue to apply. The server sees membership, references, timing, sizes and the author of each action. Board text, dates, categories, group reactions and file contents are sealed on-device.
+
+Use **+** for photos, files and voice notes. The limit is 5 MiB and voice notes stop after two minutes. Each group file uses one temporary encrypted relay copy. Acknowledgments follow local storage. A file expires with its message, when the remaining recipients have saved it, or after three days. A device without a local copy cannot recover the file after relay expiry. You can report a group without uploading media. Only an explicitly selected text message is attached to a report.
+
+### Upgrade from v55
+
+1. Back up D1. After migration 0018, apply `drizzle/0019_group_media.sql` then `drizzle/0020_class_board.sql`. The local SQLite preview applies these in order automatically.
+2. Deploy the matching account Worker before the web client. Earlier cleanup code does not recognize group file references. Keep the new cleanup logic if rolling back the UI.
+3. Set `RESEND_API_KEY`, `MAIL_FROM` (verified sender) and an independent `OTP_SECRET` as Worker secrets to enable email verification. Replace the contact placeholder and review draft terms before public launch.
+4. Run `node assemble.mjs` and `node --test *checks.mjs`. No new native package or dependencies are needed on Android 2.5.
+
+Network sign-in delays still apply. After 12 recent failures across networks, email-enabled installations require a login-specific eight-digit code and the correct password. Send the code to the account email even when signing in by username. The server never returns the linked address in a challenge. With email disabled the temporary account limit stays in effect to prevent unrestricted distributed attempts. Sign-up checks the email code before disclosing a conflict and preserves the code for a different username.
+
+Mail requests are limited to three per address per ten minutes, 12 per address per UTC day, 60 per network per hour and 90 across the service per UTC day. Sign-up allows 100 attempts per network per hour. These limits count requests and are independent of any provider quotas.
+
 ## Finding conversations
 
 - Open **Catch up** from the inbox menu to see unread direct chats, drafts and Reply later together. Locked, hidden and archived chats are excluded. The desktop home screen shows up to three suggestions.

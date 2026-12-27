@@ -11,10 +11,30 @@ export function position(area,w,h,x,y,snap=false){
  const east=x>(area.left+right)/2,south=y>(area.top+bottom)/2;
  return {east,south,x:snap?east?right:area.left:clamp(x,area.left,right),y:snap?south?bottom:area.top:clamp(y,area.top,bottom)};
 }
+// Test the preferred corner first, then each free edge of the controls.
+export function avoidControls(area,w,h,anchor,rects){
+ const xs=new Set([anchor.x,area.left,area.right-w]),ys=new Set([anchor.y,area.top,area.bottom-h]);
+ const blocks=rects.filter(r=>r.width&&r.height&&r.top<area.bottom&&r.bottom>area.top&&r.left<area.right&&r.right>area.left);
+ for(const r of blocks){
+  xs.add(r.left-w-5);xs.add(r.right+5);ys.add(r.top-h-5);ys.add(r.bottom+5);
+ }
+ let best,score=Infinity;
+ for(const x of xs)for(const y of ys){
+  if(x<area.left||y<area.top||x+w>area.right||y+h>area.bottom)continue;
+  const distance=(anchor.x-x)**2+(anchor.y-y)**2;
+  if(distance>=score||blocks.some(r=>r.left<x+w+3&&r.right>x-3&&r.top<y+h+3&&r.bottom>y-3))continue;
+  best={...anchor,x,y};score=distance;if(!score)return best;
+ }
+ return best;
+}
 export function edgeSwipe(dx,dy,left,right){
  return Math.abs(dx)>42&&Math.abs(dx)>Math.abs(dy)*1.2&&(dx<0?left<12:right<12);
 }
 export function callWindow(layer,$,onSize){
+ const topBars='#room>header,#inboxHead,#tabs,.groupHeading,.groupSearch,#bar,#searchStrip,#keyNotice,dialog[open]>header,.sheetTitle,.boardHeading';
+ const bottomBars='#composer,.groupForm,#send,.groupForm button,#nav';
+ let frame;
+ function schedule(){if(mini&&!frame)frame=requestAnimationFrame(()=>{frame=0;layout()})}
  let mini=false,tab=false,peek=false,east=true,south=false,drag,observer,watch,ignoreClick=0;
  const toggle=(name,on)=>layer.classList.toggle(name,on);
  function measure(){
@@ -22,11 +42,21 @@ export function callWindow(layer,$,onSize){
   const view=v?{x:v.offsetLeft,y:v.offsetTop,width:v.width,height:v.height}:{x:0,y:0,width:innerWidth,height:innerHeight};
   const computed=getComputedStyle(layer);
   const inset=side=>parseFloat(computed.getPropertyValue('scroll-padding-'+side))||0;
-  return bounds(view,{top:inset('top'),bottom:inset('bottom'),left:inset('left'),right:inset('right')},
-   [...document.querySelectorAll('#composer,.groupForm,#send,.groupForm button')].map(n=>n.getBoundingClientRect()));
+  const area=bounds(view,{top:inset('top'),bottom:inset('bottom'),left:inset('left'),right:inset('right')},
+   [...document.querySelectorAll(bottomBars)].map(n=>n.getBoundingClientRect()));
+  const host=layer.closest?.('dialog')||document;
+  for(const n of host.querySelectorAll(topBars)){
+   const r=n.getBoundingClientRect();
+   if(r.height&&r.top<area.bottom&&r.bottom>area.top&&r.top<view.y+view.height*.5)area.top=Math.max(area.top,r.bottom+6);
+  }
+  area.blocks=[...host.querySelectorAll('button,a,input,select,textarea,[role=button]')].filter(n=>!layer.contains(n)&&!n.matches('.msgMenu')&&!n.hidden).map(n=>n.getBoundingClientRect());
+  return area;
  }
  function move(area,x,y,snap){
-  const p=position(area,layer.offsetWidth,layer.offsetHeight,x,y,snap);
+  const fit=()=>avoidControls(area,layer.offsetWidth,layer.offsetHeight,position(area,layer.offsetWidth,layer.offsetHeight,x,y,snap),area.blocks);
+  let p=fit();
+  if(!p&&snap){toggle('tab',true);p=fit()}
+  p??=position(area,layer.offsetWidth,layer.offsetHeight,x,y,snap);
   layer.style.setProperty('--float-x',p.x+'px');layer.style.setProperty('--float-y',p.y+'px');
   return p;
  }
@@ -73,18 +103,20 @@ export function callWindow(layer,$,onSize){
    for(const video of [$('local'),$('remote')])if(video.srcObject)video.play().catch(()=>{});
   }
   observer?.disconnect();
-  for(const node of document.querySelectorAll('#composer,.groupForm,#send,.groupForm button'))observer?.observe(node);
+  for(const node of document.querySelectorAll(topBars+','+bottomBars))observer?.observe(node);
   layout();
  }
  function show(){
   layer.open=true;layer.hidden=false;layer.setAttribute?.('open','');
   if(!layer.addEventListener||watch)return;
   document.addEventListener('visibilitychange',cover);
-  observer=new ResizeObserver(layout);
+  document.addEventListener('scroll',schedule,true);
+  observer=new ResizeObserver(schedule);
   watch=new MutationObserver(changes=>{
+   schedule();
    if(changes.some(m=>m.type==='attributes'||[...m.addedNodes,...m.removedNodes].some(n=>n.matches?.('dialog,.groupForm'))))host();
   });
-  watch.observe(document.body,{attributes:true,attributeFilter:['open','data-phone-edges'],subtree:true,childList:true});
+  watch.observe(document.body,{attributes:true,attributeFilter:['open','data-phone-edges','hidden'],subtree:true,childList:true});
   watch.observe(document.documentElement,{attributes:true,attributeFilter:['style']});
   for(const target of [window,window.visualViewport])target?.addEventListener('resize',layout);
   window.visualViewport?.addEventListener('scroll',layout);
@@ -92,6 +124,7 @@ export function callWindow(layer,$,onSize){
  }
  function close(){
   document.removeEventListener?.('visibilitychange',cover);
+  document.removeEventListener?.('scroll',schedule,true);
   observer?.disconnect();watch?.disconnect();observer=watch=null;
   if(globalThis.window?.removeEventListener){
    for(const target of [window,window.visualViewport])target?.removeEventListener('resize',layout);

@@ -2685,3 +2685,174 @@ test('a background ring test is one-shot, silent during quiet settings and never
  assert.equal((await inbox(frame.marker)).testRing,undefined);
  assert.deepEqual((await req('sync',{},b)).calls,[]);
 });
+
+test('distributed failures require both proof and a linked login code without revealing account existence',async()=>{
+ const a=await account('stepowner'),before=globalThis.fetch;
+ const env={DB,MAIL_FROM:'test@example.test',RESEND_API_KEY:'test-key',OTP_SECRET:'test-only-'.repeat(5)};
+ let otp;
+ const attempt=async(email,ip,proof,code)=>{
+  const r=await worker.fetch(new Request(origin+'/api',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','cf-connecting-ip':'192.0.2.'+ip},body:JSON.stringify({op:'login',email,proof,otp:code})}),env);
+  return [r.status,await r.json()];
+ };
+ try{
+  globalThis.fetch=async(url,init)=>{otp=JSON.parse(init.body).text.match(/\d{8}/)[0];return Response.json({})};
+  const absent='nobody@example.test',wrong='a'.repeat(43);
+  for(let n=1;n<=12;n++){
+   const real=await attempt(a.email,n,wrong);
+   assert.equal(real[0],401);assert.deepEqual(real,await attempt(absent,n,wrong));
+  }
+  await req('login',{email:a.email,proof:a.proof},null,429);
+  const check=await attempt(a.email,80,a.proof);
+  assert.equal(check[1].stepUp,true);assert.deepEqual(check,await attempt(absent,81,wrong));
+  await req('mailCode',{email:a.email,login:true},null,200,env);
+  assert.deepEqual(await attempt(a.email,82,wrong,otp),check);
+  assert.deepEqual(await attempt(a.email,83,a.proof,otp),check);
+  await req('mailCode',{email:a.email,login:true},null,200,env);
+  assert.equal((await attempt(a.email,84,a.proof,otp))[1].me.id,a.id);
+ }finally{globalThis.fetch=before}
+});
+test('sign-up verifies mailbox before disclosure, preserves a code on handle collision and separates campus quotas',async()=>{
+ const a=await account('taken'),before=globalThis.fetch;
+ const env={DB,MAIL_FROM:'test@example.test',RESEND_API_KEY:'test-key',OTP_SECRET:'test-only-'.repeat(5)};
+ let otp;
+ try{
+  globalThis.fetch=async(url,init)=>{otp=JSON.parse(init.body).text.match(/\d{8}/)[0];return Response.json({})};
+  const email='newstudent@example.test';
+  const payload={email,handle:a.handle,proof:a.proof,pub:a.pub,wrapped:'a'.repeat(100)};
+  const first=await req('register',{...payload,email:a.email},null,400,env);
+  assert.deepEqual(first,await req('register',payload,null,400,env));
+  await req('mailCode',{email,signup:true},null,200,env);
+  assert.match((await req('register',{...payload,otp},null,400,env)).error,/username/);
+  assert.equal((await req('register',{...payload,handle:'newstudent',otp},null,200,env)).me.verified,true);
+  for(let n=1;n<60;n++)await req('mailCode',{email:'campus'+n+'@example.test',signup:true},null,200,env);
+  await req('mailCode',{email:'other@example.test',signup:true},null,429,env);
+ }finally{globalThis.fetch=before}
+});
+
+import {protect,revealValue,sortBoard,sealAttachment,readAttachment} from './heshlynk/classroom.js';
+import {avoidControls} from './heshlynk/call-window.js';
+import {guardRelease} from './heshlynk/gestures.js';
+test('mini moves clear of top buttons, side controls and composer at narrow widths',()=>{
+ const area={left:8,top:32,right:382,bottom:640};
+ const blocks=[{left:0,top:28,right:390,bottom:90,width:390,height:62},{left:244,right:380,top:98,bottom:150,width:136,height:52}];
+ const result=avoidControls(area,120,138,{x:262,y:32},blocks);
+ assert.ok(result.y>90&&result.y+138<=640&&(result.y>150||result.x+120<244));
+});
+test('a held pointer cannot click the new sheet on release but a new touch works',()=>{
+ const handlers={},doc={addEventListener:(type,fn)=>handlers[type]=fn,removeEventListener:type=>delete handlers[type]};
+ guardRelease(doc);
+ let stopped=false;
+ handlers.click({detail:1,preventDefault(){},stopImmediatePropagation(){stopped=true}});
+ assert.equal(stopped,true);guardRelease(doc);handlers.pointerdown();assert.equal(handlers.click,undefined);
+});
+async function classroomFixture(){
+ const {a,b}=await pairUp(),c=await account('dev'),outsider=await account('outsider');
+ await req('request',{peer:c.id},a);await req('respond',{peer:a.id,accept:true},c);
+ const plan=await createCircle('Seminar',[a,b,c],p=>channel(a,p)),room=plan.room;
+ await req('circleCreate',plan,a);
+ for(const person of [b,c])await req('circleJoin',{room},person);
+ const group=await unlockRoom((await req('circles',{},a)).rooms[0],a,p=>channel(a,p));
+ return {a,b,c,outsider,room,group};
+}
+test('Class Board keeps confidential dates and text, author/owner controls, deletion, expiry and membership boundaries',async()=>{
+ const {a,b,c,outsider,room,group}=await classroomFixture();
+ const {seq}=await req('circleSend',await postBox(group,a,'semester project'),a);
+ const entry={kind:'Deadline',text:'semester project',date:'2030-01-01'};
+ const box=await protect(group,seq,b.id,'board',entry);
+ await req('boardList',{room},outsider,403);
+ await req('boardAdd',{...box,seq:0},b,400);
+ await req('boardPolicy',{room,ownerOnly:true},c,403);
+ await req('boardPolicy',{room,ownerOnly:true},a);
+ await req('boardAdd',box,b,403);
+ await req('boardPolicy',{room,ownerOnly:false},a);
+ await req('boardAdd',box,b);
+ const list=await req('boardList',{room},c);
+ assert.equal(list.entries.length,1);
+ assert.ok(!JSON.stringify(list).includes('semester project')&&!JSON.stringify(list).includes(entry.date));
+ assert.deepEqual(await revealValue(group,list.entries[0],'board'),entry);
+ await assert.rejects(revealValue(group,{...list.entries[0],author:a.id},'board'));
+ await req('boardRemove',{room,seq},c,403);
+ await req('boardRemove',{room,seq},a);
+ await req('boardAdd',box,b);await req('boardRemove',{room,seq},b);
+ await req('boardAdd',box,b);
+ await req('circleHide',{room,seq},c);
+ assert.equal((await req('boardList',{room},c)).entries.length,0);
+ assert.equal((await req('boardList',{room},b)).entries.length,1);
+ await req('circleDelete',{room,seq},a);
+ assert.equal((await req('boardList',{room},b)).entries.length,0);
+ const next=await req('circleSend',await postBox(group,a,'test expiry'),a);
+ await req('boardAdd',await protect(group,next.seq,a.id,'board',entry),a);
+ DB.prepare('UPDATE circle_posts SET expires=1 WHERE seq=?').bind(next.seq).run();
+ assert.equal((await req('boardList',{room},b)).entries.length,0);
+ const items=[{kind:'Notes',created:7},{kind:'Deadline',date:'2025-01-01',created:4},entry,{...entry,date:'2028-02-01'}];
+ assert.deepEqual(sortBoard(items,'2027-01-01').slice(0,2).map(e=>e.date),['2028-02-01','2030-01-01']);
+});
+test('encrypted group files and reactions survive retries, exclude outsiders and keep bytes until the final recipient',async()=>{
+ const {a,b,c,outsider,room,group}=await classroomFixture();
+ const file=new Blob(['confidential bytes'],{type:'image/png'}),nonce=crypto.randomUUID();
+ const meta={name:'notes.png',type:file.type,size:file.size};
+ const data=await postBox(group,a,{text:'handout',file:meta},nonce);
+ data.file=await sealAttachment(group,a.id,nonce,file);
+ const sent=await req('circleSend',data,a),seq=sent.seq;
+ assert.deepEqual(sent,await req('circleSend',data,a));
+ await req('circleFile',{room,seq},outsider,403);
+ const reaction=await protect(group,seq,b.id,'reaction','👍');
+ await req('circleReact',reaction,b);
+ await req('circleReact',reaction,outsider,403);
+ await req('circleReact',{...reaction,body:'bad'},b,400);
+ const history=await req('circleHistory',{room,reactions:[]},c);
+ assert.equal(await revealValue(group,history.reactions[0],'reaction'),'👍');
+ assert.ok(!JSON.stringify(history).includes('handout')&&!JSON.stringify(history).includes('👍'));
+ await req('circleEdit',{room,seq,version:1,body:data.body},a,403);
+ await req('circleReact',{...reaction,body:null},b);
+ assert.deepEqual((await req('circleHistory',{room,reactions:[seq]},c)).reactions,[]);
+ for(const receiver of [b,c]){
+  const {file:wire}=await req('circleFile',{room,seq},receiver);
+  const blob=await readAttachment(group,history.data[0],wire,meta);
+  assert.equal(await blob.text(),'confidential bytes');
+  await req('circleAck',{room,seq},receiver);
+ }
+ await req('circleFile',{room,seq},b,410);
+ await req('circleHide',{room,seq},c);
+ await req('circleReact',reaction,c,403);
+ await req('circleFile',{room,seq},c,403);
+ await req('circleDelete',{room,seq},a);
+ assert.equal(DB.prepare('SELECT count(*) n FROM circle_parts').first().n,0);
+ await assert.rejects(sealAttachment(group,a.id,nonce,{size:5242881}),/5 MiB/);
+});
+
+
+test('group object relay retains one encrypted copy, including at the 5 MiB boundary, and releases after acknowledgments',async()=>{
+ const {a,b,c,room,group}=await classroomFixture();
+ const objects=new Map();
+ const env={BUCKET:{
+  async put(key,bytes){objects.set(key,bytes);return {size:bytes.length}},
+  async get(key){const data=objects.get(key);return data&&{size:data.length,arrayBuffer:async()=>data.buffer}},
+  async delete(keys){for(const key of keys)objects.delete(key)}
+ }};
+ const file=new Blob([new Uint8Array(5242880)],{type:'audio/webm'}),nonce=crypto.randomUUID();
+ const meta={name:'Voice message',type:file.type,size:file.size,voice:true};
+ const data=await postBox(group,a,{text:'Voice message',file:meta},nonce);
+ data.file=await sealAttachment(group,a.id,nonce,file);
+ const {seq}=await req('circleSend',data,a,200,env);
+ assert.equal(objects.size,1);
+ const history=await req('circleHistory',{room},b);
+ const {file:wire}=await req('circleFile',{room,seq},b,200,env);
+ assert.equal((await readAttachment(group,history.data[0],wire,meta)).size,5242880);
+ await req('circleAck',{room,seq},b,200,env);
+ assert.equal(objects.size,1);
+ await req('circleAck',{room,seq},c,200,env);
+ assert.equal(DB.prepare('SELECT count(*) n FROM file_relay WHERE post IS NOT NULL').first().n,0);
+});
+test('shared network permits 100 registration attempts and daily email cap applies across networks',async()=>{
+ for(let n=0;n<100;n++)await req('register',{email:'student@example.test',handle:'?'},null,400);
+ await req('register',{email:'student@example.test',handle:'?'},null,429);
+ const before=globalThis.fetch,env={DB,MAIL_FROM:'test@example.test',RESEND_API_KEY:'test-key',OTP_SECRET:'test-only-'.repeat(5)};
+ try{
+  globalThis.fetch=async()=>Response.json({});
+  for(let i=0;i<91;i++){
+   const r=await worker.fetch(new Request(origin+'/api',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','cf-connecting-ip':'192.0.2.'+(i%2)},body:JSON.stringify({op:'mailCode',email:'s'+i+'@example.test',signup:true})}),env);
+   assert.equal(r.status,i===90?429:200);
+  }
+ }finally{globalThis.fetch=before}
+});

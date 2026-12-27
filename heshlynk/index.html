@@ -6,6 +6,7 @@
 <link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/byte.css"><link rel="stylesheet" href="/refresh.css"><link rel="stylesheet" href="/default.css"><link rel="stylesheet" href="/interactions.css"><link rel="stylesheet" href="/extras.css"><link rel="stylesheet" href="/relay.css"><link rel="stylesheet" href="/finish.css"><link rel="stylesheet" href="/polish.css">
 <link rel="stylesheet" href="/inbox.css"><link rel="stylesheet" href="/launch.css">
 <link rel="stylesheet" href="/composer-emoji.css"><link rel="stylesheet" href="/group-search.css">
+<link rel="stylesheet" href="/classroom.css">
 <script type="module" src="/app.js"></script></head><body>
 <div id="launch" aria-hidden="true"><img alt="" src="/mark.svg" width="52" height="52"></div>
 <div id="gate">
@@ -28,7 +29,7 @@
 <label>Username<input name="handle" maxlength="24" autocomplete="username" pattern="[a-z][a-z0-9_]{2,23}" placeholder="alex_23"></label>
 </div>
 <label><span id="addressLabel">Email or username</span><input name="email" type="text" required autocapitalize="none" spellcheck="false" autocomplete="username" placeholder="you@example.com or @username" maxlength="254"></label>
-<div hidden id="verifySignup"><label>Email code<input name="otp" inputmode="numeric" maxlength="8" autocomplete="one-time-code"></label><button type="button" class="plain" id="getCode">Send code</button></div>
+<div hidden id="verifySignup"><label hidden id="challengeAddress">Account email<input type="email" name="challengeEmail" autocomplete="email" disabled></label><label>Email code<input name="otp" inputmode="numeric" maxlength="8" autocomplete="one-time-code"></label><button type="button" class="plain" id="getCode">Send code</button></div>
 <label>Password<span class="password"><input name="password" id="pass" type="password" required minlength="12" maxlength="160" autocomplete="current-password" placeholder="Enter your password"><button type="button" id="reveal" title="Show password" data-i="eye"></button></span></label>
 <label id="repeatLabel" hidden>Confirm password<input id="repeatPassword" type="password" autocomplete="new-password" maxlength="160" placeholder="Enter it again" disabled></label>
 <small id="pwHelp" hidden>Use at least 12 characters. Keep your password safe. Set up a recovery key after joining. Your activity is hidden by default.</small>

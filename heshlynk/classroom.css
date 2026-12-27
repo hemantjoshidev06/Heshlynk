@@ -1,0 +1,130 @@
+/* Iris is the default. Existing palettes and Byte retain their own tokens. */
+html:root:not([data-mode=byte]):is([data-accent=iris],:not([data-accent])){
+ --brand:#5545ce;
+ & body{--accent:light-dark(#4b3bb8,#c3baff);--tint:light-dark(#e9e6ff,#302955)}
+ &:not([data-mode=night]){
+  --bg:light-dark(#f2f3fa,#10121d);--surface:light-dark(#f0f0fa,#202235);
+  --card:light-dark(#fefeff,#191b2a);--ink:light-dark(#1d203b,#f5f4ff);
+  --mute:light-dark(#606580,#b0b3ca);--line:light-dark(#e0e2ef,#303348);
+ }
+ & #room>header,& aside #inboxHead{
+  background:linear-gradient(105deg,color-mix(in srgb,var(--brand) 8%,var(--card)),var(--card));
+ }
+ & #room>header{box-shadow:0 4px 15px #18134d08;border:0}
+ & #room>header #person strong{letter-spacing:-.025em;font-weight:700}
+ & #room>header button:not(#person,#back){color:var(--accent);background:color-mix(in srgb,var(--card) 70%,transparent);border-radius:50%}
+}
+html:root:not([data-mode=byte]) :is(#room #log,#modal.groupView .groupLog)>article.bubble{
+ border-radius:7px 21px 21px 21px;line-height:1.46;box-shadow:0 2px 5px #15163408;
+}
+html:root:not([data-mode=byte]) :is(#room #log,#modal.groupView .groupLog)>article.bubble.mine{
+ border-radius:21px 7px 21px 21px;
+}
+html:root #modal.fullPage:is(.groupView,.boardView)[open]{
+ padding:0;overflow:hidden;display:flex;flex-direction:column;max-width:none;max-height:100dvh;
+}
+html:root #modal.fullPage:is(.groupView,.boardView)>header{display:none}
+html:root #modal.fullPage:is(.groupView,.boardView) #content{
+ display:flex;flex-direction:column;gap:0;min-height:0;flex:1;overflow:hidden;margin:0;
+ padding:0 0 var(--page-bottom);width:100%;max-width:none;
+ --gutter:max(14px,calc((100vw - 880px)/2));
+}
+html:root #modal.fullPage #content :is(.groupHeading,.boardHeading,.groupSearch){
+ flex:none;align-items:center;margin:0;padding:calc(10px + var(--page-top)) var(--gutter) 10px;
+ background:linear-gradient(112deg,color-mix(in srgb,var(--brand) 10%,var(--card)),var(--card));box-shadow:0 2px 14px #13134308;z-index:1;
+}
+#modal .boardHeading,#modal .groupHeading{display:flex;gap:5px}
+#modal .boardHeading :is(.grow,small),#modal .groupName{display:flex;flex-direction:column;min-width:0;align-items:flex-start;line-height:1.25}
+html:root #modal.groupView #content .groupHeading button{background:none;min-width:38px;height:46px;margin:0;padding:0 6px;color:var(--ink);border:0}
+html:root #modal.groupView #content .groupHeading .groupName{align-items:flex-start;justify-content:center;gap:3px;mask-image:none}
+#modal .groupHeading .groupName strong,#modal .boardHeading .grow>*{font-size:1.08rem;letter-spacing:-.025em;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#modal .groupName small,#modal .boardHeading .grow small{font-size:.79rem;color:var(--mute);letter-spacing:0;font-weight:500}
+html:root #modal.groupView #content .groupHeading .groupBoard{
+ display:flex;gap:6px;flex:none;align-items:center;justify-content:center;color:var(--accent);border-radius:14px;height:40px;
+ padding:0 12px;background:var(--tint);font-weight:690;font-size:.9rem;
+}
+#modal.groupView #content .groupLog{
+ flex:1;display:flex;align-items:flex-start;gap:11px;margin:0;padding:20px var(--gutter);min-height:0;
+ scrollbar-width:thin;overflow-y:auto;position:relative;scroll-padding:14px;
+}
+html:root #modal.groupView #content .groupLog .bubble{width:fit-content;max-width:min(82%,560px);flex-shrink:0;align-self:flex-start}
+html:root #modal.groupView #content .groupLog .bubble.mine{align-self:flex-end}
+#modal .groupLog .bubble .tag{color:var(--accent);font-size:.81rem;font-weight:680;margin:0 0 3px}
+#modal .groupLog .bubble .meta{display:block;opacity:.82;text-align:right;font-variant-numeric:tabular-nums;margin-bottom:0}
+#modal.groupView #content .groupStatus:empty{display:none}
+#modal.groupView #content .groupStatus{text-align:center;color:var(--mute);margin:5px}
+html:root #modal.groupView #content .groupForm{
+ padding:9px var(--gutter) 12px;align-items:end;gap:7px;display:flex;margin:0;flex:none;
+}
+html:root #modal.groupView #content .groupForm button{width:46px;min-width:46px;display:grid;place-items:center;padding:0;border-radius:16px}
+html:root #modal.groupView #content .groupForm .groupSend{font-size:0;gap:0;display:flex;align-items:center;justify-content:center}
+#modal .groupSend svg,#modal .groupAttach svg{width:23px;height:23px}
+html:root #modal.groupView #content .groupForm .groupAttach{background:var(--tint);color:var(--accent)}
+#modal.groupView .groupAttachments,#modal.groupView .groupContext{
+ display:flex;align-items:center;justify-content:space-around;gap:5px;flex:none;padding:7px var(--gutter);background:var(--card)
+}
+#modal .groupAttachments button{display:flex;align-items:center;gap:6px;padding:8px;margin:0}
+#modal .groupAttachments .grow{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#modal .groupFile .media{margin:5px 0;display:flex;flex-direction:column;gap:4px;max-width:100%}
+#modal .groupFile .media img{display:block;width:min(64vw,340px);max-width:100%;max-height:42dvh;object-fit:contain;border-radius:13px}
+#modal .groupFile :is(a,button){color:inherit;max-width:100%;overflow-wrap:anywhere}
+#modal .groupReacts{display:flex;flex-wrap:wrap;gap:4px;margin:5px 0 1px}
+#modal .groupReacts button{background:var(--card);color:var(--ink);font-size:.9rem;min-height:31px;border:0;padding:3px 7px;border-radius:20px}
+#modal .groupReacts button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--accent)}
+#modal .boardPage{display:flex;flex-direction:column;flex:1;min-height:0}
+#modal .boardPolicy,#modal .boardMeta,#modal .boardCard footer{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#modal .boardPolicy{margin:12px var(--gutter) 8px;min-height:38px}
+#modal .boardPolicy button,#modal .boardCard footer button{font-size:.82rem;padding:7px 10px;min-height:36px}
+#modal .boardPolicy small,#modal .boardCard footer small{color:var(--mute)}
+#modal .boardList{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,370px),1fr));gap:14px;overflow:auto;align-content:start;padding:5px var(--gutter) 24px}
+#modal .boardCard{
+ display:flex;flex-direction:column;gap:14px;background:var(--card);padding:17px;border-radius:21px;box-shadow:0 3px 10px #15163407;
+ border:1px solid var(--line);min-width:0;--tag:var(--accent);
+}
+#modal .boardCard[data-kind=Deadline]{--tag:light-dark(#a54123,#ffae92)}
+#modal .boardCard[data-kind=Announcement]{--tag:light-dark(#006e66,#71e7cf)}
+#modal .boardMeta strong{padding:5px 11px;color:var(--tag);background:color-mix(in srgb,var(--tag) 10%,var(--card));font-size:.8rem;border-radius:10px}
+#modal .boardMeta time{font-variant-numeric:tabular-nums;font-size:.84rem;font-weight:650;color:var(--tag)}
+#modal .boardCard p{margin:0;overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.48;font-size:1.06rem;font-weight:550;flex:1}
+#modal .boardCard footer{border-top:1px solid var(--line);padding-top:8px;min-height:39px}
+#modal .boardEmpty{color:var(--mute);text-align:center;margin-top:16vh}
+#messageTools .boardFields{display:grid;gap:8px}
+#messageTools .boardFields>*{margin:0;width:100%;max-width:100%}
+#messageTools .boardFields textarea{resize:vertical;max-height:25dvh}
+@media(max-width:380px){
+ html:root #modal.groupView #content .groupHeading{gap:0;padding-inline:5px}
+ html:root #modal.groupView #content .groupHeading .groupBoard{padding:0 8px}
+ #modal .groupAttachments button{font-size:.85rem;gap:2px}
+}
+@media(prefers-reduced-motion:no-preference){
+ html:not([data-still]) .boardCard{animation:boardIn .21s ease-out both}
+ html:not([data-still]) .boardCard:nth-child(2){animation-delay:35ms}
+ html:not([data-still]) .boardCard:nth-child(3){animation-delay:70ms}
+}
+@keyframes boardIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+html:root #modal #content :is(.groupName,.boardHeading .grow)>:is(strong,small){
+ margin:0;padding:0;flex:none;line-height:1.28;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis
+}
+html:root #modal #content .boardHeading .grow{gap:3px;align-items:center}
+html:root #modal #content .boardHeading button{width:66px;padding:0;min-height:44px;gap:3px;background:none;color:var(--accent)}
+#modal .boardHeading button:last-child{justify-content:flex-end;padding-right:6px}
+#modal .boardFilters{display:flex;gap:4px;margin:14px var(--gutter) 9px;overflow:auto;scrollbar-width:none;flex:none}
+#modal #content .boardFilters button{flex:1;white-space:nowrap;border-radius:13px;font-size:.83rem;min-height:40px;padding:6px 8px;color:var(--mute);background:transparent}
+#modal #content .boardFilters button[aria-pressed=true]{background:var(--tint);color:var(--accent);font-weight:700}
+#modal #content .boardList{flex:1}
+#modal #content .boardPolicy{margin:0;padding:6px var(--gutter);background:var(--card)}
+#modal #content .boardPolicy button{padding:5px 10px;background:var(--tint);color:var(--accent);border-radius:10px}
+html:root #modal #content .boardCard :is(p,strong,small){margin:0}
+#modal #content .boardCard p{color:var(--ink);font-weight:570;letter-spacing:-.012em}
+#modal #content .boardCard.nextDeadline{background:linear-gradient(123deg,var(--brand),color-mix(in srgb,var(--brand) 78%,#171635));border:none;color:white}
+#modal #content .nextDeadline :is(p,small,strong,time,button){color:white;background:none}
+#modal #content .nextDeadline .boardMeta strong{background:#ffffff22}
+#modal #content .nextDeadline p{font-size:1.23rem;line-height:1.36;font-weight:640}
+#modal #content .nextDeadline footer{border-color:#ffffff38}
+#modal #content .groupLog .bubble .tag{margin-top:0}
+#modal #content .groupLog .bubble .groupReacts button{font-size:.86rem}
+#modal #content .groupAttachments[hidden],#modal #content .groupContext[hidden],#modal #content .boardCard[hidden],#modal #content .groupHeading[hidden]{display:none}
+#modal #content .boardCard footer{margin:0;padding:7px 0 0;min-height:36px;background:none}
+#modal #content .boardCard{gap:11px;padding:16px}
+#modal #content .boardFilters button{flex:1 1 auto;padding-inline:6px;font-size:clamp(.73rem,3.35vw,.85rem)}
+@media(max-width:365px){#modal #content .boardFilters{margin-inline:5px}#modal #content .boardFilters button{padding-inline:4px}}

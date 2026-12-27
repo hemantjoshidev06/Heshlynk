@@ -1,3 +1,4 @@
+import {classBoard,groupFiles,roomReactions,sealAttachment} from './classroom.js';
 import {arrive,revealThread,reveal} from './motion.js';
 import {validRef,legacyQuote,paintQuote,quoteLoader,quoteText,unavailable} from './quotes.js';
 import {installSwipe} from './gestures.js';
@@ -46,6 +47,11 @@ export async function postContent(room,post){
  if(typeof data==='string')return {text:data};
  if(typeof data?.text!=='string')throw Error('Invalid message');
  const {text,reply}=data;
+ if(data.file&&post.media){
+  const {name,type,size,voice}=data.file;
+  if(typeof name!=='string'||typeof type!=='string'||!Number.isSafeInteger(size)||size<=0||size>5242880)throw Error('Invalid attachment');
+  return {text,file:{name:name.slice(0,180),type:type.slice(0,120),size,voice:!!voice,seconds:data.file.seconds,caption:!!data.file.caption},...(reply&&validRef(reply.seq)?{reply:{seq:reply.seq}}:{})};
+ }
  if(reply&&Object.hasOwn(reply,'seq'))return {text,reply:{seq:reply.seq}};
  if(typeof reply?.text==='string'&&typeof reply.handle==='string')
   return {text,reply:{handle:reply.handle.slice(0,32),text:reply.text.slice(0,180)}};
@@ -167,7 +173,7 @@ export function groupSearch({log,top,el,button,older,now}){
  bar.hidden=true;bar.setAttribute('role','search');bar.append(close,input,previous,next,controls);top.append(launch);
  return {bar,refresh,get engaged(){return !bar.hidden&&!!input.value.trim()}};
 }
-export function groups({avatar,reportAbuse,encryptionMark,messageSheet,confirmRemoval,clearSelection,me,contacts,crypt,api,el,open,button,toast,cleanup,showGroups,rotationIssues,reviewKey},start='list'){
+export function groups({avatar,mediaNode,reportAbuse,encryptionMark,messageSheet,confirmRemoval,clearSelection,me,contacts,crypt,api,el,open,button,toast,cleanup,showGroups,rotationIssues,reviewKey},start='list'){
  let dirty=false;
  const hint=text=>el('p','detail',text);
  function create(){
@@ -328,13 +334,21 @@ export function groups({avatar,reportAbuse,encryptionMark,messageSheet,confirmRe
    button('Report',()=>reportAbuse('group',room.id,room.name),'line','shield'),
    hint('Leaving removes your access. Earlier messages remain with the group.'),action,button('All groups',()=>list(),'plain wide'));
  }
- function chat(room){
+ function chat(room,restored=''){
   const log=el('section','groupLog'),info=el('p','groupStatus'),form=el('form','groupForm'),draft=el('textarea'),top=el('div','groupHeading');
   let members=[],closed=false,fetching=false,latest=0,first=0,again=false,more=false,pending;
   log.setAttribute('role','log');draft.maxLength=2000;draft.rows=1;draft.placeholder='Message group';draft.setAttribute('aria-label','Message group');
-  const send=button('Send',null,'primary');send.type='submit';
+  draft.value=restored;
+  const send=button('Send',null,'primary groupSend','send');send.type='submit';send.setAttribute('aria-label','Send');
   send.onpointerdown=e=>{if(document.activeElement===draft)e.preventDefault()};
-  top.append(button('Groups',()=>list(),'plain','back'),button(room.name,()=>details(room,members),'plain','users'));
+  const board=classBoard({room,me,button,el,api,open,toast,cleanup,messageSheet,clearSelection,
+   keys:entries=>oldKeys(room,entries,me,crypt),back:()=>chat(room,draft.value)});
+  const reactions=roomReactions({room,me,el,button,api,clearSelection,toast,load});
+  const back=button('',()=>list(),'plain','back');back.setAttribute('aria-label','Groups');
+  const title=button('',()=>details(room,members),'plain groupName');
+  title.append(el('strong','',room.name),el('small','',room.total+' members'));
+  const boardButton=button('Board',board.show,'groupBoard','board');boardButton.setAttribute('aria-label','Class Board');
+  top.append(back,title,boardButton);
   const earlier=button('Earlier messages',()=>load(true),'plain wide');
   let clockOffset=0;
   const search=groupSearch({log,top,el,button,now:()=>Date.now()+clockOffset,older:()=>load(true)});
@@ -351,7 +365,7 @@ export function groups({avatar,reportAbuse,encryptionMark,messageSheet,confirmRe
   let mode=null;
   function cancelMode(){
    if(mode?.edit)draft.value=mode.saved;
-   mode=null;contextBar.hidden=true;contextBar.replaceChildren();send.textContent='Send';
+   mode=null;contextBar.hidden=true;contextBar.replaceChildren();send.classList.remove('saving');send.setAttribute('aria-label','Send');
   }
   function quoteBlock(reply){
    const block=el('blockquote','groupQuote');
@@ -359,11 +373,12 @@ export function groups({avatar,reportAbuse,encryptionMark,messageSheet,confirmRe
   }
   function compose(node,edit=false){
    if(!node?.content||sending)return;
+   if(!files.panel.hidden)return toast('Finish or cancel the attachment first.');
    cancelMode();
    const {post,content}=node;
    const quote={handle:post.handle,text:Array.from(content.text).slice(0,90).join('')};
    mode={edit,post,saved:draft.value};
-   if(edit){draft.value=content.text;send.textContent='Save'}
+   if(edit){draft.value=content.text;send.setAttribute('aria-label','Save');send.classList.add('saving')}
    contextBar.hidden=false;reveal(contextBar);
    contextBar.append(el('strong','',edit?'Editing':'Reply'),quoteBlock(quote),button('Cancel',cancelMode,'plain'));
    draft.focus({preventScroll:true});
@@ -374,6 +389,7 @@ export function groups({avatar,reportAbuse,encryptionMark,messageSheet,confirmRe
    const more=async op=>{
     await api(op,{room:room.id,seq:post.seq});
     if(mode?.post.seq===post.seq)cancelMode();
+    node.dispose?.();if(post.media)files.forget(post.seq);
     node.remove();search.refresh();dirty=true;load();
    };
    const items=[];
@@ -385,7 +401,8 @@ export function groups({avatar,reportAbuse,encryptionMark,messageSheet,confirmRe
       messageSheet(node,'Copy text',[],[copy]);copy.select();
      }
     }],['reply','Reply','quote',()=>compose(node)]);
-    if(mine)items.push(['edit','Edit','ink',()=>compose(node,true)]);
+    if(!frozen&&(!room.ownerOnly||room.creator===me.id))items.push(['board','Add to Board','board',()=>board.add(node)]);
+    if(mine&&!post.media)items.push(['edit','Edit','ink',()=>compose(node,true)]);
    }
    items.push(['info','Message info','info',()=>{
     const time=ms=>new Date(ms).toLocaleString();
@@ -393,13 +410,40 @@ export function groups({avatar,reportAbuse,encryptionMark,messageSheet,confirmRe
      hint(post.expires?'Expires · '+time(post.expires):'Expiry · Off')]);
    }],['hide','Delete for me','trash',()=>confirmRemoval(node,()=>more('circleHide'))]);
    if(mine)items.push(['delete','Delete for everyone','trash',()=>confirmRemoval(node,()=>more('circleDelete'),true)]);
-   if(!mine&&content?.text)items.push(['report','Report','shield',()=>reportAbuse('group',room.id,room.name,{id:post.seq,text:content.text})]);
-   messageSheet(node,'Group message',items);
+   if(!mine)items.push(['report','Report','shield',()=>reportAbuse('group',room.id,room.name,content?.text&&!post.media?{id:post.seq,text:content.text}:undefined)]);
+   messageSheet(node,'Group message',items,content&&!frozen?[reactions.picker(node)]:[]);
   }
   const bubble=seq=>log.querySelector('[data-letter="'+seq+'"]');
   installSwipe(seq=>compose(bubble(seq)),seq=>menu(bubble(seq)),log);
   cancelMode();
-  form.append(draft,send);open('Group chat',top,search.bar,banner,verify,log,info,contextBar,form);
+  let retryFile;
+  const canAttach=()=>{
+   if(mode?.edit){toast('Finish editing first.');return false}
+   return !closed&&!sending&&!frozen&&!verify.issue;
+  };
+  const files=groupFiles({room,me,api,el,button,mediaNode,messageSheet,toast,isReady:canAttach,sendFile:async blob=>{
+   if(!canAttach())return;
+   const active=mode,value=draft.value.trim();
+   sending=true;updateBanner();
+   try{
+    if(retryFile?.blob!==blob||retryFile.mode!==active||retryFile.value!==value||retryFile.data.version!==room.version){
+     const nonce=crypto.randomUUID(),version=room.version;
+     const file={name:(blob.name||'Voice message').slice(0,180),size:blob.size,type:blob.type,voice:!blob.name,seconds:blob.seconds,caption:!!value};
+     const text=value||(!blob.name?'Voice message':blob.type.startsWith('image/')?'Photo':file.name);
+     const [data,box]=await Promise.all([postBox(room,me,{text,file,...(active?{reply:{seq:active.post.seq}}:{})},nonce),sealAttachment(room,me.id,nonce,blob)]);
+     if(room.version!==version)throw Error('Group changed. Try again.');
+     retryFile={blob,mode:active,value,data:{...data,file:box}};
+    }
+    if(closed||active!==mode||frozen||verify.issue)return;
+    const {seq}=await api('circleSend',retryFile.data);
+    await files.remember(seq,retryFile.data.file,room.ttl?Date.now()+room.ttl*1000:null).catch(()=>toast('Could not keep a local copy.'));
+    retryFile=null;
+    if(active===mode&&draft.value.trim()===value){draft.value='';cancelMode()}
+    load();return true;
+   }finally{sending=false;updateBanner(verify.issue)}
+  }});
+  form.append(files.attach,draft,send,files.file,files.photo);
+  open('Group chat',top,search.bar,banner,verify,log,info,contextBar,files.panel,form);
   const fetchOriginal=quoteLoader(async(seq,rev)=>{
    if(closed||revision!==rev)return;
    const page=await api('circleHistory',{room:room.id,before:seq+1,deferSeen:true});
@@ -413,6 +457,7 @@ export function groups({avatar,reportAbuse,encryptionMark,messageSheet,confirmRe
   function resetLog(){
    for(const timer of expiry)clearTimeout(timer);
    if(log.querySelector('.messagePicked'))clearSelection();
+   for(const node of log.querySelectorAll('article'))node.dispose?.();
    expiry.clear();log.replaceChildren();latest=first=0;more=false;refreshing=true;search.refresh(false);
   }
   async function load(older=false){
@@ -425,7 +470,8 @@ export function groups({avatar,reportAbuse,encryptionMark,messageSheet,confirmRe
       document.querySelector('dialog[open]:not(#modal),#call:not([hidden])'),
      height:log.clientHeight,bottom:log.scrollHeight-log.scrollTop-log.clientHeight,now:Date.now()+clockOffset
     });
-    const page=await api('circleHistory',{room:room.id,deferSeen:true,...(seenThrough>seen?{seenThrough}:{}),...(older?{before:first}:{after:latest})});
+    const targets=[...log.querySelectorAll('article[data-letter]')].filter(node=>node.offsetTop+node.offsetHeight>=log.scrollTop).slice(0,80).map(n=>n.post.seq);
+    const page=await api('circleHistory',{room:room.id,deferSeen:true,reactions:targets,...(seenThrough>seen?{seenThrough}:{}),...(older?{before:first}:{after:latest})});
     if(closed)return;
     if(seenThrough>seen)seen=seenThrough;
     clockOffset=page.now-Date.now();
@@ -440,7 +486,7 @@ export function groups({avatar,reportAbuse,encryptionMark,messageSheet,confirmRe
     if(revision!==undefined&&page.revision!==revision&&(latest||older)){
      resetLog();revision=page.revision;again=true;return;
     }
-    revision=page.revision;room.ttl=page.ttl;
+    revision=page.revision;room.ttl=page.ttl;room.ownerOnly=page.ownerOnly;
     if(people)members=people;
     await oldKeys(room,page.keys,me,crypt);
     const nodes=await Promise.all(data.slice().reverse().map(async post=>{
@@ -450,13 +496,16 @@ export function groups({avatar,reportAbuse,encryptionMark,messageSheet,confirmRe
      try{b.content=await postContent(room,post)}catch{}
      b.append(el('small','tag',authorName(post)));
      if(b.content?.reply)b.append(el('blockquote','groupQuote',unavailable));
-     b.append(el('div','body',b.content?.text??'Cannot decrypt this message.'),el('small','meta',(post.edited?'edited · ':'')+new Date(post.created).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})));
+     if(b.content?.file)files.render(b);
+     const body=el('div','body',b.content?.text??'Cannot decrypt this message.');
+     body.hidden=!!b.content?.file&&!b.content.file.caption;
+     b.append(body,el('small','meta',(post.edited?'edited · ':'')+new Date(post.created).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})));
      if(post.expires){
       b.append(el('small','meta','Disappears '+new Date(post.expires).toLocaleString()));
       const timer=setTimeout(()=>{
        if(b.classList.contains('messagePicked'))clearSelection();
        if(mode?.post.seq===post.seq)cancelMode();
-       b.remove();expiry.delete(timer);search.refresh();
+       b.dispose?.();if(post.media)files.forget(post.seq);b.remove();expiry.delete(timer);search.refresh();
       },Math.max(0,post.expires-page.now));expiry.add(timer);
      }
      const actions=button('',()=>menu(b),'msgMenu','more');
@@ -474,6 +523,16 @@ export function groups({avatar,reportAbuse,encryptionMark,messageSheet,confirmRe
      if(!first||older)first=data.at(-1).seq;
      if(!older)latest=data[0].seq;
      if(older)log.prepend(...nodes);else log.append(...nodes);
+    }
+    if(page.reactions){
+     const bySeq=new Map();
+     for(const r of page.reactions){
+      if(!bySeq.has(r.seq))bySeq.set(r.seq,[]);
+      bySeq.get(r.seq).push(r);
+     }
+     await Promise.all([...targets,...data.map(p=>p.seq)].map(seq=>{
+      const b=bubble(seq);if(b)return reactions.paint(b,bySeq.get(seq)||[]);
+     }));
     }
     if(nodes.some(b=>b.content?.reply)){
      const known=new Map([...log.querySelectorAll('article[data-letter]')].map(node=>[node.post.seq,node]));
@@ -501,6 +560,7 @@ export function groups({avatar,reportAbuse,encryptionMark,messageSheet,confirmRe
   }
   form.onsubmit=async e=>{
    e.preventDefault();const value=draft.value.trim();if(!value||send.disabled)return;
+   if(!files.panel.hidden)return toast('Use Send next to the attachment or close it first.');
    draft.focus({preventScroll:true});sending=true;updateBanner();
    try{
     const active=mode;
@@ -521,7 +581,7 @@ export function groups({avatar,reportAbuse,encryptionMark,messageSheet,confirmRe
   };
   draft.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&innerWidth>740){e.preventDefault();form.requestSubmit()}};
   const interval=setInterval(()=>{if(!document.hidden&&navigator.onLine&&log.isConnected)load()},2000);
-  cleanup(()=>{closed=true;dirty=true;clearInterval(interval);resetLog()});load();
+  cleanup(()=>{closed=true;dirty=true;files.close();clearInterval(interval);resetLog()});load();
  }
  if(start==='create')create();else return inline();
 }

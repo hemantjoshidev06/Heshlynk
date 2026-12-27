@@ -1,5 +1,22 @@
 import {settleSwipe,interrupt} from './motion.js';
 // Only a stationary hold selects a message. Moving into a swipe or scroll cancels it.
+export function guardRelease(doc){
+ if(!doc.addEventListener)return;
+ // The compatibility click can be retargeted to a newly opened dialog.
+ // A new press or keyboard activation is an intentional choice.
+ const release=()=>{
+  doc.removeEventListener('pointerdown',release,true);
+  doc.removeEventListener('click',swallow,true);
+  clearTimeout(timer);
+ };
+ const swallow=e=>{
+  if(e.detail!==0){e.preventDefault();e.stopImmediatePropagation()}
+  release();
+ };
+ const timer=setTimeout(release,8000);
+ doc.addEventListener('pointerdown',release,true);
+ doc.addEventListener('click',swallow,true);
+}
 export function installSwipe(reply,select,log=document.getElementById('log')){
  const root=document.documentElement;
  const motion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -17,6 +34,7 @@ export function installSwipe(reply,select,log=document.getElementById('log')){
  }
  function choose(target,keyboard=false){
   if(!enabled()||!target.isConnected)return;
+  if(drag&&!keyboard)guardRelease(document);
   if(drag)release({pointerId:drag.id});
   if(!keyboard)suppress={target,until:Date.now()+900};
   select(Number(target.dataset.letter),keyboard);
