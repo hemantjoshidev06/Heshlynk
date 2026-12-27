@@ -1,11 +1,12 @@
+import {t as uiText} from './i18n.js';
 // Catch up is computed from the visible, unlocked inbox. It never reads message bodies.
 export function catchUpRows(contacts,book,protectedChat,hasDraft){
  const later=new Set(book.later);
  return contacts.filter(p=>p.state==='friend'&&!p.archived&&!protectedChat(p)).map(p=>{
   const reasons=[];
-  if(p.unread)reasons.push(p.unread+' unread');
-  if(hasDraft(p))reasons.push('Draft');
-  if(later.has(p.id))reasons.push('Reply later');
+  if(p.unread)reasons.push(p.unread+' '+uiText('unread'));
+  if(hasDraft(p))reasons.push(uiText('Draft'));
+  if(later.has(p.id))reasons.push(uiText('Reply later'));
   return {id:p.id,reasons,at:Math.max(p.latest||0,p.recentCall||0),favorite:!!p.favorite};
  }).sort((a,b)=>Number(!!b.reasons.length)-Number(!!a.reasons.length)||Number(b.favorite)-Number(a.favorite)||b.at-a.at);
 }
@@ -27,8 +28,8 @@ export function dayLabel(at,now,format){
 }
 export function presence(person,offline,stamp){
  if(offline||person.state!=='friend')return '';
- if(person.online)return 'Online';
- if(person.seen)return 'Last seen '+stamp(person.seen);
+ if(person.online)return uiText('Online');
+ if(person.seen)return uiText('Last seen ')+stamp(person.seen);
  return '';
 }
 export function overview({el,button,avatar,open,close,choose,people,book,protectedChat,hasDraft,newGroup,scan,find,stamp}){
@@ -44,7 +45,7 @@ export function overview({el,button,avatar,open,close,choose,people,book,protect
   for(const {id,reasons,at,favorite} of items){
    const p=contacts.get(id),row=button('',()=>openPerson(id),'resumeRow');
    const label=el('span','grow');
-   label.append(el('strong','',p.name),el('small','',reasons.join(' · ')||(favorite?'Pinned':'Recent chat')));
+   label.append(el('strong','',p.name),el('small','',reasons.join(' · ')||(favorite?uiText('Pinned'):uiText('Recent chat'))));
    row.append(avatar(p),label,el('time','',at?stamp(at):''));
    list.append(row);
   }
@@ -52,7 +53,7 @@ export function overview({el,button,avatar,open,close,choose,people,book,protect
  }
  function catchUp(){
   const waiting=current().filter(x=>x.reasons.length);
-  const content=waiting.length?rows(waiting):el('p','empty','You’re all caught up. Unread chats, drafts and conversations marked Reply later appear here.');
+  const content=waiting.length?rows(waiting):el('p','empty',uiText('You’re all caught up. Unread chats, drafts and conversations marked Reply later appear here.'));
   open('Catch up',content,button('Start a chat',find,'primary wide','plus'));
  }
  function render(root){
@@ -63,7 +64,7 @@ export function overview({el,button,avatar,open,close,choose,people,book,protect
   card.append(actions);
   if(picks.length){
    const heading=el('div','resumeHead');
-   heading.append(el('strong','',waiting.length?'Catch up':'Jump back in'));
+   heading.append(el('strong','',waiting.length?uiText('Catch up'):uiText('Jump back in')));
    if(waiting.length>3)heading.append(button('View all ('+waiting.length+')',catchUp,'plain'));
    card.append(heading,rows(picks));
   }

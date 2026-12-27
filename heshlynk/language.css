@@ -1,0 +1,43 @@
+#interfaceLanguage{display:block;margin:0 0 1rem auto;max-width:100%;padding:.5rem .75rem;font:inherit;font-size:.88rem;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:12px}
+html:root[data-accent=jade]:not([data-mode=byte]){
+ --brand:#076d5b;
+ & body{--accent:light-dark(#076a59,#84dfc3);--tint:light-dark(#ddf0ea,#173b34)}
+ &:not([data-mode=night]){
+  --bg:light-dark(#ecf3f0,#0e1716);--surface:light-dark(#e9f1ee,#1b2826);
+  --card:light-dark(#f9fcfa,#13201e);--ink:light-dark(#102e29,#eff9f5);
+  --mute:light-dark(#496860,#aac5bd);--line:light-dark(#dbe7e3,#2a3c38);
+ }
+ & :is(#room>header,aside #inboxHead,.groupHeading,.boardHeading){
+  background:linear-gradient(110deg,color-mix(in srgb,var(--brand) 9%,var(--card)),var(--card));
+ }
+}
+html:root #list .mixedRoom .avatar{background:var(--tint);color:var(--accent)}
+html:root #list .mixedRoom .avatar svg{width:53%;height:53%}
+html:root #modal .modeOption{min-width:0;font-size:clamp(.73rem,3vw,.91rem);line-height:1.25;white-space:normal}
+html:root .bubble button.translationToggle{
+ display:block;max-width:100%;min-height:36px;padding:5px 0;margin:4px 0 0;
+ color:inherit;background:transparent;font:inherit;font-size:.82em;font-weight:650;
+ border:0;border-radius:0;text-decoration:underline;text-underline-offset:3px;
+}
+html:root[data-mode=byte]{
+ & #list .mixedRoom .avatar{color:var(--sun);background:color-mix(in srgb,var(--hot) 12%,var(--card));clip-path:var(--cut)}
+ & :is(.boardHeading,.groupHeading){background:var(--frame),var(--card);border-bottom:1px solid var(--line)}
+ & .groupHeading strong,& .boardHeading strong{font-family:var(--mono);color:var(--ink)}
+ & #modal .modeOption[aria-pressed=true],& #tabs button[aria-pressed=true]{background:var(--burn);color:#0a0a10;clip-path:var(--cut)}
+ & .groupLog .bubble:not(.mine){background:var(--surface);color:var(--ink);border-inline-start:2px solid var(--hot)}
+ @media(prefers-reduced-motion:no-preference){
+  & #tabs button,& .modeOption{transition:color .17s,background-color .17s,transform .17s}
+  & #tabs button:active,& .modeOption:active{transform:translateY(2px)}
+ }
+}
+html:lang(id){
+ & #tabs button,& #nav button{padding-inline:3px;letter-spacing:0;white-space:normal;line-height:1.2}
+ & #modal .setting{gap:10px;flex-wrap:wrap}
+ & #modal .setting select{max-width:100%}
+ & .boardFilters{overflow-x:auto}
+ @media(max-width:480px){
+  & #tabs button,& #nav button{font-size:clamp(11px,3vw,13px)}
+  & #tabs button[data-view="1"]{flex:1.45}
+  & #modal .line{white-space:normal;height:auto;min-height:48px}
+ }
+}

@@ -1,5 +1,6 @@
 // A reply carries a locator, never an assertion about who wrote what.
-export const unavailable='Original message unavailable';
+import {t} from './i18n.js';
+export const unavailable=t('Original message unavailable');
 export const validRef=id=>Number.isSafeInteger(id)&&id>0&&id<Number.MAX_SAFE_INTEGER;
 export const directRef=m=>({replyId:m.id,replyAt:m.at});
 export function quoteText(original,name,text){
@@ -7,8 +8,8 @@ export function quoteText(original,name,text){
  return {name,text:Array.from(text).slice(0,160).join(''),expires:original.expires};
 }
 export function legacyQuote(reply){
- if(typeof reply==='string')return {name:'unverified',text:reply};
- if(typeof reply?.handle==='string'&&typeof reply.text==='string')return {name:'@'+reply.handle+' · unverified',text:reply.text};
+ if(typeof reply==='string')return {name:t('unverified'),text:reply};
+ if(typeof reply?.handle==='string'&&typeof reply.text==='string')return {name:'@'+reply.handle+' · '+t('unverified'),text:reply.text};
  return null;
 }
 export async function directQuote(m,known,load,me,peer,summary){
@@ -17,7 +18,7 @@ export async function directQuote(m,known,load,me,peer,summary){
  if(!validRef(id)||id===m.id||!validRef(at)||at>m.at)return null;
  const row=known.get(id)??await load(id,at);
  if(!row||row.id!==id||row.at!==at||row.caller||row.unreadable||![me.id,peer.id].includes(row.author))return null;
- return quoteText(row,row.author===me.id?'You':peer.name,row.onceonly?'View once':summary(row));
+ return quoteText(row,row.author===me.id?t('You'):peer.name,row.onceonly?t('View once'):summary(row));
 }
 // Deduplicate missing originals within a view and limit parallel history requests.
 export function quoteLoader(load){

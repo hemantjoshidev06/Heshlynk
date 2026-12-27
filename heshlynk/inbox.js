@@ -1,5 +1,11 @@
 // Keep calls responsive. Let an unattended foreground app settle down while
 // preserving a bounded fallback for clients without push notifications.
+// Group sequence numbers are local to the post table. Compare timestamps only.
+export function inboxRows(people,rooms,view,query=''){
+ const groups=(view===0||view===1)?rooms.filter(r=>r.joined&&(view===0||r.unread>0)&&r.name.toLowerCase().includes(query)):[];
+ const activity=row=>row.group?row.activity:Math.max(row.latest||0,row.recentCall||0);
+ return [...people,...groups].sort((a,b)=>Number(!!b.favorite)-Number(!!a.favorite)||activity(b)-activity(a));
+}
 export function pollDelay(activeCall,chat,idleMs){
  if(activeCall)return 900;
  if(idleMs<30000)return chat?1350:3200;

@@ -1,6 +1,6 @@
 importScripts('/alerts.js');
 const v='heshlynk-__HESH_BUILD__';
-self.addEventListener('install',e=>e.waitUntil(caches.open(v).then(c=>c.addAll(['/','/mark.svg','/alerts.js','/alerts.html','/privacy.html','/privacy.css','/enable-alerts.js','/app.css','/refresh.css','/default.css','/interactions.css','/extras.css','/portrait.js','/android.js','/media.js','/desk.js','/help.js','/provider.js','/updates.js','/ink.js','/match.js','/relay.css','/finish.css','/polish.css','/inbox.css','/launch.css','/ribbon.svg','/composer-emoji.css','/composer-emoji.js','/group-search.css','/overview.js','/inbox.js','/motion.js','/quotes.js','/groups.js','/classroom.js','/classroom.css','/nearby.js','/qr-code.js','/qr-read.js','/studio.js','/composition.js','/delivery.js','/app.js','/byte.js','/gestures.js','/byte.css','/anton.woff2','/archivo-black.woff2','/space-mono.woff2','/crypto.js','/calls.js','/call-window.js','/192.png','/512.png','/maskable.png','/manifest.webmanifest'])).then(()=>self.skipWaiting())));
+self.addEventListener('install',e=>e.waitUntil(caches.open(v).then(c=>c.addAll(['/','/mark.svg','/alerts.js','/alerts.html','/privacy.html','/privacy.css','/enable-alerts.js','/app.css','/refresh.css','/default.css','/interactions.css','/extras.css','/portrait.js','/android.js','/media.js','/desk.js','/help.js','/provider.js','/updates.js','/ink.js','/match.js','/relay.css','/finish.css','/polish.css','/inbox.css','/launch.css','/ribbon.svg','/composer-emoji.css','/composer-emoji.js','/group-search.css','/overview.js','/inbox.js','/motion.js','/quotes.js','/groups.js','/classroom.js','/translation.js','/i18n.js','/indonesian.js','/language.css','/privacy-id.html','/classroom.css','/nearby.js','/qr-code.js','/qr-read.js','/studio.js','/composition.js','/delivery.js','/app.js','/byte.js','/gestures.js','/byte.css','/anton.woff2','/archivo-black.woff2','/space-mono.woff2','/crypto.js','/calls.js','/call-window.js','/192.png','/512.png','/maskable.png','/manifest.webmanifest'])).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('heshlynk-')&&k!==v).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{
  const u=new URL(e.request.url);
@@ -13,6 +13,18 @@ async function noticeRequest(op,proof,ids){
  if(!r.ok)throw Error('Background delivery unavailable');
  return r.json();
 }
+// This cache holds only a device preference, independent of the versioned app shell.
+const uiCache='local-ui-v1',languagePath='/preferences/language';
+self.addEventListener('message',event=>{
+ if(event.origin!==self.location.origin||!['ui:en','ui:id'].includes(event.data))return;
+ event.waitUntil(caches.open(uiCache).then(cache=>cache.put(languagePath,new Response(event.data.slice(3)))).catch(()=>{}));
+});
+async function alertLanguage(){
+ try{
+  const cache=await caches.open(uiCache),choice=await cache.match(languagePath);
+  return (await choice?.text())==='id';
+ }catch{return false}
+}
 async function receive(){
  let info,proof;
  try{
@@ -23,8 +35,10 @@ async function receive(){
   }
  }catch{/* Keep generic alerts working for older subscriptions and transient failures. */}
  const count=info?.packets?.length||0;
+ const indonesian=await alertLanguage();
  const notice=self.registration.showNotification('Heshlynk',{
-  body:info?.call?(info.video?'Incoming video call':'Incoming voice call'):count===1?'New message':count>1?'You have new messages':'New activity in Heshlynk',
+  body:indonesian?(info?.call?(info.video?'Panggilan video masuk':'Panggilan suara masuk'):count===1?'Pesan baru':count>1?'Anda memiliki pesan baru':'Aktivitas baru di Heshlynk'):
+   info?.call?(info.video?'Incoming video call':'Incoming voice call'):count===1?'New message':count>1?'You have new messages':'New activity in Heshlynk',
   icon:'/192.png',tag:info?.call?'heshlynk-call':'heshlynk',renotify:!info?.quiet,silent:!!info?.quiet,data:{android:!!info?.android}
  });
  // A successful push POST is not proof of receipt. Acknowledge only ciphertext

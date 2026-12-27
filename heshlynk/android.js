@@ -40,7 +40,7 @@ export function audioOrigin(build,origin,path){
  return origin===(build===22?'https://orbit-heshverse.minordove32.chatgpt.site':'https://heshlynk.heshlynk.workers.dev');
 }
 export function androidFiles(notice){
- let port,active,request,directory,answer,inbox;
+ let port,active,request,directory,answer,inbox,translation,serial=0;
  const attach=event=>{
   if(event.data!=='heshlynk-files'||event.ports?.length!==1||port)return;
   port=event.ports[0];
@@ -50,11 +50,31 @@ export function androidFiles(notice){
   if(build>=22&&trusted()){
    audio=audioBridge(data=>port.postMessage(data),trusted,build);
    window.HeshlynkAudio=audio.api;
+   if(build>=26){
+    port.postMessage('ui:'+(document.documentElement.lang==='id'?'id':'en'));
+    save.translate=(from,to,text)=>new Promise((resolve,reject)=>{
+     if(!trusted()||translation||typeof text!=='string'||text.length>10000)return reject(Error('Unavailable'));
+     const id=++serial;
+     const timer=setTimeout(()=>{translation=null;reject(Error('Timeout'))},21000);
+     translation={id,resolve,reject,timer};
+     try{port.postMessage('translate:'+id+':'+JSON.stringify({from,to,text}))}
+     catch(e){clearTimeout(timer);translation=null;reject(e)}
+    });
+   }
    save.call=state=>{if(trusted())port.postMessage('call:'+state)};
   }
   if(typeof document!=='undefined'&&parseFloat(navigator.userAgent.match(/HeshlynkAndroid\/([\d.]+)/)?.[1])>=1.5)watchBars(port);
   port.onmessage=async({data})=>{
    if(typeof data!=='string')return;
+   if(data.startsWith('translated:')){
+    const prefix='translated:'+translation?.id+':';
+    if(!translation||!data.startsWith(prefix))return;
+    const job=translation;translation=null;clearTimeout(job.timer);
+    const result=data.slice(prefix.length);
+    if(!trusted()||!result.trim())job.reject(Error('Unavailable'));
+    else job.resolve(result);
+    return;
+   }
    if(data==='inbox:changed'){if(build>=25&&trusted())inbox?.();return}
    if(data.startsWith('audio:')){audio?.receive(data);return}
    if(data.startsWith('pip:')){

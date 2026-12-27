@@ -42,11 +42,11 @@ public final class UpdateActivity extends Activity {
   setFinishOnTouchOutside(false);
   LinearLayout box=new LinearLayout(this);
   box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(24),dp(24),dp(24),dp(12));
-  TextView title=new TextView(this);title.setText("Update Heshlynk");title.setTextSize(21);title.setTextColor(0xff063d39);
-  detail=new TextView(this);detail.setTextSize(16);detail.setPadding(0,dp(14),0,dp(14));detail.setText("Checking the latest release…");
+  TextView title=new TextView(this);title.setText(Launcher.ui(this,"Update Heshlynk","Perbarui Heshlynk"));title.setTextSize(21);title.setTextColor(0xff063d39);
+  detail=new TextView(this);detail.setTextSize(16);detail.setPadding(0,dp(14),0,dp(14));detail.setText(Launcher.ui(this,"Checking the latest release…","Memeriksa versi terbaru…"));
   spinner=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);spinner.setIndeterminate(true);
   action=new Button(this);action.setVisibility(View.GONE);
-  cancel=new Button(this);cancel.setText("Cancel");cancel.setOnClickListener(v->finish());
+  cancel=new Button(this);cancel.setText(Launcher.ui(this,"Cancel","Batal"));cancel.setOnClickListener(v->finish());
   box.addView(title);box.addView(detail);box.addView(spinner);box.addView(action);box.addView(cancel);
   setContentView(box);
   getWindow().setLayout(Math.min(dp(400),getResources().getDisplayMetrics().widthPixels-dp(24)),WindowManager.LayoutParams.WRAP_CONTENT);
@@ -58,7 +58,7 @@ public final class UpdateActivity extends Activity {
  private void done(String text){
   runOnUiThread(()->{
    if(cancelled)return;
-   detail.setText(text);action.setVisibility(View.GONE);spinner.setVisibility(View.GONE);cancel.setText("Close");
+   detail.setText(text);action.setVisibility(View.GONE);spinner.setVisibility(View.GONE);cancel.setText(Launcher.ui(this,"Close","Tutup"));
   });
  }
  private HttpsURLConnection connect(String path)throws IOException{
@@ -88,48 +88,48 @@ public final class UpdateActivity extends Activity {
    PackageManager pm=getPackageManager();
    PackageInfo installed=pm.getPackageInfo(getPackageName(),flags);
    long next=latest.getLong("code");
-   if(next<=code(installed)){done("Heshlynk is already up to date.");return;}
+   if(next<=code(installed)){done(Launcher.ui(this,"Heshlynk is already up to date.","Heshlynk sudah versi terbaru."));return;}
    version=latest.getString("version");size=latest.getLong("bytes");
    if(!version.matches("[0-9.]{1,24}")||size<=0||size>ReleaseFile.MAX_BYTES)throw new SecurityException();
    if(cancelled)return;
-   show("Downloading Heshlynk "+version+"…");
+   show(Launcher.ui(this,"Downloading Heshlynk ","Mengunduh Heshlynk ")+version+"…");
    apk=File.createTempFile("heshlynk-update-",".apk",getCacheDir());
    HttpsURLConnection c=connect("Heshlynk.apk?v="+next);
    try(InputStream in=c.getInputStream();FileOutputStream out=new FileOutputStream(apk)){
     ReleaseFile.copy(in,out,size,latest.getString("sha256"));out.getFD().sync();
    }finally{c.disconnect();}
    if(cancelled)return;
-   show("Checking the app signature…");
+   show(Launcher.ui(this,"Checking the app signature…","Memeriksa tanda tangan aplikasi…"));
    PackageInfo archive=pm.getPackageArchiveInfo(apk.getAbsolutePath(),flags);
    if(archive==null||!getPackageName().equals(archive.packageName)||next!=code(archive)
        ||!version.equals(archive.versionName)||signers(installed)==null||signers(installed).length!=1
        ||!Arrays.equals(signers(installed),signers(archive)))throw new SecurityException();
    runOnUiThread(this::verified);
-  }catch(SecurityException e){done("This file does not match the signed Heshlynk release. The update was stopped.");}
-   catch(Exception e){done("Could not download or verify the update. Check your connection and try again.");}
+  }catch(SecurityException e){done(Launcher.ui(this,"This file does not match the signed Heshlynk release. The update was stopped.","Berkas tidak cocok dengan rilis resmi Heshlynk. Pembaruan dihentikan."));}
+   catch(Exception e){done(Launcher.ui(this,"Could not download or verify the update. Check your connection and try again.","Gagal mengunduh atau memverifikasi pembaruan. Periksa koneksi dan coba lagi."));}
    finally{if(cancelled)discard();}
  }
  private void verified(){
   if(cancelled||isFinishing())return;
   if(Build.VERSION.SDK_INT>=26&&!getPackageManager().canRequestPackageInstalls()){
    spinner.setVisibility(View.GONE);
-   detail.setText("Android needs permission for Heshlynk to request an update. Review the setting, then return here to continue.");
-   action.setText("Review Android permission");action.setVisibility(View.VISIBLE);
+   detail.setText(Launcher.ui(this,"Android needs permission for Heshlynk to request an update. Review the setting, then return here to continue.","Android memerlukan izin untuk memperbarui Heshlynk. Periksa pengaturan lalu kembali ke sini."));
+   action.setText(Launcher.ui(this,"Review Android permission","Periksa izin Android"));action.setVisibility(View.VISIBLE);
    action.setOnClickListener(v->{
     try{startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())),SOURCES);}
-    catch(RuntimeException e){done("This device does not allow updates from Heshlynk.");}
+    catch(RuntimeException e){done(Launcher.ui(this,"This device does not allow updates from Heshlynk.","Perangkat tidak mengizinkan pembaruan dari Heshlynk."));}
    });
    return;
   }
   action.setVisibility(View.GONE);spinner.setVisibility(View.VISIBLE);
-  detail.setText("Verified Heshlynk "+version+". Waiting for Android confirmation…");
+  detail.setText(Launcher.ui(this,"Verified Heshlynk ","Heshlynk terverifikasi ")+version+Launcher.ui(this,". Waiting for Android confirmation…",". Menunggu konfirmasi Android…"));
   jobs.execute(this::install);
  }
  @Override protected void onActivityResult(int request,int result,Intent data){
   super.onActivityResult(request,result,data);
   if(request!=SOURCES||cancelled)return;
   if(Build.VERSION.SDK_INT>=26&&!getPackageManager().canRequestPackageInstalls()){
-   done("Permission was not granted. Your current version is unchanged.");return;
+   done(Launcher.ui(this,"Permission was not granted. Your current version is unchanged.","Izin tidak diberikan. Versi saat ini tetap sama."));return;
   }
   verified();
  }
@@ -154,7 +154,7 @@ public final class UpdateActivity extends Activity {
     PendingIntent pending=PendingIntent.getBroadcast(this,session,callback,flags);
     job.commit(pending.getIntentSender());
    }
-  }catch(Exception e){abandon();done("Android could not start this update. Check available space and try again.");}
+  }catch(Exception e){abandon();done(Launcher.ui(this,"Android could not start this update. Check available space and try again.","Pembaruan gagal dimulai. Periksa ruang penyimpanan dan coba lagi."));}
   finally{discard();}
  }
  public static final class Result extends BroadcastReceiver {
@@ -165,18 +165,18 @@ public final class UpdateActivity extends Activity {
    int status=intent.getIntExtra(PackageInstaller.EXTRA_STATUS,PackageInstaller.STATUS_FAILURE);
    if(status==PackageInstaller.STATUS_PENDING_USER_ACTION){
     screen.confirmation=intent.getParcelableExtra(Intent.EXTRA_INTENT);
-    if(screen.confirmation==null){screen.done("Android did not return a confirmation screen.");return;}
+    if(screen.confirmation==null){screen.done(Launcher.ui(screen,"Android did not return a confirmation screen.","Android tidak menampilkan konfirmasi."));return;}
     screen.confirm();
    }else{
     screen.session=-1;
-    screen.done(status==PackageInstaller.STATUS_SUCCESS?"Update installed. Reopen Heshlynk.":status==PackageInstaller.STATUS_FAILURE_ABORTED?"Update canceled. Your current version is unchanged.":"Android could not complete the installation. Check available space and try again.");
+    screen.done(status==PackageInstaller.STATUS_SUCCESS?Launcher.ui(screen,"Update installed. Reopen Heshlynk.","Pembaruan terpasang. Buka ulang Heshlynk."):status==PackageInstaller.STATUS_FAILURE_ABORTED?Launcher.ui(screen,"Update canceled. Your current version is unchanged.","Pembaruan dibatalkan. Versi saat ini tetap sama."):Launcher.ui(screen,"Android could not complete the installation. Check available space and try again.","Pemasangan gagal. Periksa penyimpanan dan coba lagi."));
    }
   }
  }
  private void confirm(){
   if(!foreground||confirmation==null||isFinishing())return;
   Intent intent=confirmation;confirmation=null;
-  try{startActivity(intent);}catch(RuntimeException e){done("Android could not open the installer.");}
+  try{startActivity(intent);}catch(RuntimeException e){done(Launcher.ui(this,"Android could not open the installer.","Android tidak bisa membuka pemasang."));}
  }
  @Override public void onResume(){super.onResume();foreground=true;confirm();}
  @Override public void onPause(){foreground=false;super.onPause();}

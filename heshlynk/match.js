@@ -1,3 +1,4 @@
+import {t as uiText} from './i18n.js';
 import {colors,prompts,safeLines} from './ink.js';
 import {b64,un64} from './crypto.js';
 // Draw from different categories without repeating a prompt in the match.
@@ -67,17 +68,17 @@ export async function makeDeck(game,rounds,key,seal,choices=1){
  return {seed:await seal(key,'ink2/'+game+'/seed',raw),deck};
 }
 export function configure({el,button,open,start,name,report}){
- const root=el('section','relaySetup'),description=el('p','detail','Take turns drawing with '+name+'. Choose from foods, places, animals, sports and more. Each correct guess earns one point.'),
+ const root=el('section','relaySetup'),description=el('p','detail',uiText('Take turns drawing with ')+name+uiText('. Choose from foods, places, animals, sports and more. Each correct guess earns one point.')),
   rounds=el('div','relayChoices'),seconds=el('div','relayChoices'),duration=el('input'),summary=el('small','relaySummary');
  let count=3;
  duration.type='number';duration.inputMode='numeric';duration.min=15;duration.max=300;duration.step=1;duration.value='90';duration.required=true;
  duration.setAttribute('aria-label','Seconds per drawing, 15 to 300');
- const label=el('label','relayCustom','Custom seconds');label.append(duration);
+ const label=el('label','relayCustom',uiText('Custom seconds'));label.append(duration);
  function refresh(){
   for(const b of rounds.children)b.setAttribute('aria-pressed',Number(b.value)===count);
   for(const b of seconds.children)b.setAttribute('aria-pressed',Number(b.value)===duration.valueAsNumber);
   send.disabled=!duration.checkValidity();
-  summary.textContent=send.disabled?'Enter a whole number from 15 to 300 seconds.':count*2+' drawings · '+count+' each · '+clockLabel(duration.valueAsNumber*1000)+' per drawing';
+  summary.textContent=send.disabled?uiText('Enter a whole number from 15 to 300 seconds.'):count*2+uiText(' drawings · ')+count+uiText(' each · ')+clockLabel(duration.valueAsNumber*1000)+uiText(' per drawing');
  }
  for(const n of [1,2,3,4,5,6,7,8,9,10]){
   const b=button(String(n),()=>{count=n;refresh()},'plain');b.value=n;rounds.append(b);
@@ -87,13 +88,13 @@ export function configure({el,button,open,start,name,report}){
  }
  const send=button('Send game invite',async()=>{
   if(!duration.reportValidity())return;
-  root.inert=true;send.textContent='Creating match…';
+  root.inert=true;send.textContent=uiText('Creating match…');
   try{await start({seconds:duration.valueAsNumber,rounds:count},root)}catch(e){report(e)}
-  finally{root.inert=false;send.textContent='Send game invite'}
+  finally{root.inert=false;send.textContent=uiText('Send game invite')}
  },'primary wide','ink');
  duration.oninput=refresh;
- root.append(description,el('strong','','Rounds'),rounds,el('strong','','Time per drawing'),seconds,label,summary,send,
-  el('small','detail','The timer starts when you pick a word. A new match replaces any game already in this chat.'));
+ root.append(description,el('strong','',uiText('Rounds')),rounds,el('strong','',uiText('Time per drawing')),seconds,label,summary,send,
+  el('small','detail',uiText('The timer starts when you pick a word. A new match replaces any game already in this chat.')));
  refresh();open('Ink Relay',root);
 }
 export function sketchBook(){
@@ -118,7 +119,7 @@ function sizeMode(modal,toggle){
  const root=document.documentElement;
  function set(value){
   wide=value;modal.classList.toggle('relayWide',value);
-  toggle.textContent=value?'Exit full screen':'Full screen';
+  toggle.textContent=value?uiText('Exit full screen'):uiText('Full screen');
   toggle.setAttribute('aria-pressed',value);
  }
  function leave(){
@@ -196,28 +197,28 @@ export async function match({el,button,open,send,api,read,seal,key,peer,id,name,
   const time=now(),p=failed?'failed':phase(frame,time),active=p==='live',mine=drawing();
   const idx=frame.host===id?0:1,a=frame.points[idx],b=frame.points[1-idx],reveal=previous?(frame.solved?'Correct · ':'Time up · ')+previous:'';
   const result=a===b?'Draw':a>b?'You won':name+' won';
-  show(round,'Round '+Math.min(frame.rounds,1+Math.floor(frame.turn/2))+' / '+frame.rounds);
+  show(round,uiText('Round ')+Math.min(frame.rounds,1+Math.floor(frame.turn/2))+' / '+frame.rounds);
   show(score,'You '+a+' – '+b+' '+name);
   show(clock,clockLabel(active?frame.until-time:p==='sync'||frame.done?0:frame.seconds*1000));
   clock.classList.toggle('urgent',active&&frame.until-time<=10000);
-  show(role,active?(mine?'Draw '+answer:'Guess · '+frame.length+' letters'):frame.done?'Final score':'Ink Relay');
+  show(role,active?(mine?uiText('Draw ')+answer:uiText('Guess · ')+frame.length+uiText(' letters')):frame.done?uiText('Final score'):'Ink Relay');
   tools.hidden=!active||!mine;form.hidden=!active||mine;
   cover.hidden=active;again.hidden=p!=='done'&&p!=='failed';submit.disabled=!!pending;
   canvas.classList.toggle('canDraw',active&&mine);
   picker.hidden=p!=='pick'||!mine;
   if(!picker.hidden)for(const b of picker.children)b.disabled=pick!==null;
   if(p==='pick'){
-   show(headline,mine?'Choose a word':name+' is choosing a word');
-   show(detail,pick!==null?'Starting your drawing…':mine?'Tap a word to start the timer.':'Get ready to guess.');
+   show(headline,mine?uiText('Choose a word'):name+uiText(' is choosing a word'));
+   show(detail,pick!==null?uiText('Starting your drawing…'):mine?uiText('Tap a word to start the timer.'):uiText('Get ready to guess.'));
   }else if(!active){
    const wait=frame.joined?'Waiting for '+name+' to return':'Waiting for '+name;
-   show(headline,p==='failed'?'Match unavailable':p==='done'?result:p==='waiting'?wait:p==='between'?reveal||'Get ready':'Time’s up');
-   show(detail,failed||(p==='done'?reveal+' · '+a+' – '+b:p==='waiting'?'Open the invitation on both devices to begin.':p==='between'?
-    (mine?(frame.picking?'Choose a word':'You draw'):(frame.picking?name+' chooses':'You guess'))+' in '+Math.ceil((frame.start-time)/1000):'Checking the next turn…'));
+   show(headline,p==='failed'?uiText('Match unavailable'):p==='done'?result:p==='waiting'?wait:p==='between'?reveal||uiText('Get ready'):uiText('Time’s up'));
+   show(detail,failed||(p==='done'?reveal+' · '+a+' – '+b:p==='waiting'?uiText('Open the invitation on both devices to begin.'):p==='between'?
+    (mine?(frame.picking?uiText('Choose a word'):uiText('You draw')):(frame.picking?name+' chooses':uiText('You guess')))+' in '+Math.ceil((frame.start-time)/1000):uiText('Checking the next turn…')));
   }
   undo.disabled=!book.canUndo;clear.disabled=!book.lines.length;
-  show(status,failed?'':!navigator.onLine||retry?(active?'Reconnecting · The clock keeps running':'Reconnecting…'):active?
-   (mine&&book.full?'Board full · Undo or clear to keep drawing':hint?'Last guess · '+hint:mine?'Draw here for '+name:'Watch the drawing and guess the word'):'');
+  show(status,failed?'':!navigator.onLine||retry?(active?uiText('Reconnecting · The clock keeps running'):uiText('Reconnecting…')):active?
+   (mine&&book.full?uiText('Board full · Undo or clear to keep drawing'):hint?uiText('Last guess · ')+hint:mine?uiText('Draw here for ')+name:uiText('Watch the drawing and guess the word')):'');
  }
  function change(){
   dirty=true;next=Math.min(next,performance.now()+145);repaint();

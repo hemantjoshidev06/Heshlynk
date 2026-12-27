@@ -1,3 +1,4 @@
+import {t as uiText} from './i18n.js';
 import {seal,read,fingerprint} from './crypto.js';
 import qr from './qr-code.js';
 export const contactCode=(handle,fp='')=>'heshlynk:add:'+handle+(fp?':'+fp:'');
@@ -30,7 +31,7 @@ export function nearby({el,open,button,cleanup,me,toast,crypt}){
  }
  async function scan(onRead){
   let stream,timer,done=false;
-  const video=el('video','qrVideo'),status=el('p','detail','Allow the camera or select an image.'),file=el('input');
+  const video=el('video','qrVideo'),status=el('p','detail',uiText('Allow the camera or select an image.')),file=el('input');
   video.muted=video.playsInline=true;
   file.type='file';file.accept='image/*';file.hidden=true;
   const stop=()=>{done=true;clearTimeout(timer);stream?.getTracks().forEach(t=>t.stop());video.srcObject=null};
@@ -48,26 +49,26 @@ export function nearby({el,open,button,cleanup,me,toast,crypt}){
     ctx.drawImage(source,0,0,width,height);
     const code=decode(ctx.getImageData(0,0,width,height).data,width,height,{inversionAttempts:'dontInvert'});
     if(code&&!done){await onRead(code.data,()=>done,source===video);stop()}
-    else if(source!==video)status.textContent='No QR found. Try a clearer photo.';
-   }catch(e){status.textContent=e.message||'Could not scan this code.'}finally{busy=false}
+    else if(source!==video)status.textContent=uiText('No QR found. Try a clearer photo.');
+   }catch(e){status.textContent=e.message||uiText('Could not scan this code.')}finally{busy=false}
   }
   file.onchange=async()=>{
    const f=file.files[0];file.value='';if(!f)return;
    try{const img=await createImageBitmap(f);try{await check(img,img.width,img.height)}finally{img.close()}}
-   catch{status.textContent='Choose a clear QR image.'}
+   catch{status.textContent=uiText('Choose a clear QR image.')}
   };
   try{
    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:960}},audio:false});
    if(done)return stop();
-   video.srcObject=stream;await video.play();status.textContent='Center the QR in the frame.';
+   video.srcObject=stream;await video.play();status.textContent=uiText('Center the QR in the frame.');
    async function tick(){
     if(!document.hidden&&!done)await check(video,video.videoWidth,video.videoHeight);
     if(!done)timer=setTimeout(tick,280);
    }
    tick();
-  }catch{stream?.getTracks().forEach(t=>t.stop());video.hidden=true;status.textContent='Camera unavailable. Choose a QR image or grant camera permission.'}
+  }catch{stream?.getTracks().forEach(t=>t.stop());video.hidden=true;status.textContent=uiText('Camera unavailable. Choose a QR image or grant camera permission.')}
  }
- async function share(){open('My QR',draw(contactCode(me.handle,await fingerprint(me.pub))),el('h3','qrName','@'+me.handle),el('p','detail',me.prefs.discoverable===false?'New contacts cannot find you with this code. Enable username or QR discovery in Privacy first.':'Scan in person to verify my username and security code.'))}
+ async function share(){open('My QR',draw(contactCode(me.handle,await fingerprint(me.pub))),el('h3','qrName','@'+me.handle),el('p','detail',me.prefs.discoverable===false?uiText('New contacts cannot find you with this code. Enable username or QR discovery in Privacy first.'):uiText('Scan in person to verify my username and security code.')))}
  function exchange(p,history=[]){
   const feed=el('div','nearbyFeed');
   for(const note of history)feed.append(el('article','bubble'+(note.mine?' mine':''),note.text));
@@ -76,7 +77,7 @@ export function nearby({el,open,button,cleanup,me,toast,crypt}){
    if(!input.value.trim())return input.focus();
    const text=input.value.trim(),payload=await makeNote((await crypt(p)).key,me.id,p.id,text);
    if(!input.isConnected)return;
-   open('Offline exchange',el('h3','',p.name),draw(payload),el('p','detail','Have your contact open Offline exchange in your chat and scan this code.'),
+   open('Offline exchange',el('h3','',p.name),draw(payload),el('p','detail',uiText('Have your contact open Offline exchange in your chat and scan this code.')),
     button('Back to exchange',()=>exchange(p,[...history,{mine:true,text}]),'primary wide'));
   },'primary wide');
   const receive=button('Scan their message',()=>scan(async(code,closed)=>{
@@ -86,7 +87,7 @@ export function nearby({el,open,button,cleanup,me,toast,crypt}){
    if(history.some(n=>n.id===note.id))toast('Already scanned');
    exchange(p,history.some(n=>n.id===note.id)?history:[...history,note]);
   }),'outline wide');
-  open('Offline exchange',el('h3','',p.name),el('p','detail','Nearby, without internet. Messages here are encrypted for this contact and stay only until you close the exchange.'),feed,input,send,receive);
+  open('Offline exchange',el('h3','',p.name),el('p','detail',uiText('Nearby, without internet. Messages here are encrypted for this contact and stay only until you close the exchange.')),feed,input,send,receive);
   feed.scrollTop=feed.scrollHeight;
  }
  return {share,scanContact:found=>scan((value,closed,camera)=>found(parseContact(value),value.split(':')[3]||'',camera)),exchange};

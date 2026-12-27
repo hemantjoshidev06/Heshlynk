@@ -1,4 +1,5 @@
 // Fit the original square photo. Coordinate changes are relative to the viewport center.
+import {t} from './i18n.js';
 export function position(size,scale,x,y){
  scale=Math.min(4,Math.max(1,scale));
  const limit=(scale-1)*size/2;
@@ -15,7 +16,7 @@ export function portraitPosition(size,scale,x,y){
 }
 export function portrait(person,{el,button}){
  const dialog=el('dialog','portrait'),space=el('div','portraitSpace'),frame=el('div','portraitStage'),image=el('img');
- dialog.setAttribute('aria-label','Profile photo of '+person.name);
+ dialog.setAttribute('aria-label',t('Profile photo of ')+person.name);
  dialog.dataset.person=person.id;
  image.src=person.photo;image.alt=person.name;image.draggable=false;
  const header=el('header'),dismiss=button('Close',()=>dialog.close(),'plain');

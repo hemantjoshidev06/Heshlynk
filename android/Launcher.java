@@ -18,6 +18,9 @@ import java.util.concurrent.Executors;
 
 // A single, fixed-origin WebView. Nothing supplied in the launcher Intent is loaded.
 public final class Launcher extends Activity {
+ static String ui(android.content.Context c,String en,String id){
+  return "id".equals(c.getSharedPreferences("interface",MODE_PRIVATE).getString("language","en"))?id:en;
+ }
  private static final String HOST="heshlynk.heshlynk.workers.dev";
  static volatile boolean visible;
  private static volatile Launcher foreground;
@@ -66,6 +69,7 @@ public final class Launcher extends Activity {
  private PermissionRequest capture;
  private boolean requesting;
  private WebMessagePort channel;
+ private Runnable cancelTranslation;
  private boolean choosingDestination;
  private final ExecutorService io=Executors.newSingleThreadExecutor();
  private OutputStream stream; // accessed only on io
@@ -115,8 +119,8 @@ public final class Launcher extends Activity {
   error.setPadding(36,36,36,36);
   TextView note=new TextView(this);note.setGravity(Gravity.CENTER);note.setTextSize(18);
   note.setTextColor(Color.rgb(6,61,57));
-  note.setText("Heshlynk couldn’t connect.\nCheck your connection and try again.");
-  Button retry=new Button(this);retry.setText("Try again");retry.setOnClickListener(v->start());
+  note.setText(Launcher.ui(this,"Heshlynk couldn’t connect.\nCheck your connection and try again.","Heshlynk tidak dapat terhubung.\nPeriksa koneksi dan coba lagi."));
+  Button retry=new Button(this);retry.setText(Launcher.ui(this,"Try again","Coba lagi"));retry.setOnClickListener(v->start());
   error.addView(note);error.addView(retry);error.setVisibility(View.GONE);
   loading=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
   loading.setMax(100);
@@ -270,6 +274,21 @@ public final class Launcher extends Activity {
     if("call:voice".equals(text)||"call:video".equals(text)){beginCall(text.endsWith("video"));return;}
     if("call:connected".equals(text)){if(live&&videoCall)autoPip(true);else if("video".equals(waitingCall))waitingVideoConnected=true;return;}
     if("call:end".equals(text)){endCall();return;}
+    if("ui:id".equals(text)||"ui:en".equals(text)){
+     getSharedPreferences("interface",MODE_PRIVATE).edit().putString("language",text.substring(3)).apply();return;
+    }
+    if(text.startsWith("translate:")){
+     String[] job=text.split(":",3);
+     if(job.length!=3||!job[1].matches("[0-9]{1,9}"))return;
+     String prefix="translated:"+job[1]+":";
+     if(!visible||Build.VERSION.SDK_INT<31||cancelTranslation!=null||job[2].length()>62000){notifyPage(port,prefix);return;}
+     DeviceTranslation operation=new DeviceTranslation(value->{
+      cancelTranslation=null;
+      if(channel==port&&inside())notifyPage(port,prefix+(visible?value:""));
+     });
+     cancelTranslation=operation::close;
+     operation.run(Launcher.this,job[2]);return;
+    }
     if(text.startsWith("audio:")){route(text,true);return;}
     if(text.startsWith("directory:")){
      audio.execute(()->NoticeText.save(Launcher.this,text.substring(10)));return;
@@ -453,6 +472,7 @@ public final class Launcher extends Activity {
   notifyPage(port,prefix+"error");
  }
  private void disconnect(){
+  if(cancelTranslation!=null)cancelTranslation.run();
   endCall();
   stopTone();
   permissionPort=null;

@@ -1,3 +1,4 @@
+import {t as uiText} from './i18n.js';
 import {clamp,fitFrame,zoomAt,dimensions,paletteFor,rotateCover} from './composition.js';
 
 const node=(tag,cls='',text='')=>Object.assign(document.createElement(tag),{className:cls,textContent:text});
@@ -107,10 +108,10 @@ export async function editImage(file,mode){
  const cover=action('Cover',()=>setDrawing(!drawing));
  function setDrawing(on){
   drawing=on;cover.setAttribute('aria-pressed',on);canvas.classList.toggle('drawing',on);
-  info.textContent=on?'Drag over details to hide them in the sent photo.':'Drag to reposition · Pinch or use the slider to zoom';
+  info.textContent=on?uiText('Drag over details to hide them in the sent photo.'):uiText('Drag to reposition · Pinch or use the slider to zoom');
  }
  const shape=node('select');shape.setAttribute('aria-label','Crop ratio');
- for(const [val,name] of [[0,'Original'],[1,'Square'],[.8,'4 : 5'],[16/9,'16 : 9'],[9/16,'9 : 16']])shape.add(new Option(name,val));
+ for(const [val,name] of [[0,'Original'],[1,'Square'],[.8,'4 : 5'],[16/9,'16 : 9'],[9/16,'9 : 16']])shape.add(new Option(uiText(name),val));
  shape.onchange=()=>{ratio=+shape.value;redraw(frame,1)};
  const reset=action('Reset',()=>{
   covers=[];angle=0;shape.selectedIndex=0;ratio=defaultRatio;setDrawing(false);
@@ -157,12 +158,12 @@ export async function editImage(file,mode){
  };
  const save=action(sharing?'Continue':'Save',async()=>{
   if(busy)return;
-  busy=true;save.disabled=true;save.textContent='Processing…';stage.inert=controls.inert=range.inert=true;
+  busy=true;save.disabled=true;save.textContent=uiText('Processing…');stage.inert=controls.inert=range.inert=true;
   try{
    const blob=await encode(frame,mode,paint);
    if(modal.open){result=blob;modal.close()}
   }catch(e){
-   info.textContent=e.message;busy=false;save.disabled=false;stage.inert=controls.inert=range.inert=false;save.textContent='Retry';
+   info.textContent=e.message;busy=false;save.disabled=false;stage.inert=controls.inert=range.inert=false;save.textContent=uiText('Retry');
   }
  },'primary');
  footer.append(action('Cancel',()=>modal.close()),save);

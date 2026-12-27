@@ -1,3 +1,4 @@
+import {t as uiText} from './i18n.js';
 // Single-board compatibility for invitations sent before timed matches.
 // Coordinates use a fixed 640×400 space. Draw locally without waiting for the network.
 export const colors=['#142e36','#077966','#2458b5','#cb4244','#e99a25','#fafbf6'];
@@ -38,8 +39,8 @@ export async function relay({el,button,open,report,send,api,seal,read,key,peer,i
  }
  function status(){
   const answer=String(board.answer||'').slice(0,24);
-  heading.textContent=answer?'Solved · '+answer:artist?'Draw “'+(word||'…')+'”':'Guess the sketch · '+Number(board.length)+' letters';
-  hint.textContent=answer?'Your turn to start the next round.':artist&&!word?'Open the original drawing device.':last?'Last guess · '+last:artist?'Your friend can join from the chat.':'Send a guess while your friend draws.';
+  heading.textContent=answer?uiText('Solved · ')+answer:artist?uiText('Draw “')+(word||'…')+'”':uiText('Guess the sketch · ')+Number(board.length)+' letters';
+  hint.textContent=answer?uiText('Your turn to start the next round.'):artist&&!word?uiText('Open the original drawing device.'):last?uiText('Last guess · ')+last:artist?uiText('Your friend can join from the chat.'):uiText('Send a guess while your friend draws.');
   tools.hidden=!artist||!!answer||!word;form.hidden=artist||!!answer;
  }
  card.append(heading,canvas,tools,form,hint);
@@ -57,7 +58,7 @@ export async function relay({el,button,open,report,send,api,seal,read,key,peer,i
   }
   canvas.onpointerdown=e=>{
    if(ended||pointer!=null||board.answer)return;
-   if(n>=4900||board.lines.length>=180){hint.textContent='Canvas full. Undo a stroke to keep drawing.';return}
+   if(n>=4900||board.lines.length>=180){hint.textContent=uiText('Canvas full. Undo a stroke to keep drawing.');return}
    pointer=e.pointerId;canvas.setPointerCapture(pointer);stroke=[color,...point(e)];board.lines.push(stroke);n+=3;paint(stroke);dirty=true;
   };
   canvas.onpointermove=e=>{
@@ -99,12 +100,12 @@ export async function relay({el,button,open,report,send,api,seal,read,key,peer,i
   }catch(e){
    if(write)dirty=true;
    ended=[403,410].includes(e.status);retry=Math.min(5000,retry+900);
-   hint.textContent=ended?'This round has ended.':'Reconnecting…';
+   hint.textContent=ended?uiText('This round has ended.'):uiText('Reconnecting…');
   }finally{
    sending=false;if(!disposed&&!ended)timer=setTimeout(pump,retry||(dirty?220:artist?680:480));
   }
  }
- open('Ink Relay',card,el('small','detail','Rounds last up to 10 minutes. Only one round runs per conversation.'));
+ open('Ink Relay',card,el('small','detail',uiText('Rounds last up to 10 minutes. Only one round runs per conversation.')));
  draw();status();pump();
  cleanup(()=>{disposed=true;clearTimeout(timer);if(artist&&dirty)seal(key,ctx,board).then(board=>request({board})).catch(()=>{})});
 }

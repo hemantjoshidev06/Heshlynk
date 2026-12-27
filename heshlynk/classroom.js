@@ -1,3 +1,4 @@
+import {t,language} from './i18n.js';
 import {seal,read,b64,un64,local,storeMedia} from './crypto.js';
 import {photoType,stopVoice,reactionPicker} from './media.js';
 
@@ -23,12 +24,12 @@ export function classBoard({room,me,button,el,api,open,toast,cleanup,keys,back,m
  function add(node){
   const category=el('select'),date=el('input'),text=el('textarea');
   category.setAttribute('aria-label','Category');
-  for(const kind of kinds)category.append(new Option(kind,kind));
+  for(const kind of kinds)category.append(new Option(t(kind),kind));
   date.type='date';date.setAttribute('aria-label','Date (optional)');
   text.rows=3;text.maxLength=2000;text.value=node.content.text.slice(0,2000);
   text.setAttribute('aria-label','Board entry');
   const box=el('div','boardFields');
-  box.append(category,el('small','','Date · optional'),date,text);
+  box.append(category,el('small','',t('Date · optional')),date,text);
   const save=button('Add to Board',async()=>{
    if(!text.value.trim()||!date.validity.valid||!validDay(date.value))return toast('Check your text and date.');
    save.disabled=true;
@@ -44,7 +45,7 @@ export function classBoard({room,me,button,el,api,open,toast,cleanup,keys,back,m
  function show(){
   const head=el('div','boardHeading'),list=el('section','boardList'),panel=el('div','boardPage');
   const nav=button('Chat',back,'plain boardBack','back');
-  const title=el('div','grow');title.append(el('strong','','Class Board'),el('small','',room.name));
+  const title=el('div','grow');title.append(el('strong','',t('Class Board')),el('small','',room.name));
   const reload=button('',refresh,'plain','refreshBoard');reload.setAttribute('aria-label','Refresh Class Board');
   head.append(nav,title,reload);
   const filters=el('div','boardFilters');
@@ -58,7 +59,7 @@ export function classBoard({room,me,button,el,api,open,toast,cleanup,keys,back,m
    }
    for(const item of filters.children)item.setAttribute('aria-pressed',String(item.dataset.kind===filter));
    empty.hidden=!!count;
-   empty.textContent=filter!=='All'?'Nothing here yet.':room.ownerOnly&&!owner()?'No entries yet.':'Hold a group message and choose Add to Board.';
+   empty.textContent=filter!=='All'?t('Nothing here yet.'):room.ownerOnly&&!owner()?t('No entries yet.'):t('Hold a group message and choose Add to Board.');
   }
   for(const kind of ['All',...kinds]){
    const item=button(kind==='Deadline'?'Deadlines':kind==='Announcement'?'Announcements':kind,()=>{filter=kind;filterCards()},'plain');
@@ -73,7 +74,7 @@ export function classBoard({room,me,button,el,api,open,toast,cleanup,keys,back,m
    try{
     const page=await api('boardList',{room:room.id});
     if(stopped)return;
-    if(page.version!==room.version){list.replaceChildren(el('p','','Encryption changed. Return to chat and reopen the Board.'));return}
+    if(page.version!==room.version){list.replaceChildren(el('p','',t('Encryption changed. Return to chat and reopen the Board.')));return}
     await keys(page.keys);
     room.ownerOnly=page.ownerOnly;room.creator=page.creator;
     const tag=JSON.stringify([page.ownerOnly,page.creator,dayOf(new Date()),page.entries]);
@@ -86,7 +87,7 @@ export function classBoard({room,me,button,el,api,open,toast,cleanup,keys,back,m
      }catch{return {...entry,text:'Entry unavailable',date:'',kind:'Notes'}}
     }));
     if(stopped)return;
-    stamp=tag;policy.replaceChildren(el('small','',page.ownerOnly?'Only the owner can add':'Everyone can add'));
+    stamp=tag;policy.replaceChildren(el('small','',page.ownerOnly?t('Only the owner can add'):t('Everyone can add')));
     if(owner())policy.append(button(page.ownerOnly?'Allow everyone':'Owner only',async()=>{
      await api('boardPolicy',{room:room.id,ownerOnly:!room.ownerOnly});refresh();
     },'plain'));
@@ -95,12 +96,12 @@ export function classBoard({room,me,button,el,api,open,toast,cleanup,keys,back,m
      card.dataset.kind=entry.kind;
         const next=!i&&entry.kind==='Deadline'&&entry.date>=dayOf(new Date());
      if(next)card.classList.add('nextDeadline');
-     meta.append(el('strong','',next?'Next deadline':entry.kind));
+     meta.append(el('strong','',next?t('Next deadline'):t(entry.kind)));
      if(entry.date){
       const d=new Date(entry.date+'T12:00:00');
-      meta.append(el('time','',entry.date===dayOf(new Date())?'Today':d.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})));
+      meta.append(el('time','',entry.date===dayOf(new Date())?t('Today'):d.toLocaleDateString(language==='id'?'id-ID':undefined,{month:'short',day:'numeric',year:'numeric'})));
      }
-     const foot=el('footer');foot.append(el('small','',entry.author===me.id?'Added by you':'Added by @'+entry.handle));
+     const foot=el('footer');foot.append(el('small','',entry.author===me.id?t('Added by you'):t('Added by @')+entry.handle));
      if(owner()||entry.author===me.id)foot.append(button('Remove',async()=>{
       if(!confirm('Remove this Board entry? The message stays in chat.'))return;
       await api('boardRemove',{room:room.id,seq:entry.seq});stamp='';refresh();
@@ -180,7 +181,7 @@ export function groupFiles({room,me,api,el,button,mediaNode,messageSheet,toast,s
  const choose=blob=>{
   if(!blob||stopped)return;
   if(!blob.size||blob.size>limit)return toast('Choose a file up to 5 MiB.');
-  panel.replaceChildren(el('span','grow',blob.name||'Voice message'),button('Cancel',hide,'plain'),
+  panel.replaceChildren(el('span','grow',blob.name||t('Voice message')),button('Cancel',hide,'plain'),
    button('Send',async e=>{
     const send=e.currentTarget;send.disabled=true;
     try{if(await sendFile(blob))hide()}catch(err){toast(err.message)}finally{send.disabled=false}
@@ -205,7 +206,7 @@ export function groupFiles({room,me,api,el,button,mediaNode,messageSheet,toast,s
    stopVoice();stream=await navigator.mediaDevices.getUserMedia({audio:true});
    if(stopped||panel.hidden||!isReady()){stream.getTracks().forEach(t=>t.stop());return}
    rec=new MediaRecorder(stream,{audioBitsPerSecond:48000});
-   const chunks=[],start=Date.now(),time=el('span','grow','Recording · 0s');
+   const chunks=[],start=Date.now(),time=el('span','grow',t('Recording · 0s'));
    rec.ondataavailable=e=>chunks.push(e.data);
    rec.onstop=()=>{
     const blob=new Blob(chunks,{type:rec.mimeType});blob.seconds=(Date.now()-start)/1000;
@@ -216,7 +217,7 @@ export function groupFiles({room,me,api,el,button,mediaNode,messageSheet,toast,s
    const finish=()=>{if(rec?.state==='recording')rec.stop()};
    panel.replaceChildren(time,button('Discard',hide,'plain'),button('Stop',finish,'primary'));
    clock=setInterval(()=>{
-    const elapsed=Math.floor((Date.now()-start)/1000);time.textContent='Recording · '+elapsed+'s';
+    const elapsed=Math.floor((Date.now()-start)/1000);time.textContent=t('Recording · ')+elapsed+'s';
     if(elapsed>=120)finish();
    },300);
   }catch{stream?.getTracks().forEach(t=>t.stop());hide();toast('Allow microphone access to record.')}
@@ -232,7 +233,7 @@ export function groupFiles({room,me,api,el,button,mediaNode,messageSheet,toast,s
   let loading=false,dead=false,url;
   async function fetchMedia(){
    if(loading||dead||stopped)return;
-   loading=true;slot.textContent='Opening…';
+   loading=true;slot.textContent=t('Opening…');
    try{
     const ref=cache(post.seq);
     const cached=await local('get',ref).catch(()=>null);

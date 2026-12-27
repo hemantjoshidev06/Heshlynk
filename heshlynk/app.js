@@ -2,10 +2,12 @@ import './alerts.js';
 import {directRef,directQuote,paintQuote,quoteLoader,unavailable} from './quotes.js';
 import {composerEmoji} from './composer-emoji.js';
 import {overview,initials,avatarTone,dayLabel,presence} from './overview.js';
-import {reportPayload,parseInvite,inviteHandle,inviteLink,searchMatch,searchPages,firstUnread,filters,chatSnippet,chatAccess,searchLabel,includesChat,toggleMember,updateList,previewIdentity,contactContext,cleanName,resolveNames,pollDelay,refreshThread} from './inbox.js';
+import {inboxRows,reportPayload,parseInvite,inviteHandle,inviteLink,searchMatch,searchPages,firstUnread,filters,chatSnippet,chatAccess,searchLabel,includesChat,toggleMember,updateList,previewIdentity,contactContext,cleanName,resolveNames,pollDelay,refreshThread} from './inbox.js';
 import {autoUpdates,androidUpdate} from './updates.js';
 import {androidFiles} from './android.js';
 import {portrait} from './portrait.js';
+import {translator,languages,validPair,translationToggle,originalText} from './translation.js';
+import {t,language,languagePicker,localizePage} from './i18n.js';
 import {linked,player,stopVoice,photoType,originalPhoto,reactionPicker} from './media.js';
 import {forwardPacket,forwardable,copyText,messageStatus,outbox,capsuleDate,anniversaries,draftBook} from './delivery.js';
 import {editImage,dataURL,matchPhoto,slider} from './studio.js';
@@ -17,7 +19,10 @@ import {applyByte,byteBanner,decorateEmpty,byteSwitch,byteSend} from './byte.js'
 import {installSwipe,keepComposerFocus} from './gestures.js';
 const byteColors={jade:'Ember',blue:'Tide',plum:'Bloom',rust:'Moss'};
 const $=id=>document.getElementById(id),main=document.querySelector('main'),modal=$('modal'),content=$('content');
+localizePage();
 const icons={
+ translate:'M3 5h11M8 2v3M5 8c1 4 3 6 7 8M12 5c-1 6-4 10-9 12m9 4 5-12 5 12m-8-4h6',
+ pixel:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
  refreshBoard:'M20 5v6h-6m6 0a8 8 0 1 0-2 7',
  quote:'M10 5 3 11l7 6v-4c5 0 8 1 11 6-1-8-5-10-11-10Z',
  forward:'m14 5 7 6-7 6v-4c-5 0-8 1-11 6 1-8 5-10 11-10Z',
@@ -71,9 +76,9 @@ function icon(el,k){
 }
 document.querySelectorAll('[data-i]').forEach(el=>icon(el,el.dataset.i));
 function el(tag,cls='',label){
- const x=document.createElement(tag);x.className=cls;if(label!=null)x.textContent=label;return x;
+ const x=document.createElement(tag);x.className=cls;if(label!=null)x.textContent=['detail','sectionTitle','groupStatus','securityNotice','emptyTitle','meta'].includes(cls)?t(label):label;return x;
 }
-let user,me,contacts=[],calls=[],peer,authMode=false,google=false,ready=false,page=0,tab=0,busy=false;
+let user,me,contacts=[],roomRows=[],calls=[],peer,authMode=false,google=false,ready=false,page=0,tab=0,busy=false;
 let draftError=false;
 let book={lists:[],later:[]},bookError=false,savingBook=false;
 const hasDraft=p=>!isProtected(p)&&!!drafts.get(p.id).trim();
@@ -82,7 +87,7 @@ let rows=[],more=true,filter='',reply=null,editing=null,drafts=draftBook(persona
 const status=$('status'),log=$('log');
 function toast(msg){
  const dlg=document.querySelector('dialog[open]');
- (dlg||document.body).append(status);status.hidden=false;status.textContent=msg;
+ (dlg||document.body).append(status);status.hidden=false;status.textContent=t(msg);
  clearTimeout(toast.timer);toast.timer=setTimeout(()=>status.hidden=true,4300);
 }
 const nativeAndroid=/\bHeshlynkAndroid\/\d+/.test(navigator.userAgent);
@@ -96,11 +101,47 @@ document.addEventListener('contextmenu',e=>{
 const nativeTone=nativeAndroid&&Number(navigator.userAgent.match(/HeshlynkBuild\/(\d+)/)?.[1])>=20;
 const nativeAlertsV2=nativeAndroid&&Number(navigator.userAgent.match(/HeshlynkBuild\/(\d+)/)?.[1])>=21;
 const saveOnPhone=nativeAndroid?androidFiles(toast):null;
+const engine=translator({native:()=>saveOnPhone?.translate});
+const translationKey=()=>'heshlynk-translate/'+me.id;
+function activePair(){
+ try{const p=JSON.parse(localStorage.getItem(translationKey()));return validPair(p)?p:null}catch{return null}
+}
+async function translated(data,max){
+ const pair=activePair();
+ try{
+  const content=await engine.convert(data,pair);
+  if(content.original&&new TextEncoder().encode(JSON.stringify(content)).length>max)throw Error('Too large');
+  return content;
+ }catch{
+  if(confirm(t('Translation unavailable for this message. Send the original instead?')))return engine.convert(data,null);
+  return null;
+ }
+}
+function translationSettings(){
+ const current=activePair(),pair=current||{from:'en',to:'id'};
+ const source=picker('I write in',languages,pair.from,v=>pair.from=v);
+ const target=picker('Translate into',languages,pair.to,v=>pair.to=v);
+ const status=el('p','detail',current?t('Active for direct and group messages on this device.'):t('Your text stays on this device until encrypted. A language pack may need downloading.'));
+ status.setAttribute('role','status');
+ const save=button('Enable translation',async()=>{
+  if(!validPair(pair))return toast('Choose two different languages.');
+  save.disabled=true;source.inert=target.inert=true;status.textContent=t('Checking on-device translation…');
+  try{
+   await engine.check(pair);
+   if(!save.isConnected||!ready)return;
+   localStorage.setItem(translationKey(),JSON.stringify(pair));close();toast('Automatic translation enabled');
+  }catch{status.textContent=t('This device cannot translate this pair. Check installed languages or choose another pair.')}
+  finally{save.disabled=source.inert=target.inert=false}
+ },'primary wide');
+ open('Automatic translation',source,target,status,save,...(current?[button('Turn off',()=>{
+  localStorage.removeItem(translationKey());engine.close();close();toast('Automatic translation off');
+ },'plain wide')]:[]),backSettings());
+}
 if(nativeAndroid)$('install').hidden=true;
 const report=e=>toast(e.message||String(e));
 window.addEventListener('unhandledrejection',e=>report(e.reason));
 function button(label,fn,cls='',ico){
- const b=el('button',cls,label);b.type='button';b.onclick=fn;if(ico)icon(b,ico);return b;
+ const b=el('button',cls,cls==='task'?label:t(label));b.type='button';b.onclick=fn;if(ico)icon(b,ico);return b;
 }
 scrollEdge(log,$('room'));
 scrollEdge($('list'),document.querySelector('aside'));
@@ -119,16 +160,16 @@ function open(title,...children){
  $('settingsFind').setAttribute('aria-expanded','false');
  const listSheet=['Chat lists','Edit list','New list','Delete list?'].includes(title)||title.startsWith('Lists for ');
  modal.classList.toggle('listSheet',listSheet);modal.listBack=null;
- const back=$('close'),useBack=listSheet||settingsRoot||profilePage||children.some(c=>c?.textContent==='Back to settings');
+ const back=$('close'),useBack=listSheet||settingsRoot||profilePage||children.some(c=>c?.textContent===t('Back to settings'));
  back.replaceChildren();back.title=useBack?'Back':'Close';icon(back,useBack?'returnPage':'x');
  back.onclick=useBack?stepBack:close;
  modal.classList.toggle('groupView',title==='Group chat');
  modal.classList.toggle('boardView',title==='Class Board');
  modal.classList.toggle('fullPage',settingsRoot||profilePage||modal.open&&modal.classList.contains('fullPage')||['Groups','Create group','Group chat','Offline exchange','Scan QR','My QR'].includes(title));
  modal.classList.toggle('themeEditor',title==='Chat Theme');
- const transition=modal.open&&modal.querySelector('h2').textContent!==title;
+ const transition=modal.open&&modal.sectionTitle!==title;
  overlayCleanup?.();overlayCleanup=null;
- modal.querySelector('h2').textContent=title;content.replaceChildren(...children);
+ modal.sectionTitle=title;modal.querySelector('h2').textContent=t(title);content.replaceChildren(...children);
  if(!modal.open)modal.showModal();
  else if(transition){
   const dir=returning||settingsRoot?-1:1;
@@ -143,10 +184,11 @@ function close(){
 }
 $('close').onclick=close;modal.onclose=()=>{if(modal.open)return;releaseVoice(content);overlayCleanup?.();overlayCleanup=null;content.replaceChildren()};
 async function confirmIt(title,message,action){
- open(title,el('p','',message),button('Cancel',close),button('Confirm',async()=>{await action();close()},'red'));
+ open(title,el('p','',t(message)),button('Cancel',close),button('Confirm',async()=>{await action();close()},'red'));
 }
-const day=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',year:'numeric'}).format;
-const time=new Intl.DateTimeFormat(undefined,{hour:'2-digit',minute:'2-digit'}).format;
+const uiLocale=language==='id'?'id-ID':undefined;
+const day=new Intl.DateTimeFormat(uiLocale,{month:'short',day:'numeric',year:'numeric'}).format;
+const time=new Intl.DateTimeFormat(uiLocale,{hour:'2-digit',minute:'2-digit'}).format;
 const stamp=t=>day(t)===day(Date.now())?time(t):day(t);
 async function api(op,args={},cancel){
  const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json',Authorization:user?.token||''},body:JSON.stringify({op,...args}),signal:cancel||AbortSignal.timeout(35000)});
@@ -213,8 +255,8 @@ async function reviewKey(issue){
    await sync();toast('Security code saved for @'+handle);
   }catch(e){report(e)}finally{accept.disabled=false}
  },'primary wide');
- open('Verify @'+handle,el('p','detail','Compare this code with your contact in person or over a trusted call. Accept only if it matches.'),
-  ...(old?[el('small','','Previously saved'),el('p','code',old)]:[]),el('small','','New security code'),el('p','code',code),
+ open('Verify @'+handle,el('p','detail',t('Compare this code with your contact in person or over a trusted call. Accept only if it matches.')),
+  ...(old?[el('small','',t('Previously saved')),el('p','code',old)]:[]),el('small','',t('New security code')),el('p','code',code),
   accept,button('Cancel',close,'plain wide'));
 }
 async function pinContacts(list){
@@ -238,7 +280,7 @@ function appearance(){
  applyByte(p.mode==='byte'?p:{mode:p.mode});
  arrangeInbox(p.mode==='byte');
  const root=document.documentElement;
- root.dataset.accent=peer?.theme||(p.mode==='byte'&&p.byteScene)||p.accent||(p.mode==='byte'?'jade':'iris');
+ root.dataset.accent=peer?.theme||(p.mode==='byte'&&p.byteScene)||p.accent||'jade';
  if(p.mode==='byte'&&(peer?.theme||p.byteScene))root.dataset.byteColor=root.dataset.accent;
  else delete root.dataset.byteColor;
  main.dataset.wall=p.wall||'plain';main.dataset.font=p.font||'medium';
@@ -277,12 +319,12 @@ function recoverySettings(){
    me.recovery=true;
    if(!make.isConnected)return;
    const key=el('code','rescueKey',code);
-   open('Recovery key',el('p','','Store this key in a password manager. You will only see it once. Anyone with the key may be able to access your account.'),key,
+   open('Recovery key',el('p','',t('Store this key in a password manager. You will only see it once. Anyone with the key may be able to access your account.')),key,
     button('Copy key',async()=>{await navigator.clipboard.writeText(code);toast('Copied. Clear your clipboard after saving.')},'outline wide'),
     button('I saved my key',securitySettings,'primary wide'));
   }finally{make.disabled=false}
  },'primary wide');
- open('Recovery key',el('p','','Use a one-time key to reset a forgotten password and keep your encrypted history. Creating a key or changing your password invalidates any earlier key.'),current,make);
+ open('Recovery key',el('p','',t('Use a one-time key to reset a forgotten password and keep your encrypted history. Creating a key or changing your password invalidates any earlier key.')),current,make);
 }
 $('forgot').onclick=()=>{
  const email=field('Email address','','email'),secret=field('Recovery key','','password'),password=field('New password','','password'),otp=field('Email code');
@@ -304,12 +346,12 @@ $('forgot').onclick=()=>{
    toast('Password reset. Sign in and create a new recovery key.');
   }finally{apply.disabled=false}
  },'primary wide');
- open('Reset password',el('p','detail','Use the key you saved in Settings → Security. Without it or your password we cannot unlock your history. If you are still signed in, back up your chats before signing out.'),email,secret,...(mailEnabled?[get,otp]:[]),password,apply);
+ open('Reset password',el('p','detail',t('Use the key you saved in Settings → Security. Without it or your password we cannot unlock your history. If you are still signed in, back up your chats before signing out.')),email,secret,...(mailEnabled?[get,otp]:[]),password,apply);
 };
 let invited=parseInvite(location.hash);
 function showInvite(){
  $('pendingInvite').hidden=!invited;
- $('pendingInvite').textContent=invited?'Sign in or join to find @'+invited.handle:'';
+ $('pendingInvite').textContent=invited?t('Sign in or join to find @')+invited.handle:'';
 }
 showInvite();
 window.addEventListener('hashchange',()=>{
@@ -320,19 +362,19 @@ function auth(create){
  $('repeatLabel').hidden=$('repeatPassword').disabled=!create;
  $('repeatPassword').required=create;
  $('repeatPassword').value='';
- $('addressLabel').textContent=create?'Email address':'Email or username';
+ $('addressLabel').textContent=create?t('Email address'):t('Email or username');
  $('auth').elements.email.type=create?'email':'text';
  $('auth').elements.email.placeholder=create?'you@example.com':'you@example.com or @username';
  $('forgot').hidden=create||google;
  loginCode(false);$('verifySignup').hidden=!(create&&mailEnabled&&!google);
  authMode=create;
- $('title').textContent=$('submit').textContent=create?'Create account':'Sign in';
- $('hint').textContent=google?'Your password unlocks your encrypted history.':create?'Friends can find you by your username.':'Welcome back to Heshlynk.';
+ $('title').textContent=$('submit').textContent=create?t('Create account'):t('Sign in');
+ $('hint').textContent=google?t('Your password unlocks your encrypted history.'):create?t('Friends can find you by your username.'):t('Welcome back to Heshlynk.');
  $('signup').hidden=$('pwHelp').hidden=!create;
  $('auth').elements.handle.required=create;
  $('auth').elements.handle.disabled=!create;
- $('ask').textContent=create?'Already a member?':'New to Heshlynk?';
- $('switch').textContent=create?'Sign in':'Create account';
+ $('ask').textContent=create?t('Already a member?'):t('New to Heshlynk?');
+ $('switch').textContent=create?t('Sign in'):t('Create account');
  $('pass').autocomplete=create?'new-password':'current-password';
  $('pass').placeholder=create?'At least 12 characters':'Enter your password';
  $('authError').textContent='';
@@ -342,19 +384,19 @@ $('reveal').onclick=()=>{
  $('pass').type=visible?'password':'text';$('repeatPassword').type=$('pass').type;$('reveal').title=visible?'Show password':'Hide password';$('reveal').setAttribute('aria-label',$('reveal').title);
 };
 $('switch').onclick=()=>{if(google){location.replace('/');return}auth(!authMode)};
-$('privacy').onclick=()=>open('Privacy',el('p','','Message text, file contents and call signaling are encrypted in your browser. Compare contact codes by another trusted method before sharing anything sensitive.'),
- el('p','','The server handles account information, contacts, message times, reactions and delivery status. Camera and microphone calls may reveal your IP address to the other person.'),
- el('p','','Text stays until deleted or set to expire. Files stay on the first receiving device after download. Unsaved files expire from the relay after three days. Clearing browser storage removes local copies.'),
- el('p','','Never reuse a password. Save a recovery key in Settings → Security. This app has not had an independent security audit.'));
+$('privacy').onclick=()=>open('Privacy',el('p','',t('Message text, file contents and call signaling are encrypted in your browser. Compare contact codes by another trusted method before sharing anything sensitive.')),
+ el('p','',t('The server handles account information, contacts, message times, reactions and delivery status. Camera and microphone calls may reveal your IP address to the other person.')),
+ el('p','',t('Text stays until deleted or set to expire. Files stay on the first receiving device after download. Unsaved files expire from the relay after three days. Clearing browser storage removes local copies.')),
+ el('p','',t('Never reuse a password. Save a recovery key in Settings → Security. This app has not had an independent security audit.')));
 $('auth').onsubmit=async e=>{
  e.preventDefault();const data=Object.fromEntries(new FormData(e.target));
  const email=data.email.trim().toLowerCase(),password=data.password;
  if(authMode&&$('repeatPassword').value!==password){
-  $('authError').textContent='Passwords don’t match. Check the second entry.';
+  $('authError').textContent=t('Passwords don’t match. Check the second entry.');
   $('repeatPassword').focus();return;
  }
  $('submit').disabled=true;$('submit').setAttribute('aria-busy','true');
- $('submit').textContent=authMode?'Creating account…':'Signing in…';$('switch').disabled=true;$('authError').textContent='';
+ $('submit').textContent=authMode?t('Creating account…'):t('Signing in…');$('switch').disabled=true;$('authError').textContent='';
  try{
   const handle=authMode?data.handle.toLowerCase():email.includes('@',1)?'':email.replace(/^@/,'');
   const byHandle=!authMode&&!!handle;
@@ -370,9 +412,10 @@ $('auth').onsubmit=async e=>{
   if(e.stepUp&&!authMode){loginCode(true);($('challengeAddress').hidden?$('getCode'):$('auth').elements.challengeEmail).focus()}
   $('authError').textContent=e.message;
  }
- finally{$('submit').disabled=$('switch').disabled=false;$('submit').removeAttribute('aria-busy');$('submit').textContent=authMode?'Create account':'Sign in'}
+ finally{$('submit').disabled=$('switch').disabled=false;$('submit').removeAttribute('aria-busy');$('submit').textContent=authMode?t('Create account'):t('Sign in')}
 };
 async function reset(){
+ engine.close();roomRows=[];
  if(directAndroid)saveOnPhone.alerts('stop').catch(()=>{});
  ready=false;user=null;await local('delete','session');locks?.postMessage('logout');location.replace('/');
 }
@@ -385,7 +428,7 @@ function connection(down){
  const changed=offline!==down;
  offline=down;
  for(const b of document.querySelectorAll('.connection')){
-  b.hidden=!down;b.textContent='Offline · Messages will queue on this device';
+  b.hidden=!down;b.textContent=t('Offline · Messages will queue on this device');
  }
  $('settings').disabled=down&&!me?.email;
  if(changed&&page===3&&me?.name)renderList();
@@ -401,7 +444,7 @@ async function cacheDirectory(){
 }
 function encryptionMark(){
  const note=el('div','encryptionMark');
- icon(note,'lock');note.append(el('span','','Messages are end-to-end encrypted'));
+ icon(note,'lock');note.append(el('span','',t('Messages are end-to-end encrypted')));
  return note;
 }
 // Keep animation progress when the queue updates or a server receipt arrives.
@@ -421,7 +464,7 @@ function drawQueue(){
   if(r.peer!==peer.id||inHistory.has(r.nonce))continue;
   const bubble=el('article','bubble mine inTransit');
   const state=item.sending?'Sending…':item.failed?'Could not send':item.next?'Waiting to retry':'Queued';
-  bubble.append(el('div','body',optimistic.get(r.nonce)||'Encrypted message'),el('small','meta',state));
+  bubble.append(el('div','body',optimistic.get(r.nonce)||t('Encrypted message')),el('small','meta',state));
   if(!item.sending){
    if(item.failed)bubble.append(el('small','',item.error));
    if(item.next)bubble.append(button('Retry',()=>deliveries.retry(id),'plain'));
@@ -433,7 +476,7 @@ function drawQueue(){
   if(entry.peer!==peer.id)continue;
   if(inHistory.has(nonce)){confirmed.delete(nonce);continue}
   const b=el('article','bubble mine inTransit');
-  b.append(el('div','body',entry.text),el('small','meta','Sent ✓'));log.append(b);queueArrival(b,nonce);
+  b.append(el('div','body',entry.text),el('small','meta',t('Sent ✓')));log.append(b);queueArrival(b,nonce);
  }
  const empty=log.querySelector('.empty');if(empty)empty.hidden=!!log.querySelector('.inTransit');
  if(bottom)log.scrollTop=log.scrollHeight;
@@ -536,13 +579,13 @@ function removePin(){
   remove.disabled=true;
   try{
    const {key}=await credentials(user.pin.salt,entry.controlEl.value);
-   try{await read(key,'pin',user.pin.box)}catch{error.textContent='Incorrect PIN.';return}
+   try{await read(key,'pin',user.pin.box)}catch{error.textContent=t('Incorrect PIN.');return}
    if(!remove.isConnected)return;
    const {pin,...plain}=user;await personal('chat-locks',null);protectedChats.clear();lockUnknown=false;await local('put','session',plain);user=plain;
    $('lock').hidden=true;renderList();securitySettings();
   }finally{remove.disabled=false}
  },'primary wide');
- open('Turn off PIN?',el('p','detail','This also unhides chats and removes chat locks on this device.'),entry,error,remove,backSettings());entry.controlEl.focus();
+ open('Turn off PIN?',el('p','detail',t('This also unhides chats and removes chat locks on this device.')),entry,error,remove,backSettings());entry.controlEl.focus();
 }
 
 $('lock').onclick=lock;
@@ -580,7 +623,7 @@ function oldChats(){
     const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:c.iv},key,c.ciphertext);
     const data=JSON.parse(new TextDecoder().decode(plain)),items=[];
     for(const m of data.messages){
-     items.push(el('small','',(m.mine?'You':data.name)+' · '+stamp(m.time)),el('p','body',m.text||''));
+     items.push(el('small','',(m.mine?t('You'):data.name)+' · '+stamp(m.time)),el('p','body',m.text||''));
      if(/^data:(image\/jpeg|audio\/(webm|mp4|ogg|wav|mpeg|aac));base64,[a-zA-Z0-9+/=]+$/.test(m.src)){
       const part=el(m.src.startsWith('data:image')?'img':'audio');part.src=m.src;part.controls=true;
       const box=el('div','media');box.append(part);items.push(box);
@@ -603,9 +646,9 @@ async function init(){
  if(authResult==='google'){
   const x=await api('googleInfo',{google:true});google=true;
   $('auth').elements.email.value=x.email;$('auth').elements.email.readOnly=true;
-  auth(!x.exists);$('ask').hidden=true;$('switch').textContent='Cancel Google sign-in';
+  auth(!x.exists);$('ask').hidden=true;$('switch').textContent=t('Cancel Google sign-in');
  }else{
-  if(authResult)$('authError').textContent='Google sign-in unavailable.';
+  if(authResult)$('authError').textContent=t('Google sign-in unavailable.');
   const config=await api('config');mailEnabled=config.mail;$('google').hidden=nativeAndroid||!config.google;$('verifySignup').hidden=!(authMode&&mailEnabled);
  }
 }
@@ -616,7 +659,7 @@ window.addEventListener('beforeinstallprompt',event=>{
 });
 window.addEventListener('appinstalled',()=>{installPrompt=null;close();toast('Heshlynk installed')});
 function installOptions(){
- const apk=el('a','primary wide apkLink','Download Android APK');
+ const apk=el('a','primary wide apkLink',t('Download Android APK'));
  const release=releases.android;
  apk.href='/Heshlynk.apk'+(release?.code?'?v='+release.code:'');
  apk.download=release?.version?'Heshlynk-'+release.version+'.apk':'Heshlynk.apk';
@@ -626,14 +669,14 @@ function installOptions(){
   await event.prompt();await event.userChoice;
  },'outline wide');
  web.id='installWeb';web.hidden=!installPrompt;
- open('Get Heshlynk',el('h3','','Android'),el('p','','Install over the previous APK on Android 7 or newer. Open Settings → Notifications → Test background ring to check delivery. Keep your old browser data for earlier downloads and local notes.'),apk,
- el('small','detail','Open the downloaded APK on your phone. Only install files from a source you trust. This app is distributed directly, outside Google Play.'),web,
- el('p','detail','Prefer the web app? In a supported browser, choose Install app. Some browsers only offer a shortcut.'));
+ open('Get Heshlynk',el('h3','','Android'),el('p','',t('Install over the previous APK on Android 7 or newer. Open Settings → Notifications → Test background ring to check delivery. Keep your old browser data for earlier downloads and local notes.')),apk,
+ el('small','detail',t('Open the downloaded APK on your phone. Only install files from a source you trust. This app is distributed directly, outside Google Play.')),web,
+ el('p','detail',t('Prefer the web app? In a supported browser, choose Install app. Some browsers only offer a shortcut.')));
 }
 $('install').onclick=installOptions;
 async function storageSettings(){
  const relay=el('section','storageMeter'),device=el('section','storageMeter');
- relay.append(el('p','','Checking transfers…'));device.append(el('p','','Checking device storage…'));
+ relay.append(el('p','',t('Checking transfers…')));device.append(el('p','',t('Checking device storage…')));
  open('Storage',relay,device,backSettings());
  const amount=n=>n>=1073741824?(n/1073741824).toFixed(1)+' GiB':n>=1048576?(n/1048576).toFixed(1)+' MiB':Math.ceil(n/1024)+' KiB';
  function gauge(node,title,used,limit){
@@ -647,29 +690,29 @@ async function storageSettings(){
   const x=await deviceStorage();
   if(!device.isConnected)return;
   gauge(device,'On this device',x.usage,x.quota);
-  device.append(el('p','',x.usage==null?'This browser does not report storage use.':'Estimated space for all Heshlynk data in this browser. New downloads use compact storage.'));
-  if(x.persisted===true)device.append(el('strong','','Automatic cleanup protection is on'));
+  device.append(el('p','',x.usage==null?t('This browser does not report storage use.'):t('Estimated space for all Heshlynk data in this browser. New downloads use compact storage.')));
+  if(x.persisted===true)device.append(el('strong','',t('Automatic cleanup protection is on')));
   else if(x.canPersist){
    const protect=button('Protect local downloads',async()=>{
     protect.disabled=true;
     if(await protectStorage())return usage();
     protect.disabled=false;toast('Your browser did not grant storage protection. Save important files separately.');
    },'outline wide');
-   device.append(protect,el('small','detail','Ask the browser to keep local copies when space runs low.'));
+   device.append(protect,el('small','detail',t('Ask the browser to keep local copies when space runs low.')));
   }
-  device.append(el('small','detail','Clearing app data removes local copies. Back up important files from Chat settings.'));
+  device.append(el('small','detail',t('Clearing app data removes local copies. Back up important files from Chat settings.')));
  }
  usage().catch(report);
  try{
   const x=await api('storage');
   if(!relay.isConnected)return;
   gauge(relay,x.local?'Private PC transfers':'Pending transfers',x.used,x.limit);
-  relay.append(el('p','',x.pending?x.pending+' '+(x.pending===1?'file awaiting':'files awaiting')+' download.':'All transfers complete.'),
-   el('small','detail',x.separate?'Encrypted files are stored separately from chats. Space is shared across users.':'Temporary files are using the chat database.'),
-   el('small','detail','Files up to 5 MiB. Each download frees space after delivery. Unclaimed files expire after three days.'));
+  relay.append(el('p','',x.pending?x.pending+' '+(x.pending===1?'file awaiting':'files awaiting')+' download.':t('All transfers complete.')),
+   el('small','detail',x.separate?t('Encrypted files are stored separately from chats. Space is shared across users.'):t('Temporary files are using the chat database.')),
+   el('small','detail',t('Files up to 5 MiB. Each download frees space after delivery. Unclaimed files expire after three days.')));
   if(x.prior)relay.append(el('small','detail',amount(x.prior)+' of earlier uploads are still available.'));
  }catch{
-  if(relay.isConnected)relay.replaceChildren(el('p','','Connect to check pending transfers.'),button('Try again',storageSettings,'plain'));
+  if(relay.isConnected)relay.replaceChildren(el('p','',t('Connect to check pending transfers.')),button('Try again',storageSettings,'plain'));
  }
 }
 function showPortrait(person,src){
@@ -706,7 +749,7 @@ async function copyUsername(){
 }
 $('copyHandle').onclick=copyUsername;
 async function shareContact(){
- if(me.prefs.discoverable===false||me.prefs.requests==='nobody')return open('Contact sharing',el('p','','New contact requests are private. Review your privacy settings to share your username.'),button('Privacy settings',privacySettings,'primary wide','shield'));
+ if(me.prefs.discoverable===false||me.prefs.requests==='nobody')return open('Contact sharing',el('p','',t('New contact requests are private. Review your privacy settings to share your username.')),button('Privacy settings',privacySettings,'primary wide','shield'));
  const url=inviteLink(me.handle,location.origin,await fingerprint(user.pub));
  try{
   if(navigator.share)return await navigator.share({title:'Heshlynk',text:'Find me on Heshlynk · @'+me.handle,url});
@@ -724,7 +767,7 @@ function clearInvite(){
 }
 function startCard(box){
  box.classList.add('startCard');
- box.firstChild.textContent='Start a conversation';
+ box.firstChild.textContent=t('Start a conversation');
  const title=el('span','contactIdentity','@'+me.handle);
  const copy=button('Copy',copyUsername,'plain','copy');
  title.append(copy);
@@ -744,8 +787,8 @@ function renderHome(){
  if(panel.hidden)panel.replaceChildren();else hub.render(panel);
  const favorites=contacts.filter(p=>!isProtected(p)&&p.favorite&&!p.archived&&p.state==='friend').slice(0,4);
  const name=me?.name?.trim().split(/\s+/)[0];
- home.querySelector('h2').textContent=byte||!name?'Heshlynk':'Welcome, '+name;
- home.querySelector('p').textContent=byte?'Choose a chat or find someone by username.':favorites.length?'Pick up a conversation with a favorite.':'Pick up a chat or start a new one.';
+ home.querySelector('h2').textContent=byte||!name?'Heshlynk':t('Welcome, ')+name;
+ home.querySelector('p').textContent=byte?t('Choose a chat or find someone by username.'):favorites.length?t('Pick up a conversation with a favorite.'):t('Pick up a chat or start a new one.');
  quick.hidden=byte||!favorites.length;
  $('copyHandle').hidden=byte||!me?.handle;
  if(quick.hidden)return;
@@ -758,18 +801,18 @@ function renderHome(){
  if(buttons.length!==quick.children.length||buttons.some((b,i)=>!b.isEqualNode(quick.children[i])))quick.replaceChildren(...buttons);
 }
 function chatActivity(p){
- if(p.typing&&!offline)return 'Typing…';
- if(p.recentCall>(p.latest||0))return 'Call';
- if(p.preview?.expires&&p.preview.expires<=Date.now())return 'Message expired';
- if((bookError||book.hidePreviews)&&p.latest)return 'Message';
- return p.snippet||(p.latest?'Message':'Start a conversation');
+ if(p.typing&&!offline)return t('Typing…');
+ if(p.recentCall>(p.latest||0))return t('Call');
+ if(p.preview?.expires&&p.preview.expires<=Date.now())return t('Message expired');
+ if((bookError||book.hidePreviews)&&p.latest)return t('Message');
+ return p.snippet||t(p.latest?'Message':'Start a conversation');
 }
 async function loadSnippets(list,cached){
  await Promise.all(list.map(async p=>{
   const m=p.preview;
   if(!m)return;
   if(bookError||book.hidePreviews||isProtected(p)||m.expires&&m.expires<=Date.now()){delete m.body;return}
-  if(m.once){p.snippet='View-once photo';return}
+  if(m.once){p.snippet=t('View-once photo');return}
   const prior=cached.get(p.id);
   if(prior?.preview.key===m.key&&prior.pub===p.pub){p.snippet=prior.snippet;return}
   if(!m.body)return;
@@ -806,9 +849,9 @@ function renderList(){
  inviteSetting();
  if(!peer)renderHome();
  const list=$('list'),q=$('filter').value.toLowerCase().trim().replace(/^@/,'');
- $('page').textContent=['Chats','Contacts','Calls','Profile'][page];$('tabs').hidden=page!==0;
+ $('page').textContent=t(['Chats','Contacts','Calls','Profile'][page]);$('tabs').hidden=page!==0;
  $('inboxSearch').hidden=page===3;
- const label=searchLabel(page,tab,book);
+ const label=t(searchLabel(page,tab,book));
  $('filter').placeholder=label;$('filter').setAttribute('aria-label',label);
  $('inboxTitle').textContent=page&&$('byteHeading').hidden?$('page').textContent:'Heshlynk';
  $('badge').textContent=contacts.filter(c=>c.state==='received').length||'';
@@ -821,7 +864,7 @@ function renderList(){
   b.setAttribute('aria-pressed',tab===i);
   b.hidden=i>1&&($('byteHeading').hidden||i===2&&tab!==2&&!contacts.some(c=>c.favorite));
  }
- const unread=contacts.filter(p=>inView(p,1)).length;
+ const unread=contacts.filter(p=>inView(p,1)).length+roomRows.filter(r=>r.unread>0).length;
  $('unreadChats').textContent=unread>99?'99+':unread||'';
  const groupView=!page&&tab==='groups';
  $('groups').setAttribute('aria-pressed',String(groupView));
@@ -830,7 +873,7 @@ function renderList(){
  $('activeList').hidden=!!page||!listed;
  if(listed&&!page){
   const label=$('activeList').firstElementChild;
-  label.replaceChildren(el('b','',custom?.name||filters[tab]?.[0]||''));
+  label.replaceChildren(el('b','',custom?.name||t(filters[tab]?.[0])||''));
   icon(label,custom?'folder':filters[tab]?.[1]||'lists');
   $('listCount').textContent=contacts.filter(p=>inView(p,tab)).length;
  }
@@ -848,7 +891,7 @@ function renderList(){
   const archived=contacts.filter(p=>inView(p,3));
   if(archived.length){
    const folder=button('',()=>switchList(3),'archiveShortcut','archive');
-   folder.append(el('span','grow','Archived chats'),el('span','archiveCount',archived.length));
+   folder.append(el('span','grow',t('Archived chats')),el('span','archiveCount',archived.length));
    if(archived.some(p=>p.unread))folder.classList.add('hasUnread');
    frag.append(folder);
   }
@@ -865,16 +908,27 @@ function renderList(){
    line.append(b,redial);frag.append(line);
   }
  }else{
-  const ordered=contacts.filter(found);
-  if(!page)ordered.sort((a,b)=>(b.favorite||0)-(a.favorite||0));
+  const filtered=contacts.filter(found);
+  const ordered=page?filtered:inboxRows(filtered,roomRows,tab,q);
   for(const p of ordered){
+   if(p.group){
+    const line=button('',async()=>{
+     const {groups}=await import('./groups.js');
+     return groups({...toolContext(),showGroups},{room:p.id});
+    },'contact mixedRoom');
+    const mark=el('span','avatar');icon(mark,'users');
+    const text=el('span','grow');text.append(el('strong','',p.name),el('small','',t('Group · ')+p.total+(language==='id'?' anggota':' members')));
+    line.dataset.room=p.id;line.append(mark,text);
+    if(p.unread)line.append(el('span','count',p.unread));
+    line.append(el('time','latest',stamp(p.activity)));frag.append(line);continue;
+   }
    const friend=p.state==='friend';
    if(!page&&!inView(p,tab))continue;
    const recent=!page&&friend&&!p.typing&&p.recentCall>(p.latest||0)&&calls.find(c=>c.peer===p.id&&c.at===p.recentCall);
    const event=recent?callDetails(recent,me.id):null;
-   const sub=event?event.kind+' · '+event.status:friend?(page?('@'+p.handle):chatActivity(p)):p.state==='sent'?'Request sent':'Contact request';
+   const sub=event?event.kind+' · '+event.status:friend?(page?('@'+p.handle):chatActivity(p)):t(p.state==='sent'?'Request sent':'Contact request');
    const draft=!page&&peer?.id!==p.id&&drafts.get(p.id);
-   const item=contactRow(p,isProtected(p)?'Locked on this device':draft?'Draft on this device':sub,()=>friend?choose(p):contactInfo(p),p.unread);
+   const item=contactRow(p,isProtected(p)?t('Locked on this device'):draft?t('Draft on this device'):sub,()=>friend?choose(p):contactInfo(p),p.unread);
    if(draft&&!isProtected(p))item.classList.add('hasDraft');
    if(friend)item.setAttribute('aria-haspopup','dialog');
    if(!page&&p.favorite){const mark=el('i','favoriteMark');mark.title='Favorite';icon(mark,'favorite');item.querySelector('strong').append(mark)}
@@ -886,12 +940,12 @@ function renderList(){
   }
  }
  if(!frag.childElementCount){
-  const e=el('div','empty');e.append(el('h3','',q?'No results':page===2?'No calls yet':page===1?'No contacts yet':tab===1?'All caught up':tab===3?'No archived chats':tab===2?'No favorites yet':'No chats yet'));
-  if(!q&&tab===2)e.append(el('p','','Hold a chat and choose Pin to top.'));
+  const e=el('div','empty');e.append(el('h3','',q?t('No results'):page===2?t('No calls yet'):page===1?t('No contacts yet'):tab===1?t('All caught up'):tab===3?t('No archived chats'):tab===2?t('No favorites yet'):t('No chats yet')));
+  if(!q&&tab===2)e.append(el('p','',t('Hold a chat and choose Pin to top.')));
   if(!q&&(custom||tab>=4)){
-   e.firstChild.textContent=custom?'This list is empty':tab===4?'Nothing to follow up':tab===5?'No drafts':'No muted chats';
+   e.firstChild.textContent=custom?t('This list is empty'):tab===4?t('Nothing to follow up'):tab===5?t('No drafts'):t('No muted chats');
    if(custom)e.append(button('Edit list',()=>editList(custom),'plain','ink'));
-   else e.append(el('p','',tab===4?'Hold a chat and choose Reply later.':tab===5?'Leave a message unfinished in an unlocked chat to find it here.':'Hold a chat and choose Mute chat.'));
+   else e.append(el('p','',tab===4?t('Hold a chat and choose Reply later.'):tab===5?t('Leave a message unfinished in an unlocked chat to find it here.'):t('Hold a chat and choose Mute chat.')));
   }
   if(!q&&!tab&&page!==2&&me?.handle)startCard(e);
   if(q&&!tab&&page!==2&&inviteHandle('#add='+q)&&q!==me?.handle)e.append(button('Find @'+q,()=>findHandle(q),'outline','search'));
@@ -960,7 +1014,7 @@ function refreshPeer(){
   if(verified)header.querySelector('.grow').append(verifiedBadge());
   header.setAttribute('aria-label',peer.name+(verified?' · Verified':'')+' · Contact details');
  }
- const line=$('typing'),message=peer.typing?'Typing':'';
+ const line=$('typing'),message=peer.typing?t('Typing'):'';
  if(line.textContent!==message){
   line.textContent=message;
   if(message){
@@ -1034,7 +1088,7 @@ async function sync(){
   const cachedPhotos=new Map(contacts.filter(p=>p.photo&&Number.isInteger(p.photoRev)).map(p=>[p.id,p]));
   const cached=new Map(contacts.filter(p=>p.preview&&p.snippet&&!isProtected(p)).map(p=>[p.id,p]));
   const previews=bookError||book.hidePreviews?undefined:Object.fromEntries([...cached].map(([id,p])=>[id,p.preview.key]));
-  const x=await api('sync',{groups:true,previews,stamp:offline?'':syncStamp,photos:Object.fromEntries([...cachedPhotos].map(([id,p])=>[id,p.photoRev]))});if(!ready)return;
+  const x=await api('sync',{groups:true,groupRows:true,previews,stamp:offline?'':syncStamp,photos:Object.fromEntries([...cachedPhotos].map(([id,p])=>[id,p.photoRev]))});if(!ready)return;
   connection(false);retryDelay=0;reconnectAt=0;
   if(x.unchanged){
    deliveries?.flush();
@@ -1049,12 +1103,14 @@ async function sync(){
   }
   if(x.me.id!==user.id||x.me.pub!==user.pub)throw Error('Your account security code changed.');
   await pinContacts(x.contacts);
-  await Promise.all([
+  const [nextRooms]=await Promise.all([
+   x.rooms?.length?import('./groups.js').then(g=>g.inboxGroups(x.rooms,roomRows,me,crypt)):[],
    loadSnippets(x.contacts,cached),
    resolveNames(x.contacts,contacts,async(id,box)=>read((await crypt(me)).key,contactContext(me.id,id),box))
   ]);
   if(!ready)return;
   if(namesAtStart!==nameVersion){syncStamp='';sync.again=true;return}
+  roomRows=nextRooms;
   $('groups').classList.toggle('groupNews',!!x.groupNews);syncStamp=x.stamp||'';
   if(version===profileVersion&&!pendingEdits.length)me=x.me;else syncStamp='';
   const panel=content.querySelector('.alertSetup');
@@ -1125,32 +1181,32 @@ function addContact(invite){
  field.autocapitalize='none';field.spellcheck=false;field.maxLength=25;
  const expected=invite?.fp;
  if(expected)field.readOnly=true;
- f.append(field,el('button','primary wide','Find contact'));
+ f.append(field,el('button','primary wide',t('Find contact')));
  field.oninput=()=>out.replaceChildren();
  f.onsubmit=async e=>{
   e.preventDefault();
   const handle=field.value.trim().replace(/^@/,'').toLowerCase();
-  if(!inviteHandle('#add='+handle)){out.textContent='Enter a username with 3–24 letters, numbers or underscores.';return}
-  if(handle===me.handle){out.textContent='That’s your own username.';return}
+  if(!inviteHandle('#add='+handle)){out.textContent=t('Enter a username with 3–24 letters, numbers or underscores.');return}
+  if(handle===me.handle){out.textContent=t('That’s your own username.');return}
   const submit=f.querySelector('button');
   if(submit.disabled)return;
   submit.disabled=true;out.replaceChildren();
   let p;
-  if(expected&&invite.handle!==handle){out.textContent='Security code does not match';submit.disabled=false;return}
+  if(expected&&invite.handle!==handle){out.textContent=t('Security code does not match');submit.disabled=false;return}
   try{p=(await api('find',{handle,...(expected?{fingerprint:expected}:{})})).person}
-  catch(error){out.textContent=error.status===409?'Security code does not match':error.status===429?'Too many searches. Try again in a minute.':'Could not search. Check your connection and try again.';return}
+  catch(error){out.textContent=error.status===409?t('Security code does not match'):error.status===429?t('Too many searches. Try again in a minute.'):t('Could not search. Check your connection and try again.');return}
   finally{submit.disabled=false}
   if(!f.isConnected||field.value.trim().replace(/^@/,'').toLowerCase()!==handle)return;
-  if(!p){out.textContent='No matching user.';return}
+  if(!p){out.textContent=t('No matching user.');return}
   const c=contacts.find(x=>x.id===p.id);
-  if(c&&isHidden(c)){out.textContent='No matching user.';return}
+  if(c&&isHidden(c)){out.textContent=t('No matching user.');return}
   if(expected){
    const vault=pins;
    try{
     if(p.handle!==handle||!p.pub||await fingerprint(p.pub)!==expected||c?.pub&&c.pub!==p.pub)throw Error();
     if(!f.isConnected||pins!==vault)return;
     await vault.bindInvite(p,expected);
-   }catch{out.textContent='Security code does not match';return}
+   }catch{out.textContent=t('Security code does not match');return}
    if(!f.isConnected||pins!==vault)return;
    if(invite.camera){
     const mark=button('Confirm in-person scan',async()=>{
@@ -1160,27 +1216,27 @@ function addContact(invite){
       const verified=await vault.bindInvite(p,expected,true,true);
       if(!verified||pins!==vault)return;
       for(const x of [p,c,peer,...contacts])if(x?.id===p.id&&x.pub===p.pub)x.verified=true;
-      mark.textContent='Verified';refreshPeer();syncStamp='';
-     }catch{out.textContent='Security code does not match'}
+      mark.textContent=t('Verified');refreshPeer();syncStamp='';
+     }catch{out.textContent=t('Security code does not match')}
     },'outline wide','shield');
-    out.append(el('p','detail','Only confirm if @'+handle+' is here and showing My QR on their own device.'),mark);
+    out.append(el('p','detail',t('Only confirm if @')+handle+' is here and showing My QR on their own device.'),mark);
    }
   }
   out.prepend(contactRow(p,'@'+p.handle,()=>contactInfo(c||p)));
   if(!c)out.append(button('Send contact request',async()=>{
    try{await act('request',{peer:p.id,...(expected?{fingerprint:expected}:{})});pages(1);toast('Request sent')}
-   catch(e){if(expected&&e.status===409)out.textContent='Security code does not match';else report(e)}
+   catch(e){if(expected&&e.status===409)out.textContent=t('Security code does not match');else report(e)}
   },'primary wide'));
  };
  const qr=el('div','qrTools');
  qr.append(button('Scan QR',scanFriend,'outline','qr'),button('My QR',shareCode,'outline','users'));
- open('Add contact',el('p','','Your username is @'+me.handle+'.'),f,out,qr,button('Share my contact link',shareContact,'plain wide','forward'));field.focus();
+ open('Add contact',el('p','',t('Your username is @')+me.handle+'.'),f,out,qr,button('Share my contact link',shareContact,'plain wide','forward'));field.focus();
 };
 let protectedChats=new Set(),lockUnknown=false;
 const access=p=>chatAccess(p.id,!!user?.pin,lockUnknown,protectedChats);
 const isHidden=p=>access(p).hidden;
 const isProtected=p=>access(p).locked;
-const toolContext=()=>({avatar,mediaNode,reportAbuse,el,button,encryptionMark,messageSheet,confirmRemoval,clearSelection,api,crypt,me,reviewKey,rotationIssues,contacts:contacts.filter(p=>!isHidden(p)),toast,open,cleanup:fn=>overlayCleanup=fn});
+const toolContext=()=>({translated,avatar,mediaNode,reportAbuse,el,button,encryptionMark,messageSheet,confirmRemoval,clearSelection,api,crypt,me,reviewKey,rotationIssues,contacts:contacts.filter(p=>!isHidden(p)),toast,open,cleanup:fn=>overlayCleanup=fn});
 const nearbyTools=async()=> (await import('./nearby.js')).nearby({...toolContext(),me:{...me,pub:user.pub}});
 async function scanFriend(){
  (await nearbyTools()).scanContact((handle,fp,camera)=>findHandle(handle,fp,camera));
@@ -1195,7 +1251,7 @@ function drawGroups(list,query){
   return;
  }
  const panel=groupPanel={query};
- list.replaceChildren(el('p','detail','Loading groups…'));
+ list.replaceChildren(el('p','detail',t('Loading groups…')));
  import('./groups.js').then(({groups})=>{
   if(panel!==groupPanel||page||tab!=='groups')return;
   panel.view=groups({...toolContext(),showGroups},'inline');
@@ -1228,7 +1284,7 @@ function verifyChat(done){
    await read(key,'pin',stored.box);
    if(!b.isConnected)return;
    close();done();
-  }catch{error.textContent='Incorrect PIN. Try again.'}
+  }catch{error.textContent=t('Incorrect PIN. Try again.')}
   finally{b.disabled=false}
  },'primary wide');
  entry.controlEl.onkeydown=e=>{if(e.key==='Enter'&&!b.disabled)b.click()};
@@ -1257,7 +1313,7 @@ function hiddenChats(){
    row.append(contactRow(p,'Open chat',()=>{close();choose(p,true)}),button('Unhide',()=>changeHidden(p,false),'plain'));
    return row;
   });
-  open('Hidden chats',el('p','detail',items.length?'Hidden on this device. Calls and notifications can still arrive.':'Hold a chat and choose Hide chat to move it here.'),...items);
+  open('Hidden chats',el('p','detail',items.length?t('Hidden on this device. Calls and notifications can still arrive.'):t('Hold a chat and choose Hide chat to move it here.')),...items);
  });
 }
 async function toggleChatLock(p){
@@ -1299,9 +1355,9 @@ function showLists(){
  }
  for(const i of [4,5,2,3,6,0])option(i,...filters[i],grid);
  for(const l of book.lists)option(l.id,l.name,'folder',mine);
- open('Chat lists',grid,el('h3','listHeading','My lists'),mine,
+ open('Chat lists',grid,el('h3','listHeading',t('My lists')),mine,
   button('New list',()=>editList(null,null,showLists),'outline wide','plus'),
-  el('p','detail','Custom lists and Reply later stay on this device. Archived chats appear only in Archived.'));
+  el('p','detail',t('Custom lists and Reply later stay on this device. Archived chats appear only in Archived.')));
 }
 function editList(list,include,back){
  const name=field('List name',list?.name||''),members=new Set(list?.members||[]),panel=el('div','memberPicker');
@@ -1311,7 +1367,7 @@ function editList(list,include,back){
   const row=toggle('',members.has(p.id),checked=>checked?members.add(p.id):members.delete(p.id));
   row.prepend(nameBox(p,'@'+p.handle));panel.append(row);
  }
- if(!panel.childElementCount)panel.append(el('p','detail','You can add chats from your inbox later.'));
+ if(!panel.childElementCount)panel.append(el('p','detail',t('You can add chats from your inbox later.')));
  const save=button('Save list',()=>{
   const id=list?.id||crypto.randomUUID();
   try{
@@ -1386,7 +1442,7 @@ function editContactName(person){
  const cancel=button('Cancel',close,'plain wide');
  async function commit(name){
   if(save.disabled)return;
-  if(offline||!navigator.onLine){error.textContent='Reconnect to save this contact name.';return}
+  if(offline||!navigator.onLine){error.textContent=t('Reconnect to save this contact name.');return}
   error.textContent='';save.disabled=reset.disabled=input.disabled=true;
   try{
    const box=name?await seal((await crypt(me)).key,contactContext(me.id,p.id),name):'';
@@ -1405,17 +1461,17 @@ function editContactName(person){
    sync();
   }catch(e){
    if(e.status===409){syncStamp='';sync()}
-   error.textContent=e.message||'Could not save this name. Try again.';
+   error.textContent=e.message||t('Could not save this name. Try again.');
   }finally{save.disabled=reset.disabled=input.disabled=false}
  }
  form.onsubmit=e=>{
   e.preventDefault();const name=cleanName(input.value);
-  if(!name){error.textContent='Enter a name.';input.focus();return}
+  if(!name){error.textContent=t('Enter a name.');input.focus();return}
   commit(name===original?'':name);
  };
  form.append(fieldName,error,save,reset,cancel);
  open('Edit contact name',el('strong','',original+' · @'+p.handle),
-  el('p','detail','Only you see this name. It syncs across your devices.'),form);
+  el('p','detail',t('Only you see this name. It syncs across your devices.')),form);
  input.focus();input.select();
 }
 function reportAbuse(kind,target,label,message){
@@ -1432,12 +1488,12 @@ function reportAbuse(kind,target,label,message){
    toast('Report sent');syncStamp='';sync();
   }catch(e){send.disabled=false;report(e)}
  },'primary wide');
- open('Report',el('h3','',label),reason,note,el('p','detail','The Heshlynk owner receives your account ID, reason and note.'),
-  ...(message?[el('blockquote','reportPreview',message.text),attach]:[el('p','detail','No messages included. To attach one, choose Report on a received text.')]),
+ open('Report',el('h3','',label),reason,note,el('p','detail',t('The Heshlynk owner receives your account ID, reason and note.')),
+  ...(message?[el('blockquote','reportPreview',message.text),attach]:[el('p','detail',t('No messages included. To attach one, choose Report on a received text.'))]),
   ...(kind==='user'?[block]:[]),send);
 }
 function verifiedBadge(){
- const badge=el('span','verifiedBadge','Verified');icon(badge,'shield');return badge;
+ const badge=el('span','verifiedBadge',t('Verified'));icon(badge,'shield');return badge;
 }
 function contactInfo(p,verified=false){
  const id=p.id;
@@ -1477,12 +1533,12 @@ function contactInfo(p,verified=false){
    button('Video',()=>go(person=>phone.start(person,true)),'friendAction','video'),mute);
   items.splice(0,items.length,hero,actions);
   if(p.bio)items.push(el('p','friendBio',p.bio));
-  if(p.profileName)items.push(el('p','detail','Profile name · '+p.profileName));
+  if(p.profileName)items.push(el('p','detail',t('Profile name · ')+p.profileName));
   items.push(editNameAction(p));
   if(!isHidden(p))items.push(button(isProtected(p)?'Remove chat lock':'Lock chat on device',()=>toggleChatLock(p),'line','lock'),button('Hide chat',()=>hideChat(p),'line','concealed'));
   const details=el('details','friendSafety'),code=el('p','code');
-  details.append(el('summary','','Compare security code'),el('p','detail','Compare this safety code with your contact on another channel.'),code);
-  crypt(p).then(x=>code.textContent=x.code).catch(()=>code.textContent='Code unavailable.');
+  details.append(el('summary','',t('Compare security code')),el('p','detail',t('Compare this safety code with your contact on another channel.')),code);
+  crypt(p).then(x=>code.textContent=x.code).catch(()=>code.textContent=t('Code unavailable.'));
   if(!p.verified||pins.issue(id))details.append(button('Scan QR in person',scanFriend,'outline wide','qr'));
   items.push(details);
  }
@@ -1628,18 +1684,18 @@ async function moments(){
  async function show(target){
   if(target<0||ticket!==id)return;
   if(target>=list.length&&!end){
-   const loading=el('p','','Loading moments…');
+   const loading=el('p','',t('Loading moments…'));
    open('Moments',add,loading);
    try{
     const items=await fetchPage(person,list.at(-1),'moments');
     if(!loading.isConnected||ticket!==id||!modal.open)return;
     list.push(...items);end=items.length<36;
    }catch(e){
-    if(loading.isConnected)loading.textContent='Reconnect to see past moments.';
+    if(loading.isConnected)loading.textContent=t('Reconnect to see past moments.');
     return;
    }
   }
-  if(!list.length)return open('Moments',el('p','','Share a song, a quote or a thought with '+person.name+'.'),add);
+  if(!list.length)return open('Moments',el('p','',t('Share a song, a quote or a thought with ')+person.name+'.'),add);
   index=Math.min(target,list.length-1);previous.disabled=index===0;next.disabled=end&&index===list.length-1;
   showMoment(list[index],list.length>1?[nav,add]:[add]);
  }
@@ -1665,7 +1721,7 @@ function updateJump(){
  const hidden=!!filter||log.scrollHeight-log.clientHeight-log.scrollTop<175;
  $('latest').hidden=hidden;
  const label=$('latest').querySelector('span');
- const text=!hidden&&unseen?unseen+' new':'';
+ const text=!hidden&&unseen?unseen+(language==='id'?' baru':' new'):'';
  if(label.textContent!==text)label.textContent=text;
  if(hidden)unseen=0;
 }
@@ -1713,7 +1769,7 @@ function renderRows(older=false,fresh){
  let prev='';
  if(filter==='memories'){
   const strip=el('section','keepsake memoryHead');
-  strip.append(el('strong','','On this day'),el('span','',new Date().toLocaleDateString([],{day:'numeric',month:'long'})+' · '+peer.name));
+  strip.append(el('strong','',t('On this day')),el('span','',new Date().toLocaleDateString(uiLocale,{day:'numeric',month:'long'})+' · '+peer.name));
   frag.push(strip);
  }
  if(!filter&&more)frag.push(button(!unreadStart&&unreadCount>rows.filter(m=>!m.caller&&m.author!==me.id).length?'Load earlier unread messages':'Load earlier messages',()=>historyPage(true),'center plain'));
@@ -1724,12 +1780,12 @@ function renderRows(older=false,fresh){
   $('matchCount').textContent=matches.length+' '+(matches.length===1?'match':'matches')+(searchRunning?' · Searching…':'');
   if(list.length<matches.length)frag.push(button('Show earlier matches',()=>{searchLimit+=60;renderRows(true)},'center plain'));
  }
- if(!list.length)frag.push(el('p','empty',filter==='memories'&&!$('query').value?'Nothing from this date in earlier years yet. Come back another day.':filter==='search'&&searchRunning?'Looking through earlier messages…':filter?'No matching messages':'Start the conversation with '+peer.name+'.'));
+ if(!list.length)frag.push(el('p','empty',filter==='memories'&&!$('query').value?t('Nothing from this date in earlier years yet. Come back another day.'):filter==='search'&&searchRunning?t('Looking through earlier messages…'):filter?t('No matching messages'):t('Start the conversation with ')+peer.name+'.'));
  const recent=near&&!older&&!filter?new Set(list.slice(0,5).map(m=>m.id)):null;
  for(const m of [...list].reverse()){
-  if(day(m.at)!==prev){prev=day(m.at);frag.push(el('small','date',dayLabel(m.at,now,day)))}
+  if(day(m.at)!==prev){prev=day(m.at);frag.push(el('small','date',t(dayLabel(m.at,now,day))))}
   if(m.caller){frag.push(showCall(m));continue}
-  if(!filter&&m.id===unreadStart)frag.push(el('span','unreadBreak','New messages'));
+  if(!filter&&m.id===unreadStart)frag.push(el('span','unreadBreak',t('New messages')));
   const mine=m.author===me.id,stampKey=rowStamp(m,peer,mine,filter,now),old=existing.get(String(m.id));
   if(old&&unchanged(old.renderStamp,stampKey)){voices.delete(String(m.id));frag.push(old);continue}
   const b=el('article','bubble'+(mine?' mine':''));b.renderStamp=stampKey;
@@ -1739,11 +1795,11 @@ function renderRows(older=false,fresh){
    queueArrival(b,m.nonce);outgoingMotion.delete(m.nonce);
   }else if(recent?.has(m.id)&&fresh?.has(m.id))arrive(b,mine);
   b.setAttribute('aria-label',mine?'You':peer.name);
-  if(d.forwarded===true)b.append(el('small','tag','Forwarded'));
+  if(d.forwarded===true)b.append(el('small','tag',t('Forwarded')));
   if(m.pinned||m.saved)b.append(el('small','tag',[m.pinned?'Pinned':'',m.saved?'Saved':''].filter(Boolean).join(' · ')));
   if(Number.isSafeInteger(d.capsule)){
    b.classList.add('letterCard');
-   b.append(el('small','tag',(filter==='planned'?'Time capsule · Opens '+day(m.at):'Time capsule · Written '+day(d.capsule))));
+   b.append(el('small','tag',(filter==='planned'?t('Time capsule · Opens ')+day(m.at):t('Time capsule · Written ')+day(d.capsule))));
   }
   if((d.replyId!==undefined||d.reply)&&!m.moment)b.append(el('blockquote','replyCopy',unavailable));
   if(m.moment){
@@ -1754,7 +1810,9 @@ function renderRows(older=false,fresh){
     b.append(el('strong','','Ink Relay'),el('span','relayInvite',Number(d.rounds)+(d.rounds===1?' round · ':' rounds · ')+Number(d.seconds)+'s per drawing'),
      button('Open match',()=>playMatch(d.game).catch(report),'outline wide','ink'));
    }else b.append(el('strong','','Ink Relay'),button(mine?'Return to drawing':'Guess the sketch',()=>playInk(d.game),'outline wide','ink'));
-  }else if(d.text)b.append(linked(el('div','body',d.text)));
+  }else if(d.text){
+   const body=linked(el('div','body',d.text));b.append(body);translationToggle(d,body,button,linked,t);
+  }
   if(Array.isArray(d.tasks))d.tasks.slice(0,10).forEach((task,i)=>{
    const check=button(task,async()=>{await api('check',{id:m.id,peer:peer.id,bit:i});await reloadMessages()},'task');
    check.setAttribute('aria-pressed',!!(m.flags&(1<<i)));b.append(check);
@@ -1766,7 +1824,7 @@ function renderRows(older=false,fresh){
    else{b.append(slot);mediaButton(slot,m,peer)}
   }
   const ticks=mine&&m.at<=Date.now()?peer.got>=m.at?'✓✓':'✓':'';
-  const meta=el('small','meta',(m.edited?'edited · ':'')+(m.expires?'expires '+stamp(m.expires)+' · ':'')+time(m.at));
+  const meta=el('small','meta',(m.edited?t('edited')+' · ':'')+(m.expires?(language==='id'?'kedaluwarsa ':'expires ')+stamp(m.expires)+' · ':'')+time(m.at));
   if(ticks){const s=el('span',peer.read>=m.at?'read':'',ticks);s.title=peer.read>=m.at?'Read':ticks.length>1?'Delivered':'Sent';meta.append(s);
    if(old&&recent?.has(m.id)&&old.querySelector('.meta span')?.title!==s.title)reveal(s,'tick');
   }
@@ -1803,10 +1861,10 @@ async function view(mode){
  releaseVoice(log);
  close();threadLoaded=false;const id=++ticket;filter=mode;signature='';
  searchKind='all';searchLimit=60;searchRunning=mode==='search';$('searchStrip').hidden=!searchRunning;
- if(searchRunning){searchControls();$('matchCount').textContent='Searching…'}
+ if(searchRunning){searchControls();$('matchCount').textContent=t('Searching…')}
  $('latest').hidden=true;$('bar').hidden=!mode;$('query').value='';
  $('query').placeholder={saved:'Saved messages',pinned:'Pinned messages',planned:'Scheduled messages',memories:'Search on this day',search:'Search all messages'}[mode]||'Search';
- releaseVoice(log);rows=[];log.replaceChildren(el('p','empty','Loading…'));
+ releaseVoice(log);rows=[];log.replaceChildren(el('p','empty',t('Loading…')));
  if(!mode){log.replaceChildren();drawQueue();if(!offline)return historyPage();return}
  if(mode==='search')$('query').focus();
  try{
@@ -1829,7 +1887,7 @@ async function view(mode){
  }catch(e){
   if(id!==ticket)return;
   searchRunning=false;
-  if(mode==='search')$('matchCount').textContent='Search interrupted';
+  if(mode==='search')$('matchCount').textContent=t('Search interrupted');
   log.replaceChildren(button('Reconnect and retry',()=>view(mode),'plain center'));toast(e.message)
  }
 }
@@ -1853,14 +1911,14 @@ function messageSheet(node,title,actions,extra=[]){
  pressedBackdrop=false;selected={node,peer:log.contains(node)?peer.id:null};
  node.classList.add('messagePicked');
  const head=el('div','sheetTitle'),grid=el('div','messageGrid');
- head.append(el('strong','',title),button('Back',()=>clearSelection(true),'plain','back'));
+ head.append(el('strong','',t(title)),button('Back',()=>clearSelection(true),'plain','back'));
  for(const [name,label,ico,run] of actions){
   const item=button('',()=>{
    clearSelection();
    if(node.isConnected)return run();
    toast('Message unavailable.');
   },'messageTool',ico);
-  item.append(el('span','',label));item.dataset.action=name;
+  item.append(el('span','',t(label)));item.dataset.action=name;
   item.setAttribute('aria-label',label);grid.append(item);
  }
  tools.replaceChildren(head,...extra,grid);
@@ -1888,8 +1946,8 @@ function paintSelection(){
 function messageInfo(m,p){
  const mine=m.author===me.id;
  const details=el('div','messageDetails');
- const add=(label,value)=>{const line=el('div','');line.append(el('small','',label),el('strong','',value));details.append(line)};
- const date=at=>new Date(at).toLocaleString([],{year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+ const add=(label,value)=>{const line=el('div','');line.append(el('small','',t(label)),el('strong','',label==='From'&&!mine?value:t(value)));details.append(line)};
+ const date=at=>new Date(at).toLocaleString(uiLocale,{year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
  add('From',mine?'You':p.name);
  add('Status',messageStatus(m,p,mine));
  add(m.at>Date.now()?'Scheduled for':'Sent',date(m.at));
@@ -1942,7 +2000,7 @@ function forwardPicker(m,source){
    const go=()=>forwardConfirm(m,source,p);
    list.append(contactRow(p,'@'+p.handle,()=>isProtected(p)?verifyChat(go):go()));
   }
-  if(!list.childElementCount)list.append(el('p','detail',query?'No matching contacts.':'No other contacts available.'));
+  if(!list.childElementCount)list.append(el('p','detail',query?t('No matching contacts.'):t('No other contacts available.')));
  }
  search.oninput=draw;draw();open('Forward to',search,list);
 }
@@ -1978,7 +2036,7 @@ function forwardConfirm(m,source,to){
   }catch(e){toast(e.message)}finally{send.disabled=false}
  },'primary wide','forward');
  open('Forward message',el('h3','',to.name+' · @'+to.handle),el('blockquote','forwardPreview',summary(m).slice(0,200)),
-  el('p','detail','Only the content is shared. The original sender and quoted messages stay private.'),
+  el('p','detail',t('Only the content is shared. The original sender and quoted messages stay private.')),
   send,button('Back to contacts',()=>forwardPicker(m,source),'plain wide'));
 }
 function messageActions(m){
@@ -2008,9 +2066,9 @@ function startReply(m,edit){
  if(!editing)drafts.set(peer.id,$('draft').value);
  if(editing&&!edit)$('draft').value=drafts.get(peer.id);
  reply=edit?null:m;editing=edit?m:null;
- $('reply').hidden=false;$('reply').firstChild.textContent=(edit?'Editing · ':'Reply · ')+summary(m);
+ $('reply').hidden=false;$('reply').firstChild.textContent=(edit?t('Editing · '):t('Reply · '))+summary(m);
  reveal($('reply'),'page');
- if(edit)$('draft').value=m.data.text;
+ if(edit)$('draft').value=originalText(m.data)||m.data.text;
  compose();$('draft').focus();
 }
 function cancelReply(){
@@ -2042,6 +2100,10 @@ async function transmit(data,extra={},file){
  try{
   const {key}=await crypt(p);
   if(peer?.id!==p.id||target!==ticket)return;
+  if(data.text&&!data.tasks&&!data.game&&!file){
+   data=await translated(data,18500);
+   if(!data||peer?.id!==p.id||target!==ticket||!ready||locking)return;
+  }
   if(quote)Object.assign(data,directRef(quote));
   const body=await seal(key,'letter/'+me.id,data);
   const ttl=Number(me.prefs.ttl||0);
@@ -2075,16 +2137,16 @@ function sendText(extra={}){
  return transmit(editing?{...editing.data,text}:{text},extra);
 }
 function field(label,value='',type='text'){
- const l=el('label','',label),i=el(type==='textarea'?'textarea':'input');
+ const l=el('label','',t(label)),i=el(type==='textarea'?'textarea':'input');
  if(type!=='textarea')i.type=type;i.value=value;i.autocomplete='off';l.append(i);l.controlEl=i;return l;
 }
 function picker(title,choices,val,onchange){
- const l=el('label','setting',title),sel=el('select');sel.setAttribute('aria-label',title);
- for(const [v,name] of Object.entries(choices)){const opt=el('option','',name);opt.value=v;sel.append(opt)}
+ const l=el('label','setting',t(title)),sel=el('select');sel.setAttribute('aria-label',title);
+ for(const [v,name] of Object.entries(choices)){const opt=el('option','',t(name));opt.value=v;sel.append(opt)}
  sel.value=val;sel.onchange=async()=>{sel.disabled=true;try{await onchange(sel.value);val=sel.value}catch(e){sel.value=val;report(e)}finally{sel.disabled=false}};l.append(sel);return l;
 }
 function toggle(label,on,fn){
- const l=el('label','setting',label),i=el('input');i.type='checkbox';i.checked=!!on;i.onchange=async()=>{i.disabled=true;try{await fn(i.checked)}catch(e){i.checked=!i.checked;report(e)}finally{i.disabled=false}};l.append(i);return l;
+ const l=el('label','setting',t(label)),i=el('input');i.type='checkbox';i.checked=!!on;i.onchange=async()=>{i.disabled=true;try{await fn(i.checked)}catch(e){i.checked=!i.checked;report(e)}finally{i.disabled=false}};l.append(i);return l;
 }
 async function playInk(game){
  if(!peer||busy||editing||!navigator.onLine)return toast('Open a connected chat and finish any edits first.');
@@ -2160,7 +2222,7 @@ function review(file,once=false,seconds,original=false){
  if(once&&!photoType(file.type))return toast('Choose a JPEG, PNG or WebP.');
  const src=URL.createObjectURL(file),name=(file.name||'Voice message').slice(0,125);
  open(once?'View once':file.type.startsWith('audio/')?'Voice message':photoType(file.type)?'Send photo':'Send attachment',mediaNode(file,name,src,once),
- el('small','',(original?'Original quality · May include location data. ':'')+(once?'The first open removes the server copy. Screenshots are possible.':'The receiver has three days to download. Save a copy outside this browser to keep it.')),
+ el('small','',(original?t('Original quality · May include location data. '):'')+(once?t('The first open removes the server copy. Screenshots are possible.'):t('The receiver has three days to download. Save a copy outside this browser to keep it.'))),
  button('Send',()=>transmit({name,seconds,type:file.type.slice(0,80),ref:crypto.randomUUID()},{once},file),'primary wide'));
  if(photoType(file.type)){
   const active=ticket;
@@ -2217,7 +2279,7 @@ function inlinePhoto(slot,m,p,keyId,own){
     b.replaceChildren(img);
     if(bottom)log.scrollTop=log.scrollHeight;
    };
-   img.onerror=()=>{b.textContent='Open original'};
+   img.onerror=()=>{b.textContent=t('Open original')};
    img.src=item.src;
    b.onclick=()=>{
     const src=URL.createObjectURL(blob);
@@ -2225,7 +2287,7 @@ function inlinePhoto(slot,m,p,keyId,own){
     overlayCleanup=()=>URL.revokeObjectURL(src);
    };
   }catch(e){
-   b.textContent=e.message==='Available on sending device'?'On sending device':'Photo unavailable · Retry';
+   b.textContent=e.message==='Available on sending device'?t('On sending device'):t('Photo unavailable · Retry');
    b.title=e.message;
   }finally{b.disabled=false}
  }};
@@ -2233,10 +2295,10 @@ function inlinePhoto(slot,m,p,keyId,own){
 }
 async function mediaButton(slot,m,p){
  const keyId=mediaId(p,m.id),own=m.author===me.id;
- if(m.onceonly&&m.viewed){slot.textContent='Opened';return}
+ if(m.onceonly&&m.viewed){slot.textContent=t('Opened');return}
  if(!m.onceonly&&photoType(m.data.type))return inlinePhoto(slot,m,p,keyId,own);
  let box=!m.onceonly&&await local('get',keyId);
- if(own&&!box){slot.textContent=m.onceonly?'View-once photo sent':m.data.name+' · On sending device';return}
+ if(own&&!box){slot.textContent=m.onceonly?t('View-once photo sent'):m.data.name+' · On sending device';return}
  if(!m.onceonly&&/^audio\/(webm|ogg|mp4|mpeg|wav)/.test(m.data.type)){
   player(slot,async()=>{
    const decrypt=await pins.reader(p);
@@ -2255,13 +2317,13 @@ async function mediaButton(slot,m,p){
    const type=/^(image\/(jpeg|webp|png|gif|avif|bmp)|audio\/(webm|ogg|mp4|mpeg|wav))(;.*)?$/.test(m.data.type)?m.data.type:'application/octet-stream';
    const blob=new Blob([un64(raw)],{type});
    if(!own&&!m.onceonly){
-    await storeMedia(keyId,box,m.expires);await api('ack',{peer:p.id,id:m.id});b.textContent='Open '+m.data.name;
+    await storeMedia(keyId,box,m.expires);await api('ack',{peer:p.id,id:m.id});b.textContent=t('Open ')+m.data.name;
    }
    if(peer?.id!==p.id)return;
    const src=URL.createObjectURL(blob);
    open(m.onceonly?'View once':'Attachment',mediaNode(blob,m.data.name,src,m.onceonly));
    overlayCleanup=()=>URL.revokeObjectURL(src);
-   if(m.onceonly){box=null;slot.textContent='Opened';m.viewed=1;signature=''}
+   if(m.onceonly){box=null;slot.textContent=t('Opened');m.viewed=1;signature=''}
   }finally{b.disabled=false}
  },'outline');
  slot.append(b);
@@ -2282,8 +2344,8 @@ $('mic').onclick=async()=>{
   const list=[],start=Date.now();
   rec.ondataavailable=e=>list.push(e.data);
   rec.onstop=()=>{const v=new Blob(list,{type:rec.mimeType});cancelRecording();review(v,false,(Date.now()-start)/1000)};
-  rec.start();$('recording').hidden=false;$('composer').hidden=true;$('timer').textContent='Recording…';
-  interval=setInterval(()=>{const n=Math.floor((Date.now()-start)/1000);$('timer').textContent='Recording · '+n+'s';if(n>=120&&rec.state==='recording')rec.stop()},300);
+  rec.start();$('recording').hidden=false;$('composer').hidden=true;$('timer').textContent=t('Recording…');
+  interval=setInterval(()=>{const n=Math.floor((Date.now()-start)/1000);$('timer').textContent=t('Recording · ')+n+'s';if(n>=120&&rec.state==='recording')rec.stop()},300);
  }catch(e){stream.getTracks().forEach(t=>t.stop());cancelRecording();throw e}
 };
 $('discard').onclick=cancelRecording;$('stop').onclick=()=>{if(rec?.state==='recording')rec.stop()};
@@ -2297,7 +2359,7 @@ function exportFile(name,value){
 }
 function backup(p){
  const pw=field('Backup password (12+ characters)','','password');
- open('Encrypted backup',el('p','','Includes this conversation and attachments available on this device. Disappearing messages and view-once files are excluded.'),pw,
+ open('Encrypted backup',el('p','',t('Includes this conversation and attachments available on this device. Disappearing messages and view-once files are excluded.')),pw,
  button('Download backup',async e=>{
   if(pw.controlEl.value.length<12)return toast('Choose a longer password.');
   e.target.disabled=true;
@@ -2325,7 +2387,7 @@ function openBackup(){
   for(const m of d.items.reverse()){
    children.push(el('small','',stamp(m.at)),el('p','body',summary(m)));
    if(m.attachment){
-    const a=el('a','plain','Download attachment');a.download=m.data.name;
+    const a=el('a','plain',t('Download attachment'));a.download=m.data.name;
     const file=new Blob([un64(m.attachment)],{type:'application/octet-stream'});
     if(saveOnPhone)a.onclick=e=>{e.preventDefault();saveOnPhone(a.download,file)};
     a.href=URL.createObjectURL(file);urls.push(a.href);children.push(a);
@@ -2349,8 +2411,8 @@ function composeCapsule(){
  when.controlEl.min=localDate(now);when.controlEl.max=localDate(capsuleDate(now,'year'));
  function preview(){
   const at=new Date(when.controlEl.value);
-  head.textContent=Number.isFinite(+at)?at.toLocaleDateString([],{month:'long',day:'numeric',year:'numeric'}):'Pick a date';
-  sub.textContent=Number.isFinite(+at)?'Opens at '+time(+at):'';
+  head.textContent=Number.isFinite(+at)?at.toLocaleDateString(uiLocale,{month:'long',day:'numeric',year:'numeric'}):t('Pick a date');
+  sub.textContent=Number.isFinite(+at)?t('Opens at ')+time(+at):'';
  }
  for(const period of ['week','month','year']){
   const b=button('1 '+period,()=>{
@@ -2373,7 +2435,7 @@ function composeCapsule(){
    if(!modal.open&&p.id===peer?.id&&$('draft').value===initial&&initial.trim()===value){$('draft').value='';drafts.set(p.id,'');compose()}
   }finally{send.disabled=false}
  },'primary wide','clock');
- open('Time capsule',hero,draft,options,when,el('small','detail','Only you can see it in Scheduled messages until delivery. If offline, it will send once you reconnect. Your chat timer starts at delivery.'),send,button('Scheduled messages',()=>view('planned'),'plain wide'));
+ open('Time capsule',hero,draft,options,when,el('small','detail',t('Only you can see it in Scheduled messages until delivery. If offline, it will send once you reconnect. Your chat timer starts at delivery.')),send,button('Scheduled messages',()=>view('planned'),'plain wide'));
 }
 let onRevision;
 async function sharedSpace(){
@@ -2387,13 +2449,13 @@ async function sharedSpace(){
  note.controlEl.maxLength=1400;note.controlEl.placeholder='A plan, a place, an idea…';
  const date=field('Countdown',typeof source.date==='string'?source.date:'','date');
  const tasks=el('div','spaceTasks'),intro=el('div','keepsake'),headline=el('strong');
- intro.append(headline,el('span','','Shared with '+p.name));
+ intro.append(headline,el('span','',t('Shared with ')+p.name));
  const notice=el('p','detail');
  notice.setAttribute('role','status');
  function countdown(){
   const target=Date.parse(date.controlEl.value),d=new Date();
   const left=Math.round((target-Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()))/86400000);
-  headline.textContent=!Number.isFinite(left)?'Our plans':left===0?'Today':Math.abs(left)+(Math.abs(left)===1?' day':' days')+(left>0?' to go':' ago');
+  headline.textContent=!Number.isFinite(left)?t('Our plans'):left===0?t('Today'):Math.abs(left)+(Math.abs(left)===1?' day':' days')+(left>0?' to go':' ago');
  }
  countdown();date.controlEl.oninput=countdown;
  const add=button('Add a task',()=>row({}),'plain','plus');
@@ -2421,10 +2483,10 @@ async function sharedSpace(){
   }finally{save.disabled=!reload.hidden}
  },'primary wide');
  function conflict(){
-  notice.textContent='Your contact saved a newer version. Copy any edits you want to keep before reloading.';
+  notice.textContent=t('Your contact saved a newer version. Copy any edits you want to keep before reloading.');
   save.disabled=true;reload.hidden=false;
  }
- open('Shared space',intro,note,el('h3','taskTitle','Checklist'),tasks,add,date,el('small','detail','You can both edit this encrypted board. It stays until you clear the fields and save.'),notice,reload,save);
+ open('Shared space',intro,note,el('h3','taskTitle',t('Checklist')),tasks,add,date,el('small','detail',t('You can both edit this encrypted board. It stays until you clear the fields and save.')),notice,reload,save);
  onRevision=rev=>{if(rev>result.revision)conflict()};
  overlayCleanup=()=>{onRevision=null};
 }
@@ -2445,7 +2507,7 @@ $('more').onclick=()=>{
   sync();
  },'line','favorite'),
  button('Moments',moments,'line','moment'),
- chatTimer(p),el('small','detail','Changes the timer for both people on new messages.'),
+ chatTimer(p),el('small','detail',t('Changes the timer for both people on new messages.')),
  button('Offline exchange',async()=>{(await nearbyTools()).exchange(p)},'line','qr'),
  button('Private notes',()=>privateNotes(),'line','note'),
  button('Chat Theme',()=>themeSettings(p),'line','theme'),
@@ -2485,11 +2547,11 @@ function update(fields={},prefs={}){
 }
 function restoreSettings(){
  const notice=el('div','restoreNotice');
- notice.append(el('h3','','What will change'),
-  el('p','','Restore system appearance, default sounds, all chat colors and mutes, and the default message timer. Clear this browser’s custom wallpaper and turn off push notifications on all devices.'),
-  el('p','','Online status, last seen, typing and read receipts will be off. Contacts can see your photo and bio and call you. Anyone who knows your username can request to connect.'),
-  el('h3','','What stays'),
-  el('p','','Your profile, chats, media, contacts, favorites, notes, PIN, blocked users and shared chat timers stay in place.'));
+ notice.append(el('h3','',t('What will change')),
+  el('p','',t('Restore system appearance, default sounds, all chat colors and mutes, and the default message timer. Clear this browser’s custom wallpaper and turn off push notifications on all devices.')),
+  el('p','',t('Online status, last seen, typing and read receipts will be off. Contacts can see your photo and bio and call you. Anyone who knows your username can request to connect.')),
+  el('h3','',t('What stays')),
+  el('p','',t('Your profile, chats, media, contacts, favorites, notes, PIN, blocked users and shared chat timers stay in place.')));
  const resetButton=button('Restore defaults',async()=>{
   if(offline||!navigator.onLine)return toast('Reconnect to restore settings.');
   resetButton.disabled=cancel.disabled=true;
@@ -2522,8 +2584,8 @@ function restoreSettings(){
 function privatePresence(){
  const hidden=me.prefs.last==='nobody'&&me.prefs.online==='nobody'&&me.prefs.read===false&&me.prefs.typing===false;
  const panel=el('section','privacyPanel');
- const title=el('strong','',hidden?'Activity hidden':'Private presence');icon(title,'shield');
- panel.append(title,el('p','',hidden?'Contacts can’t see your online status, last seen, typing or read receipts.':'Hide online status, last seen, typing and read receipts together.'));
+ const title=el('strong','',hidden?t('Activity hidden'):t('Private presence'));icon(title,'shield');
+ panel.append(title,el('p','',hidden?t('Contacts can’t see your online status, last seen, typing or read receipts.'):t('Hide online status, last seen, typing and read receipts together.')));
  if(!hidden)panel.append(button('Hide my activity',async e=>{
   const b=e.currentTarget;b.disabled=true;
   try{await update({},{last:'nobody',online:'nobody',read:false,typing:false});if(b.isConnected)privacySettings()}
@@ -2563,7 +2625,7 @@ async function themeSettings(target){
  const draft={...activeLook(look,target?.id)},preview=el('section','sample'),paper=el('div','paper'),img=el('img');
  img.alt='';paper.append(img);
  preview.setAttribute('aria-label','Live chat preview');
- preview.append(paper,el('article','bubble','A walk by the lake?'),el('article','bubble mine','Meet you at six!'),el('span','sampleAccent','Live preview'));
+ preview.append(paper,el('article','bubble','A walk by the lake?'),el('article','bubble mine',t('Meet you at six!')),el('span','sampleAccent',t('Live preview')));
  const choices=el('div','swatches'),photoTools=el('div','photoTools');
  const refresh=()=>{
   preview.dataset.wall=me.prefs.wall||'plain';
@@ -2601,8 +2663,8 @@ async function themeSettings(target){
  const save=button('Save theme',()=>persist(false),'primary wide');
  const clear=button(target?'Use app theme':'Reset to default',()=>persist(true),'plain wide');
  refresh();
- open('Chat Theme',el('small','detail',target?'Only your chat with '+target.name+' on this device':'Default for chats on this device'),preview,choices,...(target?[]:[upload,file,photoTools]),
-  el('small','detail',target?'Choose a color set or follow the app theme.':'Choosing a preset replaces the current photo when saved. Individual chat themes stay in place.'),
+ open('Chat Theme',el('small','detail',target?t('Only your chat with ')+target.name+' on this device':t('Default for chats on this device')),preview,choices,...(target?[]:[upload,file,photoTools]),
+  el('small','detail',target?t('Choose a color set or follow the app theme.'):t('Choosing a preset replaces the current photo when saved. Individual chat themes stay in place.')),
   save,clear);
 }
 async function privateNotes(text=''){
@@ -2618,7 +2680,7 @@ async function privateNotes(text=''){
    if(save.isConnected){close();toast(value.trim()?'Notes saved on this device':'Notes removed')}
   }finally{save.disabled=false}
  },'primary wide');
- open('Private notes',el('p','detail','Only you can see these notes. They stay encrypted in this browser, separate from your message history. Clear the text and save to delete them.'),note,save);
+ open('Private notes',el('p','detail',t('Only you can see these notes. They stay encrypted in this browser, separate from your message history. Clear the text and save to delete them.')),note,save);
  note.controlEl.focus();note.controlEl.setSelectionRange(note.controlEl.value.length,note.controlEl.value.length);
 }
 function renderProfile(list){
@@ -2649,7 +2711,7 @@ function renderProfile(list){
  const style=row('Appearance','Mode, accent and text size',styleSettings,'theme');
  if(!me.email||offline){
   for(const b of [edit,mood,preview,privacy,style])b.disabled=true;
-  card.append(el('small','','Reconnect to edit or preview your profile.'));
+  card.append(el('small','',t('Reconnect to edit or preview your profile.')));
  }
  root.append(card,actions);list.replaceChildren(root);
 }
@@ -2673,8 +2735,8 @@ function profilePreview(){
   const visible=previewIdentity(me,contact);
   for(const [i,b] of [...selector.children].entries())b.setAttribute('aria-pressed',String(contact===(i===0)));
   if(!contact&&me.prefs.discoverable===false){
-   card.replaceChildren(el('h3','','Hidden from search'));
-   info.replaceChildren(el('p','detail','New people cannot find you by username or QR. Existing contacts and pending requests stay connected.'));
+   card.replaceChildren(el('h3','',t('Hidden from search')));
+   info.replaceChildren(el('p','detail',t('New people cannot find you by username or QR. Existing contacts and pending requests stay connected.')));
    return;
   }
   card.replaceChildren(avatar(visible),el('h2','',visible.name),el('p','','@'+visible.handle));
@@ -2682,7 +2744,7 @@ function profilePreview(){
   if(visible.bio)card.append(el('p','profileBio',visible.bio));
   info.replaceChildren();
   for(const [title,value] of [['Online status',visible.sharesOnline],['Last seen',visible.sharesLast]]){
-   const row=el('div','',title);row.append(el('strong','',value?'Visible':'Hidden'));info.append(row);
+   const row=el('div','',title);row.append(el('strong','',value?t('Visible'):t('Hidden')));info.append(row);
   }
  }
  selector.append(button('Contact',()=>show(true)),button('Non-contact',()=>show(false)));
@@ -2732,19 +2794,19 @@ function privacySettings(){
   const next={...book,hideArchive:value};savingBook=true;
   try{await personal('inbox-lists',next);book=next;renderList()}finally{savingBook=false}
  }),
- el('small','detail','Archived chats remain available under Lists. Hidden chats require your PIN on this device.'),
+ el('small','detail',t('Archived chats remain available under Lists. Hidden chats require your PIN on this device.')),
  togglePref('discoverable','Let new people find me by username or QR'),
  selectPref('requests','Contact requests',{everyone:'Everyone',nobody:'Nobody'},'everyone'),
  selectPref('calls','Who can call',{contacts:'Contacts',nobody:'Nobody'},'contacts'),
  togglePref('read','Read receipts'),togglePref('typing','Typing indicator'),
  button('Blocked users',async()=>{
   const {people}=await api('blocked');
-  open('Blocked users',...(people.length?people.map(c=>button('Unblock @'+c.handle,()=>act('block',{peer:c.id,on:false}),'line')):[el('p','','No blocked users.')]));
+  open('Blocked users',...(people.length?people.map(c=>button('Unblock @'+c.handle,()=>act('block',{peer:c.id,on:false}),'line')):[el('p','',t('No blocked users.'))]));
  },'line'),button('How privacy works',$('privacy').onclick,'line'),backSettings());
 }
 function accentNames(){return me.prefs.mode==='byte'?byteColors:accents}
 function styleSettings(){
- const accent=selectPref('accent','Accent color',accents,'iris');
+ const accent=selectPref('accent','Accent color',accents,'jade');
  accent.classList.add('standardAccent');
  const theme=picker('App mode',{system:'System',light:'Light',dark:'Dark',night:'Night (OLED)',byte:'Byte'},me.prefs.mode||'system',async value=>{
   const nearEnd=log.scrollHeight-log.scrollTop-log.clientHeight<110;
@@ -2763,7 +2825,7 @@ function styleSettings(){
 function inviteSetting(){
  let hidden=false;
  try{hidden=localStorage.getItem('alerts-skip/'+me?.id)==='1'}catch{}
- $('enableNotices').textContent=directAndroid?'Get alerts directly from Heshlynk':'Get alerts when Heshlynk is closed';
+ $('enableNotices').textContent=directAndroid?t('Get alerts directly from Heshlynk'):t('Get alerts when Heshlynk is closed');
  $('alertInvite').hidden=!!(hidden||page||!ready||offline||(directAndroid?me?.nativeAlerts:me?.subscribed)||(!nativeAndroid&&!('PushManager' in window)));
 }
 $('skipNotices').onclick=()=>{
@@ -2774,12 +2836,12 @@ $('enableNotices').onclick=()=>directAndroid?androidSound():notifications();
 function alertPanel(slot){
  const connected=!!me.subscribed;
  slot.dataset.connected=String(connected)+'/'+!!me.nativeAlerts;
- const state=el('strong','',connected?'Alerts on':'Alerts off');
+ const state=el('strong','',connected?t('Alerts on'):t('Alerts off'));
  const feedback=el('small','detail');feedback.setAttribute('role','status');
  function run(label,action,cls='outline wide'){
   return button(label,async e=>{
    const b=e.currentTarget;b.disabled=true;feedback.textContent='';
-   try{await action()}catch(err){feedback.textContent=err.message||'Please try again.'}
+   try{await action()}catch(err){feedback.textContent=err.message||t('Please try again.')}
    finally{b.disabled=false}
   },cls);
  }
@@ -2794,9 +2856,9 @@ function alertPanel(slot){
   if(nativeAndroid){
    const {ticket,pub}=await api('startAlerts');
    if(!slot.isConnected)return;
-   const link=el('a','primary wide','Continue in browser');
+   const link=el('a','primary wide',t('Continue in browser'));
    link.href='/alerts.html#'+ticket+'.'+pub;link.rel='noreferrer';link.referrerPolicy='no-referrer';
-   slot.replaceChildren(el('strong','','Connect this phone'),el('p','','Tap Continue, then Allow notifications in your browser. Return here to send a test. The setup link expires in five minutes. Keep it private.'),link,run('Start over',setup,'plain'),feedback);
+   slot.replaceChildren(el('strong','',t('Connect this phone')),el('p','',t('Tap Continue, then Allow notifications in your browser. Return here to send a test. The setup link expires in five minutes. Keep it private.')),link,run('Start over',setup,'plain'),feedback);
    return;
   }
   if(!('Notification' in window)||!('PushManager' in window)||!navigator.serviceWorker)throw Error('Open Heshlynk in a browser with push support.');
@@ -2807,8 +2869,8 @@ function alertPanel(slot){
  const test=run('Send test alert',async()=>{
   if(directAndroid)await saveOnPhone.alerts('allow');
   const response=await api('testAlert');
-  if(response.native){feedback.textContent='Look for a Heshlynk notification in a few seconds. If it’s missing, reconnect direct alerts.';return}
-  feedback.textContent='Test sent. Check for a Heshlynk alert on this device. If missing, check browser and system permissions.';
+  if(response.native){feedback.textContent=t('Look for a Heshlynk notification in a few seconds. If it’s missing, reconnect direct alerts.');return}
+  feedback.textContent=t('Test sent. Check for a Heshlynk alert on this device. If missing, check browser and system permissions.');
  },'primary wide');
  slot.replaceChildren(state);
  if(connected)slot.append(test);
@@ -2822,7 +2884,7 @@ function ringtoneOptions(){
  let chosen=deviceTone,stopPreview,timeout;
  const stop=()=>{
   clearTimeout(timeout);stopPreview?.();stopPreview=null;
-  preview.textContent='Preview';icon(preview,'phone');
+  preview.textContent=t('Preview');icon(preview,'phone');
  };
  const preview=button('Preview',()=>{
   if(phone.active)return toast('Finish your call first.');
@@ -2835,7 +2897,7 @@ function ringtoneOptions(){
    stopPreview=chosen?loopTone(ctx,chosen):chord(true);
   }
   if(!stopPreview)return toast('Sound unavailable. Try again.');
-  preview.textContent='Stop preview';timeout=setTimeout(stop,!chosen&&!nativeTone?1700:6000);
+  preview.textContent=t('Stop preview');timeout=setTimeout(stop,!chosen&&!nativeTone?1700:6000);
  },'outline','phone');
  const choose=button('Choose audio file',()=>{stop();file.click()},'line','file');
  const reset=button(nativeTone?'Use Android sound':'Use default tone',()=>{stop();chosen=null;draw()},'plain');
@@ -2850,8 +2912,8 @@ function ringtoneOptions(){
   finally{save.disabled=false}
  },'primary wide');
  function draw(){
-  name.textContent=chosen?.name||(nativeTone?'Android call sound':'Heshlynk chime');
-  detail.textContent=chosen?'On this device':'8 MB max · First 25 seconds';
+  name.textContent=chosen?.name||(nativeTone?t('Android call sound'):t('Heshlynk chime'));
+  detail.textContent=chosen?t('On this device'):'8 MB max · First 25 seconds';
   reset.hidden=!chosen;save.hidden=chosen===deviceTone;
  }
  file.onchange=async()=>{
@@ -2886,7 +2948,7 @@ async function androidSound(kind){
   }
   if(!kind&&me.prefs.sound!==false)return toast('Notifications on');
   if(me.prefs.sound===false){
-   if(!confirm('Turn message and call sounds back on?'))return;
+   if(!confirm(t('Turn message and call sounds back on?')))return;
    await update({},{sound:true});
   }
   if(!kind)return toast('Notifications on');
@@ -2940,7 +3002,7 @@ function securitySettings(){
  open('Security',button(user.pin?'Turn off PIN':'Set app PIN',async()=>{
   if(user.pin)return removePin();
   const input=field('Device PIN (6–12 digits)','','password');input.controlEl.inputMode='numeric';
-  open('App lock',el('p','','This PIN protects the saved session on this device. You can sign out and sign back in if you forget it.'),input,button('Enable PIN',async()=>{
+  open('App lock',el('p','',t('This PIN protects the saved session on this device. You can sign out and sign back in if you forget it.')),input,button('Enable PIN',async()=>{
    const pin=input.controlEl.value;if(!/^\d{6,12}$/.test(pin))return toast('Choose 6–12 digits.');
    const salt=crypto.randomUUID(),{key}=await credentials(salt,pin);
    const saved={salt,box:await seal(key,'pin',user)};await local('put','session',saved);user.pin=saved;updateNotices();locks?.postMessage('lock');
@@ -2958,7 +3020,7 @@ function securitySettings(){
 }
 function passwordForm(erase){
  const current=field('Current password','','password'),next=field('New password','','password');
- open(erase?'Delete account?':'Change password',el('p','',erase?'Your account and shared message history will be permanently removed. Exported or downloaded copies may still exist.':'Other sessions will be signed out. Create a fresh recovery key afterward.'),current,...(erase?[]:[next]),
+ open(erase?'Delete account?':'Change password',el('p','',erase?t('Your account and shared message history will be permanently removed. Exported or downloaded copies may still exist.'):t('Other sessions will be signed out. Create a fresh recovery key afterward.')),current,...(erase?[]:[next]),
  button(erase?'Permanently delete':'Change password',async()=>{
   const {proof}=await credentials(me.email,current.controlEl.value);
   if(erase){
@@ -2976,7 +3038,7 @@ const backSettings=()=>button('Back to settings',settings,'plain wide');
 function modePicker(){
  const group=el('div','modes');
  group.setAttribute('role','group');group.setAttribute('aria-label','App mode');
- for(const [mode,name,ico] of [['light','Light','sun'],['dark','Dark','moon'],['system','System','auto']]){
+ for(const [mode,name,ico] of [['byte','Byte','pixel'],['night','Night (OLED)','moon'],['system','System','auto']]){
   const b=button(name,async()=>{
    group.inert=true;
    try{
@@ -2997,7 +3059,7 @@ function renderOutbox(){
   const item=el('section'),buttons=el('div','row');
   const recipient=contacts.find(c=>c.id===request.peer);
   const who=recipient&&isProtected(recipient)?'Locked chat':recipient?.name||'Unavailable contact';
-  item.append(el('strong','',who),el('small','',sending?'Sending…':failed?error:offline?'Waiting for connection':'Waiting to send'));
+  item.append(el('strong','',who),el('small','',sending?t('Sending…'):failed?error:offline?t('Waiting for connection'):t('Waiting to send')));
   if(!sending){
    const cancel=button('Cancel send',async()=>{await deliveries.cancel(id);optimistic.delete(request.nonce)},'danger');
    buttons.append(cancel);
@@ -3005,7 +3067,7 @@ function renderOutbox(){
   }
   item.append(buttons);list.append(item);
  }
- if(!list.children.length)list.append(el('p','','Your outbox is empty.'));
+ if(!list.children.length)list.append(el('p','',t('Your outbox is empty.')));
 }
 function showOutbox(){
  const list=el('div');list.id='outboxRows';
@@ -3015,23 +3077,23 @@ function showUpdates(){
  const status=el('p','detail'),android=el('section','appVersion'),check=button('Check now',refresh,'outline wide');
  android.hidden=!nativeAndroid;
  async function refresh(){
-  check.disabled=true;status.textContent='Checking…';
+  check.disabled=true;status.textContent=t('Checking…');
   const ok=await releases.check(true);
   if(!check.isConnected)return;
   check.disabled=false;render(ok);
  }
  function render(ok){
-  status.textContent=ok===false?'Can’t check for updates right now. Check your connection and try again.':
-   releases.available?'Web update ready. Return to the chat list and leave it idle for a few seconds.':
-   releases.lastCheck?'Web app up to date · Checked '+time(releases.lastCheck):'Checking for updates…';
+  status.textContent=ok===false?t('Can’t check for updates right now. Check your connection and try again.'):
+   releases.available?t('Web update ready. Return to the chat list and leave it idle for a few seconds.'):
+   releases.lastCheck?t('Web app up to date · Checked ')+time(releases.lastCheck):t('Checking for updates…');
   if(!nativeAndroid)return;
   const info=androidUpdate(navigator.userAgent,releases.android);
-  const title=el('strong','',info.available?'Android '+info.latest+' available':info.known?'Android app up to date':'Android app');
-  const installed=el('p','detail','Installed version '+info.installed);
+  const title=el('strong','',info.available?'Android '+info.latest+' available':info.known?t('Android app up to date'):t('Android app'));
+  const installed=el('p','detail',t('Installed version ')+info.installed);
   android.replaceChildren(title,installed);
   if(!info.available)return;
   if(info.code>=23&&location.hostname!=='heshlynk.heshlynk.workers.dev'){
-   android.append(el('p','detail','Heshlynk is moving to Cloudflare. Back up important chats and files, save drafts and check your password before updating. Sign in again and restore your PIN and chat locks afterward.'));
+   android.append(el('p','detail',t('Heshlynk is moving to Cloudflare. Back up important chats and files, save drafts and check your password before updating. Sign in again and restore your PIN and chat locks afterward.')));
   }
   if(info.inApp){
    const update=button('Update Heshlynk',async()=>{
@@ -3044,16 +3106,16 @@ function showUpdates(){
     }catch(error){report(error)}
     finally{setTimeout(()=>{update.disabled=false},900)}
    },'primary wide','down');
-   android.append(el('p','detail','Heshlynk verifies the download. Android will ask you to confirm the update.'),update);
+   android.append(el('p','detail',t('Heshlynk verifies the download. Android will ask you to confirm the update.')),update);
   }else{
-   const link=el('a','primary wide','Download Heshlynk '+info.latest);
+   const link=el('a','primary wide',t('Download Heshlynk ')+info.latest);
    link.href='/Heshlynk.apk?v='+info.code;link.rel='noreferrer';
-   android.append(el('p','detail','Open the completed download and tap Update. Future versions can update here once you install 1.8 or newer.'),link);
+   android.append(el('p','detail',t('Open the completed download and tap Update. Future versions can update here once you install 1.8 or newer.')),link);
   }
  }
  render();
- open('App updates',android,el('h3','','Automatic web updates'),status,check,
-  el('p','detail','Web changes load when the chat list is idle. Open conversations, calls, recordings and unsent messages delay a refresh.'),backSettings());
+ open('App updates',android,el('h3','',t('Automatic web updates')),status,check,
+  el('p','detail',t('Web changes load when the chat list is idle. Open conversations, calls, recordings and unsent messages delay a refresh.')),backSettings());
  const listener=()=>{if(check.isConnected)render()};
  releases.onCheck=listener;
  overlayCleanup=()=>{if(releases.onCheck===listener)releases.onCheck=null};
@@ -3062,7 +3124,7 @@ function showUpdates(){
 function settingsSearch(){
  const current=$('settingQuery');
  if(current){current.value='';current.oninput();current.closest('label').remove();$('settingEmpty')?.remove();$('settingsFind').setAttribute('aria-expanded','false');$('settingsFind').focus();return}
- const search=el('label','settingsQuery'),input=el('input'),empty=el('p','detail','No matching settings');
+ const search=el('label','settingsQuery'),input=el('input'),empty=el('p','detail',t('No matching settings'));
  icon(search,'search');input.type='search';input.id='settingQuery';input.placeholder='Search settings';input.setAttribute('aria-label','Search settings');
  empty.id='settingEmpty';empty.hidden=true;
  const keywords={
@@ -3082,7 +3144,7 @@ function settingsSearch(){
   let count=0,section='';
   for(const row of rows){
    if(headings.includes(row)){section=row.textContent;continue}
-   const title=row.textContent.trim(),extra=Object.keys(keywords).find(k=>title.startsWith(k));
+   const title=row.textContent.trim(),extra=Object.keys(keywords).find(k=>title.startsWith(t(k)));
    const terms=[title,section,keywords[extra],row.matches('.contact')?'my profile picture name bio edit':''].join(' ').toLowerCase();
    row.hidden=!words.every(word=>terms.split(/[^\p{L}\p{N}]+/u).some(part=>part.startsWith(word)));if(!row.hidden)count++;
   }
@@ -3098,14 +3160,14 @@ function settingsSearch(){
 }
 $('settingsFind').onclick=settingsSearch;
 function settings(){
- open('Settings',contactRow(me,me.prefs.mood||'@'+me.handle,profileSettings),modePicker(),el('h3','sectionTitle','Account & privacy'),
+ open('Settings',contactRow(me,me.prefs.mood||'@'+me.handle,profileSettings),modePicker(),el('h3','sectionTitle',t('Account & privacy')),
  ...(deliveries?.ordered().length?[button('Outbox',showOutbox,'line','send')]:[]),
  button('Heshlynk Assistant',$('helper').onclick,'line','desk'),button('Privacy',privacySettings,'line','shield'),button('Security',securitySettings,'line','lock'),
- el('h3','sectionTitle','Chat & appearance'),button('Chat Theme',()=>themeSettings(),'line','theme'),button('Appearance',styleSettings,'line','eye'),button('Notifications',notifications,'line','bell'),
+ el('h3','sectionTitle',t('Chat & appearance')),languagePicker(picker,async()=>{await drafts.flush();return !draftError&&!busy&&!rec&&!phone.active}),button('Automatic translation',translationSettings,'line','translate'),button('Chat Theme',()=>themeSettings(),'line','theme'),button('Appearance',styleSettings,'line','eye'),button('Notifications',notifications,'line','bell'),
  selectPref('ttl','My new messages',timers,0),button('Open encrypted backup',openBackup,'line','saved'),
  ...(oldCopies.length?[button('Open saved Orbit chats',oldChats,'line')]:[]),
- el('h3','sectionTitle','This device'),button('Storage',storageSettings,'line','file'),button(androidUpdate(navigator.userAgent,releases.android).available?'App updates · New version':releases.available?'App updates · Ready':'App updates',showUpdates,'line','restore'),...(!nativeAndroid?[button('Get Heshlynk',installOptions,'line','down')]:[]),
- button('Privacy notice · Draft',()=>location.assign('/privacy.html'),'line','shield'),
+ el('h3','sectionTitle',t('This device')),button('Storage',storageSettings,'line','file'),button(androidUpdate(navigator.userAgent,releases.android).available?'App updates · New version':releases.available?'App updates · Ready':'App updates',showUpdates,'line','restore'),...(!nativeAndroid?[button('Get Heshlynk',installOptions,'line','down')]:[]),
+ button('Privacy notice · Draft',()=>location.assign(language==='id'?'/privacy-id.html':'/privacy.html'),'line','shield'),
  button('Restore default settings',restoreSettings,'line','restore'),
  button('Sign out',()=>logout(),'line danger'));
 }
@@ -3172,12 +3234,12 @@ function goBack(){
   if(modal.exitRelay?.())return;
   if(modal.listBack)return modal.listBack();
   if($('close').disabled)return;
-  const title=modal.querySelector('h2').textContent;
+  const title=modal.sectionTitle||modal.querySelector('h2').textContent;
   if(title==='Class Board')return content.querySelector('.boardBack')?.click();
   if(title==='Group chat'&&content.querySelector('.groupSearch:not([hidden])'))return content.querySelector('.groupSearchClose').click();
   if(['Create group','Group chat','Group details'].includes(title))return showGroups();
   if(title==='Call ringtone'||title==='Message notifications'||title==='Quiet hours')return notifications();
-  if(['Security','Privacy settings','Privacy','Notifications','Chat Theme','Appearance','Storage','App updates','Edit profile','Profile','Restore default settings?'].includes(title)&&ready)settings();
+  if(['Automatic translation','Security','Privacy settings','Privacy','Notifications','Chat Theme','Appearance','Storage','App updates','Edit profile','Profile','Restore default settings?'].includes(title)&&ready)settings();
   else if(['Sessions','App lock','Change password','Recovery key','Delete account?'].includes(title))securitySettings();
   else if(['Time capsule','Shared space','Shared checklist','New moment','Send attachment','Send photo'].includes(title)&&peer)$('attach').onclick();
   else close();
@@ -3203,7 +3265,12 @@ new MutationObserver(armBack).observe(document.body,{subtree:true,attributes:tru
 $('filter').addEventListener('input',armBack);
 
 window.addEventListener('pagehide',()=>{stopVoice();drafts.flush();cancelRecording();phone.stop()});
-if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).catch(()=>{});
+if('serviceWorker'in navigator){
+ navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).catch(()=>{});
+ const shareLanguage=()=>navigator.serviceWorker.controller?.postMessage('ui:'+language);
+ navigator.serviceWorker.addEventListener('controllerchange',shareLanguage);
+ navigator.serviceWorker.ready.then(reg=>reg.active?.postMessage('ui:'+language)).catch(()=>{});
+}
 const releases=autoUpdates({
  state:()=>({
   ready:ready&&!offline&&!locking&&!document.documentElement.hasAttribute('data-covered'),

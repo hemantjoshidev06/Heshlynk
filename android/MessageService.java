@@ -28,17 +28,17 @@ public final class MessageService extends Service {
  private static void channels(Context c){
   if(Build.VERSION.SDK_INT<26)return;
   NotificationManager nm=manager(c);
-  NotificationChannel service=new NotificationChannel(STATUS,"Delivery status",NotificationManager.IMPORTANCE_LOW);
+  NotificationChannel service=new NotificationChannel(STATUS,Launcher.ui(c,"Delivery status","Status pengiriman"),NotificationManager.IMPORTANCE_LOW);
   service.setSound(null,null);service.setShowBadge(false);service.enableVibration(false);
   nm.createNotificationChannel(service);
-  NotificationChannel quiet=new NotificationChannel(QUIET,"Silent messages",NotificationManager.IMPORTANCE_LOW);
+  NotificationChannel quiet=new NotificationChannel(QUIET,Launcher.ui(c,"Silent messages","Pesan senyap"),NotificationManager.IMPORTANCE_LOW);
   quiet.setSound(null,null);quiet.enableVibration(false);nm.createNotificationChannel(quiet);
   // Reuse channel IDs so existing silent, custom and disabled settings survive upgrades.
-  NotificationChannel messages=new NotificationChannel(MESSAGES,"Messages",NotificationManager.IMPORTANCE_HIGH);
+  NotificationChannel messages=new NotificationChannel(MESSAGES,Launcher.ui(c,"Messages","Pesan"),NotificationManager.IMPORTANCE_HIGH);
   messages.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
    new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build());
   messages.enableVibration(true);nm.createNotificationChannel(messages);
-  NotificationChannel calls=new NotificationChannel(CALLS,"Incoming calls",NotificationManager.IMPORTANCE_HIGH);
+  NotificationChannel calls=new NotificationChannel(CALLS,Launcher.ui(c,"Incoming calls","Panggilan masuk"),NotificationManager.IMPORTANCE_HIGH);
   calls.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
    new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build());
   calls.enableVibration(true);nm.createNotificationChannel(calls);
@@ -247,11 +247,11 @@ public final class MessageService extends Service {
  }
  private Notification incoming(String channel,String caller,String id,boolean video,long timeout,boolean manual,boolean styled){
   if("test".equals(id)){
-   Notification.Builder test=base(channel,"Heshlynk","Test ring · Tap to stop",false,timeout);
+   Notification.Builder test=base(channel,"Heshlynk",Launcher.ui(this,"Test ring · Tap to stop","Uji dering · Ketuk untuk berhenti"),false,timeout);
    if(manual)singleSound(test);
    return test.build();
   }
-  String label=video?"Incoming video call":"Incoming voice call";
+  String label=video?Launcher.ui(this,"Incoming video call","Panggilan video masuk"):Launcher.ui(this,"Incoming voice call","Panggilan suara masuk");
   int flags=PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT;
   PendingIntent answer=PendingIntent.getActivity(this,0,new Intent(this,AnswerActivity.class)
    .setAction("answer:"+id).putExtra("ring",id),flags);
@@ -263,8 +263,8 @@ public final class MessageService extends Service {
    android.app.Person person=new android.app.Person.Builder().setName(caller).setImportant(true).build();
    b.setStyle(Notification.CallStyle.forIncomingCall(person,decline,answer).setIsVideo(video));
   }else{
-   b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,"Decline",decline).build());
-   b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_call,"Answer",answer).build());
+   b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,Launcher.ui(this,"Decline","Tolak"),decline).build());
+   b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_call,Launcher.ui(this,"Answer","Jawab"),answer).build());
   }
   return b.build();
  }
@@ -272,11 +272,11 @@ public final class MessageService extends Service {
   JSONObject last=packets.getJSONObject(packets.length()-1);
   String sender=last.optString("author","");
   String title=NoticeText.name(people,sender),body=NoticeText.preview(people,frame,last);
-  if(body.isEmpty())body="New message";
-  if(packets.length()>1)body=packets.length()+" new messages · "+title+" · "+body;
+  if(body.isEmpty())body=Launcher.ui(this,"New message","Pesan baru");
+  if(packets.length()>1)body=packets.length()+Launcher.ui(this," new messages · "," pesan baru · ")+title+" · "+body;
   return base(channel,packets.length()>1?"Heshlynk":title,body,false,0)
    .setStyle(new Notification.BigTextStyle().bigText(body))
-   .setPublicVersion(base(channel,"Heshlynk","New message",false,0).build()).build();
+   .setPublicVersion(base(channel,"Heshlynk",Launcher.ui(this,"New message","Pesan baru"),false,0).build()).build();
  }
  @Override public IBinder onBind(Intent intent){return null;}
  @Override public int onStartCommand(Intent intent,int flags,int id){
@@ -293,7 +293,7 @@ public final class MessageService extends Service {
   }
   if(proof.equals(current)&&receiver!=null&&receiver.isAlive())return START_STICKY;
   channels(this);
-  Notification status=notice(STATUS,"Heshlynk","Background delivery is on",true);
+  Notification status=notice(STATUS,"Heshlynk",Launcher.ui(this,"Background delivery is on","Pengiriman latar belakang aktif"),true);
   if(Build.VERSION.SDK_INT>=34)startForeground(ONGOING,status,ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING);
   else startForeground(ONGOING,status);
   timer.post(this::stopRing);listen(proof);
@@ -355,7 +355,7 @@ public final class MessageService extends Service {
     }
     if(!active())return;
     NotificationManager nm=manager(this);
-    if(frame.optBoolean("test"))nm.notify(TEST,notice(MESSAGES,"Heshlynk","Direct notifications are working",false));
+    if(frame.optBoolean("test"))nm.notify(TEST,notice(MESSAGES,"Heshlynk",Launcher.ui(this,"Direct notifications are working","Notifikasi langsung berfungsi"),false));
     following=!frame.optString("ring","").isEmpty();
     String call=frame.optString("ring","");
     if(Launcher.visible&&(!call.equals(lastCall)||!next.equals(marker)||ids.length()>0&&!ids.toString().equals(lastBatch)))Launcher.inboxChanged();

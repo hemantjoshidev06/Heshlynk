@@ -14,11 +14,11 @@ public final class CallService extends Service {
    String channel="active_call";
    Notification.Builder b;
    if(Build.VERSION.SDK_INT>=26){
-    getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(channel,"Active calls",NotificationManager.IMPORTANCE_LOW));
+    getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(channel,Launcher.ui(this,"Active calls","Panggilan aktif"),NotificationManager.IMPORTANCE_LOW));
     b=new Notification.Builder(this,channel);
    }else b=new Notification.Builder(this);
-   Notification notice=b.setSmallIcon(getApplicationInfo().icon).setContentTitle(video?"Video call":"Voice call")
-    .setContentText("Return to Heshlynk").setOngoing(true).setCategory(Notification.CATEGORY_CALL)
+   Notification notice=b.setSmallIcon(getApplicationInfo().icon).setContentTitle(video?Launcher.ui(this,"Video call","Panggilan video"):Launcher.ui(this,"Voice call","Panggilan suara"))
+    .setContentText(Launcher.ui(this,"Return to Heshlynk","Kembali ke Heshlynk")).setOngoing(true).setCategory(Notification.CATEGORY_CALL)
     .setContentIntent(PendingIntent.getActivity(this,412,new Intent(this,Launcher.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT)).build();
    if(Build.VERSION.SDK_INT>=30)startForeground(412,notice,ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE|(video?ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA:0));
    else startForeground(412,notice);

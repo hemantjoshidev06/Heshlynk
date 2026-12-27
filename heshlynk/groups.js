@@ -1,3 +1,6 @@
+import {originalText,translationToggle} from './translation.js';
+import {t,language} from './i18n.js';
+const uiLocale=language==='id'?'id-ID':undefined;
 import {classBoard,groupFiles,roomReactions,sealAttachment} from './classroom.js';
 import {arrive,revealThread,reveal} from './motion.js';
 import {validRef,legacyQuote,paintQuote,quoteLoader,quoteText,unavailable} from './quotes.js';
@@ -30,6 +33,19 @@ export async function unlockRoom(room,me,crypt){
  const key=await unwrap(room.id,room,me,crypt);
  return {...room,key,keys:new Map(),name:await read(key,'title/'+room.id,room.title)};
 }
+export async function inboxGroups(entries,cache,me,crypt){
+ const previous=new Map(cache.map(r=>[r.id,r]));
+ return Promise.all(entries.filter(r=>r.joined).map(async entry=>{
+  let name;
+  const old=previous.get(entry.id);
+  try{
+   if(old?.trusted&&old.title===entry.title&&old.pub===entry.pub&&old.envelope===entry.envelope&&old.version===entry.version){
+    await crypt(signer(entry.id,entry));name=old.name;
+   }else name=(await unlockRoom(entry,me,crypt)).name;
+  }catch{}
+  return {...entry,group:true,trusted:typeof name==='string',name:typeof name==='string'?name:'Encrypted group'};
+ }));
+}
 export async function oldKeys(room,entries,me,crypt){
  for(const entry of entries||[]){
   if(room.keys.has(entry.version))await crypt(signer(room.id,entry));
@@ -47,15 +63,16 @@ export async function postContent(room,post){
  if(typeof data==='string')return {text:data};
  if(typeof data?.text!=='string')throw Error('Invalid message');
  const {text,reply}=data;
+ const value=originalText(data)?{text,original:data.original,from:data.from,to:data.to}:{text};
  if(data.file&&post.media){
   const {name,type,size,voice}=data.file;
   if(typeof name!=='string'||typeof type!=='string'||!Number.isSafeInteger(size)||size<=0||size>5242880)throw Error('Invalid attachment');
-  return {text,file:{name:name.slice(0,180),type:type.slice(0,120),size,voice:!!voice,seconds:data.file.seconds,caption:!!data.file.caption},...(reply&&validRef(reply.seq)?{reply:{seq:reply.seq}}:{})};
+  return {...value,file:{name:name.slice(0,180),type:type.slice(0,120),size,voice:!!voice,seconds:data.file.seconds,caption:!!data.file.caption},...(reply&&validRef(reply.seq)?{reply:{seq:reply.seq}}:{})};
  }
- if(reply&&Object.hasOwn(reply,'seq'))return {text,reply:{seq:reply.seq}};
+ if(reply&&Object.hasOwn(reply,'seq'))return {...value,reply:{seq:reply.seq}};
  if(typeof reply?.text==='string'&&typeof reply.handle==='string')
-  return {text,reply:{handle:reply.handle.slice(0,32),text:reply.text.slice(0,180)}};
- return {text};
+  return {...value,reply:{handle:reply.handle.slice(0,32),text:reply.text.slice(0,180)}};
+ return value;
 }
 export async function groupQuote(reply,seq,known,load,name){
  if(!Object.hasOwn(reply,'seq'))return legacyQuote(reply);
@@ -65,10 +82,11 @@ export async function groupQuote(reply,seq,known,load,name){
  return quoteText(original.post,name(original.post),original.content.text);
 }
 export const messageText=async(room,post)=>(await postContent(room,post)).text;
-export async function editBox(room,me,post,text){
+export async function editBox(room,me,post,text,translation){
  if(me.id!==post.author||!text.trim())throw Error('Only your own text can be edited.');
  const version=post.version||1,{reply}=await postContent(room,post);
- const body=await seal(postKey(room,version),epoch(room.id,me.id,version)+'/'+post.nonce,reply?{text,reply}:text);
+ const message=translation?.original?{...translation,...(reply?{reply}:{})}:reply?{text,reply}:text;
+ const body=await seal(postKey(room,version),epoch(room.id,me.id,version)+'/'+post.nonce,message);
  return {room:room.id,seq:post.seq,version,body};
 }
 async function currentRoom(id,{me,crypt,api}){
@@ -101,7 +119,7 @@ export async function rotatePending(ids,ctx){
 }
 export function rotationBanner(node,send,pending,sending=false){
  node.hidden=!pending;
- const text=pending?'Sending paused. The group owner must open Heshlynk to finish updating encryption. You can still read earlier messages.':'';
+ const text=pending?t('Sending paused. The group owner must open Heshlynk to finish updating encryption. You can still read earlier messages.'):'';
  if(node.textContent!==text)node.textContent=text;
  send.disabled=!!pending||sending;
 }
@@ -131,7 +149,7 @@ export function groupSearch({log,top,el,button,older,now}){
   active?.classList.add('groupHit');
   if(active&&jump)active.scrollIntoView({block:'center',inline:'nearest'});
   const count=hits.length;
-  status.textContent=count?(hits.indexOf(active)+1)+' of '+count:more?'No matches here':'No matches';
+  status.textContent=count?(hits.indexOf(active)+1)+t(' of ')+count:more?t('No matches here'):t('No matches');
   previous.disabled=next.disabled=count<2;
  }
  function move(step){
@@ -173,7 +191,7 @@ export function groupSearch({log,top,el,button,older,now}){
  bar.hidden=true;bar.setAttribute('role','search');bar.append(close,input,previous,next,controls);top.append(launch);
  return {bar,refresh,get engaged(){return !bar.hidden&&!!input.value.trim()}};
 }
-export function groups({avatar,mediaNode,reportAbuse,encryptionMark,messageSheet,confirmRemoval,clearSelection,me,contacts,crypt,api,el,open,button,toast,cleanup,showGroups,rotationIssues,reviewKey},start='list'){
+export function groups({translated=async data=>data,avatar,mediaNode,reportAbuse,encryptionMark,messageSheet,confirmRemoval,clearSelection,me,contacts,crypt,api,el,open,button,toast,cleanup,showGroups,rotationIssues,reviewKey},start='list'){
  let dirty=false;
  const hint=text=>el('p','detail',text);
  function create(){
@@ -189,7 +207,7 @@ export function groups({avatar,mediaNode,reportAbuse,encryptionMark,messageSheet
   },'primary wide');
   function update(){
    send.disabled=!name.value.trim()||selected.size<2||selected.size>11;
-   title.textContent='Select 2–11 contacts · '+selected.size+' selected';
+   title.textContent=t('Select 2–11 contacts · ')+selected.size+t(' selected');
   }
   const friends=contacts.filter(p=>p.state==='friend');
   const search=el('input','memberLookup'),empty=hint('No contacts found.');
@@ -209,7 +227,7 @@ export function groups({avatar,mediaNode,reportAbuse,encryptionMark,messageSheet
    b.setAttribute('aria-pressed',false);people.append(b);
   }
   empty.hidden=!!friends.length;
-  if(!friends.length)empty.textContent='Add at least two contacts to start a group.';
+  if(!friends.length)empty.textContent=t('Add at least two contacts to start a group.');
   search.oninput=()=>{
    const q=search.value.trim().toLowerCase().replace(/^@/,'');
    let count=0;
@@ -246,9 +264,9 @@ export function groups({avatar,mediaNode,reportAbuse,encryptionMark,messageSheet
     const line=button('',()=>room.key&&!invite?chat(room):details(room),'contact groupRow');
     const mark=el('span','avatar',Array.from(room.name||'?')[0].toUpperCase());
     const text=el('span','grow');
-    text.append(el('strong','',room.name||room.issue?.message||'Unable to open group'),el('small','',invite?'Invitation from @'+(room.handle||'deleted'):room.total+' people'));
+    text.append(el('strong','',room.name||room.issue?.message||t('Unable to open group')),el('small','',invite?t('Invitation from @')+(room.handle||'deleted'):room.total+t(' people')));
     line.append(mark,text);
-    if(unread||invite)line.append(el('small','groupTag',invite?'Invite':room.unread?String(room.unread):'New'));
+    if(unread||invite)line.append(el('small','groupTag',invite?t('Invite'):room.unread?String(room.unread):t('New')));
     box.append(line);
    }
   }
@@ -284,16 +302,16 @@ export function groups({avatar,mediaNode,reportAbuse,encryptionMark,messageSheet
   if(room.issue)controls.push(button(room.issue.message+' · Review',()=>reviewKey(room.issue),'line'));
   function confirmed(b,label){
    if(b.dataset.confirm==='yes')return true;
-   const text=b.textContent;b.dataset.confirm='yes';b.textContent=label;
+   const text=b.textContent;b.dataset.confirm='yes';b.textContent=t(label);
    setTimeout(()=>{b.textContent=text;b.dataset.confirm=''},5000);return false;
   }
   if(owner&&room.key){
    const state=await api('circleRoster',{room:room.id});
    if(state.version!==room.version)return details(await currentRoom(room.id,ctx));
    participants=state.people;Object.assign(room,{ttl:state.ttl,roster:state.roster,total:participants.length});
-   const timer=el('select'),line=el('label','line','New messages disappear');
+   const timer=el('select'),line=el('label','line',t('New messages disappear'));
    for(const [seconds,label] of timers){
-    const option=el('option','',label);option.value=seconds;timer.append(option);
+    const option=el('option','',t(label));option.value=seconds;timer.append(option);
    }
    timer.value=room.ttl;line.append(timer);controls.push(line);
    timer.onchange=async()=>{
@@ -346,7 +364,7 @@ export function groups({avatar,mediaNode,reportAbuse,encryptionMark,messageSheet
   const reactions=roomReactions({room,me,el,button,api,clearSelection,toast,load});
   const back=button('',()=>list(),'plain','back');back.setAttribute('aria-label','Groups');
   const title=button('',()=>details(room,members),'plain groupName');
-  title.append(el('strong','',room.name),el('small','',room.total+' members'));
+  title.append(el('strong','',room.name),el('small','',room.total+(language==='id'?' anggota':' members')));
   const boardButton=button('Board',board.show,'groupBoard','board');boardButton.setAttribute('aria-label','Class Board');
   top.append(back,title,boardButton);
   const earlier=button('Earlier messages',()=>load(true),'plain wide');
@@ -378,9 +396,9 @@ export function groups({avatar,mediaNode,reportAbuse,encryptionMark,messageSheet
    const {post,content}=node;
    const quote={handle:post.handle,text:Array.from(content.text).slice(0,90).join('')};
    mode={edit,post,saved:draft.value};
-   if(edit){draft.value=content.text;send.setAttribute('aria-label','Save');send.classList.add('saving')}
+   if(edit){draft.value=originalText(content)||content.text;send.setAttribute('aria-label','Save');send.classList.add('saving')}
    contextBar.hidden=false;reveal(contextBar);
-   contextBar.append(el('strong','',edit?'Editing':'Reply'),quoteBlock(quote),button('Cancel',cancelMode,'plain'));
+   contextBar.append(el('strong','',edit?t('Editing'):t('Reply')),quoteBlock(quote),button('Cancel',cancelMode,'plain'));
    draft.focus({preventScroll:true});
   }
   function menu(node){
@@ -405,9 +423,9 @@ export function groups({avatar,mediaNode,reportAbuse,encryptionMark,messageSheet
     if(mine&&!post.media)items.push(['edit','Edit','ink',()=>compose(node,true)]);
    }
    items.push(['info','Message info','info',()=>{
-    const time=ms=>new Date(ms).toLocaleString();
-    messageSheet(node,'Message info',[],[hint('Sent · '+time(post.created)),...(post.edited?[hint('Edited · '+time(post.edited))]:[]),
-     hint(post.expires?'Expires · '+time(post.expires):'Expiry · Off')]);
+    const time=ms=>new Date(ms).toLocaleString(uiLocale);
+    messageSheet(node,'Message info',[],[hint(t('Sent · ')+time(post.created)),...(post.edited?[hint(t('Edited · ')+time(post.edited))]:[]),
+     hint(post.expires?t('Expires · ')+time(post.expires):'Expiry · Off')]);
    }],['hide','Delete for me','trash',()=>confirmRemoval(node,()=>more('circleHide'))]);
    if(mine)items.push(['delete','Delete for everyone','trash',()=>confirmRemoval(node,()=>more('circleDelete'),true)]);
    if(!mine)items.push(['report','Report','shield',()=>reportAbuse('group',room.id,room.name,content?.text&&!post.media?{id:post.seq,text:content.text}:undefined)]);
@@ -430,7 +448,9 @@ export function groups({avatar,mediaNode,reportAbuse,encryptionMark,messageSheet
      const nonce=crypto.randomUUID(),version=room.version;
      const file={name:(blob.name||'Voice message').slice(0,180),size:blob.size,type:blob.type,voice:!blob.name,seconds:blob.seconds,caption:!!value};
      const text=value||(!blob.name?'Voice message':blob.type.startsWith('image/')?'Photo':file.name);
-     const [data,box]=await Promise.all([postBox(room,me,{text,file,...(active?{reply:{seq:active.post.seq}}:{})},nonce),sealAttachment(room,me.id,nonce,blob)]);
+     const caption=value?await translated({text},8400):{text};
+     if(!caption)return;
+     const [data,box]=await Promise.all([postBox(room,me,{...caption,file,...(active?{reply:{seq:active.post.seq}}:{})},nonce),sealAttachment(room,me.id,nonce,blob)]);
      if(room.version!==version)throw Error('Group changed. Try again.');
      retryFile={blob,mode:active,value,data:{...data,file:box}};
     }
@@ -452,7 +472,7 @@ export function groups({avatar,mediaNode,reportAbuse,encryptionMark,messageSheet
    await oldKeys(room,page.keys,me,crypt);
    return {post,content:await postContent(room,post)};
   });
-  const authorName=post=>post.author===me.id?'You':contacts.find(p=>p.id===post.author)?.name||'@'+post.handle;
+  const authorName=post=>post.author===me.id?t('You'):contacts.find(p=>p.id===post.author)?.name||'@'+post.handle;
   const expiry=new Set();let revision,firstPaint=true,refreshing=false,seen=room.seen||0;
   function resetLog(){
    for(const timer of expiry)clearTimeout(timer);
@@ -497,11 +517,12 @@ export function groups({avatar,mediaNode,reportAbuse,encryptionMark,messageSheet
      b.append(el('small','tag',authorName(post)));
      if(b.content?.reply)b.append(el('blockquote','groupQuote',unavailable));
      if(b.content?.file)files.render(b);
-     const body=el('div','body',b.content?.text??'Cannot decrypt this message.');
+     const body=el('div','body',b.content?.text??t('Cannot decrypt this message.'));
      body.hidden=!!b.content?.file&&!b.content.file.caption;
-     b.append(body,el('small','meta',(post.edited?'edited · ':'')+new Date(post.created).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})));
+     b.append(body,el('small','meta',(post.edited?t('edited')+' · ':'')+new Date(post.created).toLocaleString(uiLocale,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})));
+     if(b.content)translationToggle(b.content,body,button,null,t);
      if(post.expires){
-      b.append(el('small','meta','Disappears '+new Date(post.expires).toLocaleString()));
+      b.append(el('small','meta',t('Disappears ')+new Date(post.expires).toLocaleString(uiLocale)));
       const timer=setTimeout(()=>{
        if(b.classList.contains('messagePicked'))clearSelection();
        if(mode?.post.seq===post.seq)cancelMode();
@@ -554,7 +575,7 @@ export function groups({avatar,mediaNode,reportAbuse,encryptionMark,messageSheet
     if(nodes.length||older||!latest)search.refresh(more,older);
     if(firstPaint){revealThread(log);firstPaint=false}
     refreshing=false;
-    info.textContent=latest||frozen?'':'Start the conversation';
+    info.textContent=latest||frozen?'':t('Start the conversation');
    }catch(e){if(e.status===403){resetLog();draft.disabled=true;send.disabled=true}if(e.issue)updateBanner(e.issue);info.textContent=e.message}
    finally{fetching=false;if(again&&!closed){const prior=again==='earlier'&&more;again=false;load(prior)}}
   }
@@ -564,12 +585,14 @@ export function groups({avatar,mediaNode,reportAbuse,encryptionMark,messageSheet
    draft.focus({preventScroll:true});sending=true;updateBanner();
    try{
     const active=mode;
+    const dataText=await translated({text:value},8900);
+    if(!dataText||closed||active!==mode)return;
     if(active?.edit){
-     const data=await editBox(room,me,active.post,value);
+     const data=await editBox(room,me,active.post,dataText.text,dataText);
      if(frozen||closed||verify.issue||mode!==active)return;
      await api('circleEdit',data);
     }else{
-     const payload=active?{text:value,reply:{seq:active.post.seq}}:value;
+     const payload=active?{...dataText,reply:{seq:active.post.seq}}:dataText.original?dataText:value;
      if(pending?.value!==value||pending?.mode!==active)pending={value,mode:active,data:await postBox(room,me,payload)};
      else if(pending.data.version!==room.version)pending.data=await postBox(room,me,payload,pending.data.nonce);
      if(frozen||closed||verify.issue||mode!==active)return;
@@ -582,6 +605,11 @@ export function groups({avatar,mediaNode,reportAbuse,encryptionMark,messageSheet
   draft.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&innerWidth>740){e.preventDefault();form.requestSubmit()}};
   const interval=setInterval(()=>{if(!document.hidden&&navigator.onLine&&log.isConnected)load()},2000);
   cleanup(()=>{closed=true;dirty=true;files.close();clearInterval(interval);resetLog()});load();
+ }
+ if(start?.room){
+  return currentRoom(start.room,{me,crypt,api}).then(room=>{
+   if(!document.querySelector('dialog[open]')&&room.joined)chat(room);
+  }).catch(e=>{if(e.issue)reviewKey(e.issue);else toast(e.message)});
  }
  if(start==='create')create();else return inline();
 }

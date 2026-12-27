@@ -1,3 +1,4 @@
+import {t as uiText} from './i18n.js';
 import {seal,read,b64,un64} from './crypto.js';
 import {callWindow} from './call-window.js';
 const $=id=>document.getElementById(id);
@@ -14,7 +15,7 @@ export function callDetails(row,owner,now=Date.now()){
  const status={missed:mine?'No answer':'Missed',cancelled:mine?'Cancelled':'Missed',
   declined:mine?'Declined':'You declined',ringing:mine?'Ringing':'Incoming',active:'In progress',
   ended:row.connected?callTime(row.updated-row.connected):'Ended'}[state]||'Ended';
- return {mine,kind,status,missed,live:['active','ringing'].includes(state),direction:mine?'Outgoing':'Incoming'};
+ return {mine,kind:uiText(kind),status:uiText(status),missed,live:['active','ringing'].includes(state),direction:uiText(mine?'Outgoing':'Incoming')};
 }
 export async function callServers(api){
  try{
@@ -147,7 +148,7 @@ export function calling({nativeCall,api,crypt,me,quiet,toast,ding,avatar,refresh
   let checking=false,nextStats=0;
   const tick=async()=>{
    const elapsed=callTime(Date.now()-c.connected);
-   $('callState').textContent='Connected · '+elapsed;$('miniTimer').textContent=elapsed;
+   $('callState').textContent=uiText('Connected · ')+elapsed;$('miniTimer').textContent=elapsed;
    if(checking||Date.now()<nextStats||!c.pc.getStats)return;
    checking=true;
    try{
@@ -155,7 +156,7 @@ export function calling({nativeCall,api,crypt,me,quiet,toast,ding,avatar,refresh
     if(active!==c)return;
     const route=selectedRoute(stats),quality=callQuality(stats);
     const chip=$('quality');
-    chip.textContent=[route==='direct'?'Direct':route==='relay'?'Relay':'',quality].filter(Boolean).join(' · ');
+    chip.textContent=[route==='direct'?'Direct':route==='relay'?'Relay':'',quality].filter(Boolean).map(value=>uiText(value)).join(' · ');
     chip.hidden=!chip.textContent;
    }catch{if(active===c)$('quality').hidden=true}
    finally{checking=false;nextStats=Date.now()+3000}
@@ -188,8 +189,8 @@ export function calling({nativeCall,api,crypt,me,quiet,toast,ding,avatar,refresh
  function updateControls(c){
   const audio=c.stream?.getAudioTracks()[0],video=c.stream?.getVideoTracks()[0],incoming=!$('answer').hidden;
   $('mute').disabled=!audio;
-  $('mute').textContent=audio&&!audio.enabled?'Unmute':'Mute';
-  $('camera').textContent=video?'Camera off':'Camera on';
+  $('mute').textContent=audio&&!audio.enabled?uiText('Unmute'):uiText('Mute');
+  $('camera').textContent=video?uiText('Camera off'):uiText('Camera on');
   $('flip').hidden=$('lowData').hidden=incoming||!c.video;
   for(const name of ['camera','flip','lowData'])$(name).disabled=!c.ready||!c.sender||!!c.switching;
   $('flip').disabled||=!video;
@@ -265,7 +266,7 @@ export function calling({nativeCall,api,crypt,me,quiet,toast,ding,avatar,refresh
    if(!routes.length)throw Error();
    panel.replaceChildren();
    for(const route of routes){
-    const button=document.createElement('button');button.textContent=route.label||route.name;
+    const button=document.createElement('button');button.textContent=uiText(route.label||route.name);
     button.onclick=async()=>{
      try{await (bridge.setRoute||bridge.selectRoute).call(bridge,route.id);panel.hidden=true}
      catch{if(active===c)toast('Sound route unavailable.')}
@@ -277,13 +278,13 @@ export function calling({nativeCall,api,crypt,me,quiet,toast,ding,avatar,refresh
  };
  function show(c,incoming){
   $('callPortrait').replaceChildren(avatar(c.person));
-  $('callType').textContent=c.video?'Video call':'Voice call';
+  $('callType').textContent=c.video?uiText('Video call'):uiText('Voice call');
   dialog.classList.toggle('videoCall',!!c.video);
   dialog.classList.toggle('watching',!!c.video&&!incoming);
-  $('caller').textContent=c.person.name;$('callState').textContent=(incoming?'Incoming ':'Starting ')+(c.video?'video':'voice')+' call';
+  $('caller').textContent=c.person.name;$('callState').textContent=(incoming?uiText('Incoming '):uiText('Starting '))+uiText(c.video?'Video call':'Voice call').toLowerCase();
   $('answer').hidden=!incoming;$('camera').hidden=incoming||!c.video;$('mute').hidden=incoming;
   updateControls(c);
-  remote.hidden=incoming||!c.video;$('end').textContent=incoming?'Decline':'End';
+  remote.hidden=incoming||!c.video;$('end').textContent=incoming?uiText('Decline'):uiText('End');
   $('minimize').hidden=incoming;
   if(!dialog.open)floating.show();
  }
@@ -307,7 +308,7 @@ export function calling({nativeCall,api,crypt,me,quiet,toast,ding,avatar,refresh
    if(!navigator.mediaDevices||!window.RTCPeerConnection)throw Error('This browser does not support calls.');
    if(answer){c.stopRing?.();c.stopRing=null;show(c,false)}
    if(c.video){c.wantsFullscreen=true;enterFullscreen(c)}
-   $('answer').hidden=true;$('callState').textContent='Connecting…';
+   $('answer').hidden=true;$('callState').textContent=uiText('Connecting…');
    // Fetch the encrypted offer while Android opens the microphone.
    const offer=answer?api('signal',{peer:c.person.id,call:c.id,action:'get'}):null;
    offer?.catch(()=>{});
@@ -361,7 +362,7 @@ export function calling({nativeCall,api,crypt,me,quiet,toast,ding,avatar,refresh
    const r=await api(answer?'signal':'call',{action:'answer',call:c.id,video:!!c.video,peer:c.person.id,data});
    if(!answer)c.id=r.id;
    if(c!==active){api('signal',{action:'end',call:c.id,peer:c.person.id}).catch(()=>{});return}
-   show(c,false);$('callState').textContent=answer?'Connecting…':'Ringing…';
+   show(c,false);$('callState').textContent=answer?uiText('Connecting…'):uiText('Ringing…');
    c.ready=true;updateControls(c);if(pc.connectionState==='connected')connected(c);
    if(!answer)watchAnswer(c);
    refresh();

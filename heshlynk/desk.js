@@ -1,3 +1,4 @@
+import {t as uiText} from './i18n.js';
 import {appAnswer,guideTopics,instantAnswer} from './help.js';
 const instant=q=>instantAnswer(q)||appAnswer(q);
 const pauses=new Map();
@@ -42,7 +43,7 @@ export function assistant({el,button,open,api,toast,cleanup,account}){
  const wrap=el('section','assist'),history=[],feed=el('div','assistFeed'),form=el('form','assistForm'),input=el('textarea');
  let pending,disposed=false,coolTimer;
  const intro=el('section','assistIntro'),starters=el('div','assistStarts');
- intro.append(el('h3','','How can I help?'),el('p','','Plan your day, work through a problem or get help with Heshlynk.'));
+ intro.append(el('h3','',uiText('How can I help?')),el('p','',uiText('Plan your day, work through a problem or get help with Heshlynk.')));
  for(const [label,prompt] of [
   ['Heshlynk guide','What can I do in Heshlynk?'],
   ['Quick maths','18% of 450'],
@@ -52,11 +53,11 @@ export function assistant({el,button,open,api,toast,cleanup,account}){
   ['Explain a concept','Explain a tricky topic with a simple example. The topic is '],
   ['Write a reply','Help me write a polite reply in my own words. The situation is '],
   ['Solve a problem','Help me work through this problem step by step. ']
- ])starters.append(button(label,()=>{input.value=prompt;input.oninput();if(instant(prompt))form.requestSubmit();else input.focus()},'assistChip'));
+ ])starters.append(button(label,()=>{input.value=instant(prompt)?prompt:uiText(prompt);input.oninput();if(instant(prompt))form.requestSubmit();else input.focus()},'assistChip'));
  intro.append(starters);feed.append(intro);
  const clear=button('New chat',reset,'plain'),meta=el('div','assistMeta');
  const info=button('Privacy',()=>{notice.hidden=!notice.hidden},'plain','shield');
- const notice=el('p','assistantPrivacy','Send shares your question and up to four prior Assistant exchanges with Cloudflare. Personal chats stay separate. Maths, conversions and the app guide work offline.');
+ const notice=el('p','assistantPrivacy',uiText('Send shares your question and up to four prior Assistant exchanges with Cloudflare. Personal chats stay separate. Maths, conversions and the app guide work offline.'));
  meta.append(info,clear);
  feed.setAttribute('role','log');feed.setAttribute('aria-live','polite');feed.tabIndex=0;
  input.maxLength=2000;input.rows=1;input.placeholder='Ask anything…';input.setAttribute('aria-label','Ask Heshlynk Assistant');
@@ -72,16 +73,16 @@ export function assistant({el,button,open,api,toast,cleanup,account}){
   const left=instant(input.value)?0:assistWait(account);
   send.disabled=!input.value.trim()||!!pending||left>0;
   if(left){
-   warning.textContent='Your question is here. Retry in '+waitText(left)+'.';
+   warning.textContent=uiText('Your question is here. Retry in ')+waitText(left)+'.';
    warning.dataset.wait='1';coolTimer=setTimeout(tick,Math.min(1000,left));
   }else if(warning.dataset.wait){warning.replaceChildren();delete warning.dataset.wait}
  }
- input.oninput=()=>{send.textContent='Send';warning.replaceChildren();tick()};
+ input.oninput=()=>{send.textContent=uiText('Send');warning.replaceChildren();tick()};
  input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&(innerWidth>740||e.ctrlKey||e.metaKey)){e.preventDefault();if(!send.disabled)form.requestSubmit()}};
  function reset(){
   pending?.abort();pending=null;history.length=0;feed.replaceChildren(intro);
   clear.hidden=true;notice.hidden=false;warning.replaceChildren();
-  input.disabled=false;input.value='';stop.hidden=true;send.hidden=false;send.textContent='Send';tick();input.focus();
+  input.disabled=false;input.value='';stop.hidden=true;send.hidden=false;send.textContent=uiText('Send');tick();input.focus();
  }
  function bubble(text,mine=false){
   const b=el('article',mine?'assistQuestion':'assistReply'),p=el('p','',text);b.append(p);
@@ -97,13 +98,13 @@ export function assistant({el,button,open,api,toast,cleanup,account}){
  }
  form.onsubmit=async event=>{
   event.preventDefault();
-  const ask=input.value.trim();send.textContent='Send';
+  const ask=input.value.trim();send.textContent=uiText('Send');
   if(!ask||pending)return;
   const local=instant(ask);
   if(local){
    warning.replaceChildren();intro.remove();clear.hidden=false;
    bubble(ask,true);const b=bubble(local);
-   b.prepend(el('small','assistSource',instantAnswer(ask)?'Calculated on this device':'Heshlynk guide · On this device'));
+   b.prepend(el('small','assistSource',instantAnswer(ask)?uiText('Calculated on this device'):uiText('Heshlynk guide · On this device')));
    if(local.startsWith('Heshlynk is a private')){
     const links=el('div','assistStarts');
     for(const title of guideTopics){
@@ -117,12 +118,12 @@ export function assistant({el,button,open,api,toast,cleanup,account}){
    input.value='';tick();feed.scrollTop=Math.max(0,b.offsetTop-12);return;
   }
   if(assistWait(account)){tick();return}
-  if(navigator.onLine===false){warning.textContent='Reconnect to send your question.';send.textContent='Retry';return}
+  if(navigator.onLine===false){warning.textContent=uiText('Reconnect to send your question.');send.textContent=uiText('Retry');return}
   const controller=new AbortController();pending=controller;
   warning.replaceChildren();intro.remove();notice.hidden=true;clear.hidden=false;
-  const q=bubble(ask,true),wait=el('p','assistWaiting','Thinking…');
+  const q=bubble(ask,true),wait=el('p','assistWaiting',uiText('Thinking…'));
   let timedOut=false;
-  const slow=setTimeout(()=>{wait.textContent='Still working. You can stop and keep your question.'},8000);
+  const slow=setTimeout(()=>{wait.textContent=uiText('Still working. You can stop and keep your question.')},8000);
   const timeout=setTimeout(()=>{timedOut=true;controller.abort()},55000);
   feed.append(wait);input.value='';input.disabled=true;send.hidden=true;stop.hidden=false;tick();feed.scrollTop=feed.scrollHeight;
   try{
@@ -134,9 +135,9 @@ export function assistant({el,button,open,api,toast,cleanup,account}){
    feed.scrollTop=Math.max(0,b.offsetTop-12);
   }catch(error){
    if(disposed||controller!==pending)return;
-   q.remove();wait.remove();input.value=ask;send.textContent='Retry';
+   q.remove();wait.remove();input.value=ask;send.textContent=uiText('Retry');
    if(!feed.childElementCount)feed.append(intro);
-   warning.textContent=timedOut?'Request timed out. Try again.':controller.signal.aborted?'Stopped. Your question is ready to edit.':'Could not get a reply. Try again.';
+   warning.textContent=timedOut?uiText('Request timed out. Try again.'):controller.signal.aborted?uiText('Stopped. Your question is ready to edit.'):uiText('Could not get a reply. Try again.');
   }finally{
    clearTimeout(slow);clearTimeout(timeout);
    if(controller===pending){pending=null;input.disabled=false;stop.hidden=true;send.hidden=false;tick();if(innerWidth>740)input.focus()}

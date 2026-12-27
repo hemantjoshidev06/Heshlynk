@@ -1,5 +1,5 @@
-/* Iris is the default. Existing palettes and Byte retain their own tokens. */
-html:root:not([data-mode=byte]):is([data-accent=iris],:not([data-accent])){
+/* Iris remains available as an opt-in accent. Existing palettes and Byte retain their own tokens. */
+html:root:not([data-mode=byte]):is([data-accent=iris]){
  --brand:#5545ce;
  & body{--accent:light-dark(#4b3bb8,#c3baff);--tint:light-dark(#e9e6ff,#302955)}
  &:not([data-mode=night]){

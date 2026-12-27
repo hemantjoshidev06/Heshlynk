@@ -6,6 +6,20 @@ A messenger for the web and Android. Write a message offline, schedule a time ca
 
 [**Open the web app**](https://heshlynk.heshlynk.workers.dev/) · [Android build](android/README.md) · [Technical guide](GUIDE.md) · [Domain migration](MIGRATION.md)
 
+## v57 · Language, inbox and Android 2.6
+
+Switch between English and Bahasa Indonesia on the sign-in page or under Settings → App language. The interface choice belongs to this device and changing it reloads the app. System uses Jade unless you chose an accent. Byte, Night (OLED) and System are the quick choices. Light and Dark remain under Appearance.
+
+All and Unread mix joined groups with direct chats, with pinned conversations first and then the latest activity. The Unread tab counts conversations. Individual rows show unread messages. Invitations remain under Groups. The server filters expired, hidden and inaccessible posts before computing activity.
+
+### Automatic translation
+
+In Settings → Automatic translation, select your writing and delivery languages and enable the pair. English, Hindi, Indonesian, German, Spanish and Nepali are selectable. The device must support the specific pair. A language pack may require an initial download. Translation is off initially and saved per account on this device. Choose Turn off in the same panel to disable it.
+
+New direct and group text is translated locally before encryption. The encrypted payload carries the original and translation together. Tap **Show original** to switch. Older clients see the translated text. Links, handles, line breaks, existing history and quoted references are preserved. Files and audio are not transcribed. Translation can make mistakes. If a pair is unavailable or the combined text is too large, cancel to keep the draft or explicitly send the original. Heshlynk does not send private text to an online translator or Assistant.
+
+Supported browsers use the [Translator API](https://developer.chrome.com/docs/ai/translator-api). Android build 26 adds a separate [on-device translator](https://developer.android.com/reference/android/view/translation/TranslationManager) for Android 12 and newer. Device providers and language availability vary. No extra runtime library, paid translation account, database migration or new secret is required. Deploy the updated Worker first, then the matching web assets and signed Android build. See [the translation brief](TRANSLATION-PROMPT.md).
+
 ## Class Board and full-screen groups
 
 Open Groups, choose a group and tap **Board**. Hold a message and choose **Add to Board** to save a deadline, note or announcement. A date is optional. Upcoming deadlines are sorted locally, with the nearest one first. The owner can switch between everyone and owner-only posting. The person who added an entry and the owner can remove it. There is one entry per source message and room for 100 entries per group.
@@ -19,11 +33,13 @@ Use **+** for photos, files and voice notes. The limit is 5 MiB and voice notes 
 1. Back up D1. After migration 0018, apply `drizzle/0019_group_media.sql` then `drizzle/0020_class_board.sql`. The local SQLite preview applies these in order automatically.
 2. Deploy the matching account Worker before the web client. Earlier cleanup code does not recognize group file references. Keep the new cleanup logic if rolling back the UI.
 3. Set `RESEND_API_KEY`, `MAIL_FROM` (verified sender) and an independent `OTP_SECRET` as Worker secrets to enable email verification. Replace the contact placeholder and review draft terms before public launch.
-4. Run `node assemble.mjs` and `node --test *checks.mjs`. No new native package or dependencies are needed on Android 2.5.
+4. Run `node assemble.mjs` and `node --test *checks.mjs`. The v56 group changes work on Android 2.5. Install 2.6 for native translation and Indonesian notification labels.
 
 Network sign-in delays still apply. After 12 recent failures across networks, email-enabled installations require a login-specific eight-digit code and the correct password. Send the code to the account email even when signing in by username. The server never returns the linked address in a challenge. With email disabled the temporary account limit stays in effect to prevent unrestricted distributed attempts. Sign-up checks the email code before disclosing a conflict and preserves the code for a different username.
 
-Mail requests are limited to three per address per ten minutes, 12 per address per UTC day, 60 per network per hour and 90 across the service per UTC day. Sign-up allows 100 attempts per network per hour. These limits count requests and are independent of any provider quotas.
+The default daily allowance is split into 60 sign-up emails and 30 for sign-in and recovery together. Sign-up requests are capped at 40 per IP per UTC day. Each pool independently limits requests to 60 per IP per hour, three per address per ten minutes and 12 per address per UTC day. Unknown accounts receive no sign-in or recovery emails and consume no global mail budget. The outward response is the same, including when account delivery fails. Network and address throttles still apply to both known and unknown addresses.
+
+Set integer Worker environment variables from [.env.example](.env.example) on the account Worker to change the limits. MAIL_SIGNUP_DAY and MAIL_ACCOUNT_DAY should fit within the mail provider's allowance together. Zero closes a rate-limit bucket. LOGIN_STEP_UP_FAILURES controls the threshold after a failed login. Provider delivery attempts consume budget even on error. Limits use existing quota rows. When changing limits mid-day, allow for earlier usage under the old shared counter.
 
 ## Finding conversations
 

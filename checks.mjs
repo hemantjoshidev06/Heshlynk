@@ -765,7 +765,7 @@ import {androidFiles,barHex} from './heshlynk/android.js';
 test('Android starts only the built-in WebView and never hands startup or errors to a browser',async()=>{
  const src=readFileSync('android/Launcher.java','utf8');
  const manifest=readFileSync('android/AndroidManifest.xml','utf8');
- assert.match(manifest,/android:versionCode="25"/);
+ assert.match(manifest,/android:versionCode="26"/);
  assert.match(manifest,/android.permission.INTERNET/);
  assert.match(manifest,/android:usesCleartextTraffic="false"/);
  assert.doesNotMatch(manifest,/CustomTabs|asset_statements|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE/);
@@ -1359,14 +1359,15 @@ test('Android release metadata matches the exact signed bytes and distinguishes 
  const get=path=>worker.fetch(new Request(origin+path),{DB});
  const {android}=await (await get('/release.json')).json();
  const apk=Buffer.from(await (await get('/Heshlynk.apk?v='+android.code)).arrayBuffer());
- assert.deepEqual(android,{code:25,version:'2.5',bytes:apk.length,sha256:createHash('sha256').update(apk).digest('hex')});
+ assert.deepEqual(android,{code:26,version:'2.6',bytes:apk.length,sha256:createHash('sha256').update(apk).digest('hex')});
  const ua='Mozilla/5.0 (Android) HeshlynkAndroid/2.1 HeshlynkBuild/21';
  assert.equal(androidUpdate('HeshlynkAndroid/1.8 HeshlynkBuild/18',android).inApp,true);
  assert.equal(androidUpdate(ua,android).available,true);
  assert.equal(androidUpdate('HeshlynkAndroid/2.2 HeshlynkBuild/22',android).available,true);
  assert.equal(androidUpdate('HeshlynkAndroid/2.3 HeshlynkBuild/23',android).available,true);
  assert.equal(androidUpdate('HeshlynkAndroid/2.4 HeshlynkBuild/24',android).available,true);
- assert.equal(androidUpdate('HeshlynkAndroid/2.5 HeshlynkBuild/25',android).available,false);
+ assert.equal(androidUpdate('HeshlynkAndroid/2.5 HeshlynkBuild/25',android).available,true);
+ assert.equal(androidUpdate('HeshlynkAndroid/2.6 HeshlynkBuild/26',android).available,false);
  assert.equal(androidUpdate(ua,{code:17,version:'1.7'}).available,false);
  const future=androidUpdate(ua,{code:22,version:'2.2'});
  assert.ok(future.available&&future.inApp);assert.equal(future.latest,'2.2');
@@ -2713,7 +2714,7 @@ test('distributed failures require both proof and a linked login code without re
 });
 test('sign-up verifies mailbox before disclosure, preserves a code on handle collision and separates campus quotas',async()=>{
  const a=await account('taken'),before=globalThis.fetch;
- const env={DB,MAIL_FROM:'test@example.test',RESEND_API_KEY:'test-key',OTP_SECRET:'test-only-'.repeat(5)};
+ const env={DB,MAIL_SIGNUP_IP_DAY:'60',MAIL_FROM:'test@example.test',RESEND_API_KEY:'test-key',OTP_SECRET:'test-only-'.repeat(5)};
  let otp;
  try{
   globalThis.fetch=async(url,init)=>{otp=JSON.parse(init.body).text.match(/\d{8}/)[0];return Response.json({})};
@@ -2847,7 +2848,7 @@ test('group object relay retains one encrypted copy, including at the 5 MiB boun
 test('shared network permits 100 registration attempts and daily email cap applies across networks',async()=>{
  for(let n=0;n<100;n++)await req('register',{email:'student@example.test',handle:'?'},null,400);
  await req('register',{email:'student@example.test',handle:'?'},null,429);
- const before=globalThis.fetch,env={DB,MAIL_FROM:'test@example.test',RESEND_API_KEY:'test-key',OTP_SECRET:'test-only-'.repeat(5)};
+ const before=globalThis.fetch,env={DB,MAIL_SIGNUP_IP_DAY:'60',MAIL_SIGNUP_DAY:'90',MAIL_FROM:'test@example.test',RESEND_API_KEY:'test-key',OTP_SECRET:'test-only-'.repeat(5)};
  try{
   globalThis.fetch=async()=>Response.json({});
   for(let i=0;i<91;i++){
@@ -2855,4 +2856,148 @@ test('shared network permits 100 registration attempts and daily email cap appli
    assert.equal(r.status,i===90?429:200);
   }
  }finally{globalThis.fetch=before}
+});
+
+import {inboxRows} from './heshlynk/inbox.js';
+import {inboxGroups} from './heshlynk/groups.js';
+import {translator,languages,translationToggle,originalText} from './heshlynk/translation.js';
+import {t as translateUI} from './heshlynk/i18n.js';
+
+test('sign-up exhaustion does not block reset or login and unknown accounts never consume their budget',async()=>{
+ const a=await account('mailuser'),before=globalThis.fetch,sent=[];
+ const env={MAIL_FROM:'test@example.test',RESEND_API_KEY:'test-key',OTP_SECRET:'fake-only-'.repeat(5),MAIL_SIGNUP_DAY:'1',MAIL_ACCOUNT_DAY:'2'};
+ try{
+  globalThis.fetch=async(url,init)=>{sent.push(JSON.parse(init.body));return Response.json({})};
+  await req('mailCode',{signup:true,email:'one@example.test'},null,200,env);
+  await req('mailCode',{signup:true,email:'two@example.test'},null,429,env);
+  for(const login of [true,false]){
+   const missing=await req('mailCode',{email:'unknown@example.test',login},null,200,env);
+   const known=await req('mailCode',{email:a.email,login},null,200,env);
+   assert.deepEqual(known,missing);
+  }
+  assert.deepEqual(sent.map(m=>m.to[0]),['one@example.test',a.email,a.email]);
+  assert.match(sent[1].subject,/login/);assert.match(sent[2].subject,/reset/);
+  assert.deepEqual(await req('mailCode',{email:a.email},null,200,env),await req('mailCode',{email:'unknown@example.test'},null,200,env));
+  assert.equal(sent.length,3);
+ }finally{globalThis.fetch=before}
+});
+test('default daily signup IP cap stops at 40 and does not consume a second network’s allowance',async()=>{
+ const env={DB,MAIL_FROM:'test@example.test',RESEND_API_KEY:'test-key',OTP_SECRET:'fake-only-'.repeat(5)},before=globalThis.fetch;
+ let sent=0;
+ try{
+  globalThis.fetch=async()=>{sent++;return Response.json({})};
+  for(let i=0;i<41;i++)await req('mailCode',{email:'u'+i+'@example.test',signup:true},null,i===40?429:200,env);
+  const r=await worker.fetch(new Request(origin+'/api',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','cf-connecting-ip':'192.0.2.15'},body:JSON.stringify({op:'mailCode',email:'another@example.test',signup:true})}),env);
+  assert.equal(r.status,200);assert.equal(sent,41);
+ }finally{globalThis.fetch=before}
+});
+test('mixed inbox decrypts joined group names, orders by activity, and reflects per-member hidden and unread state',async()=>{
+ const {a,b,room,group}=await classroomFixture();
+ const sync=async person=>(await req('sync',{groups:true,groupRows:true},person)).rooms;
+ const {seq}=await req('circleSend',await postBox(group,a,'class update'),a);
+ const entries=await sync(b);
+ const rows=await inboxGroups([...entries,{...entries[0],joined:0}],[],b,p=>channel(b,p));
+ assert.equal(rows.length,1);assert.equal(rows[0].name,'Seminar');assert.equal(rows[0].unread,1);
+ const now=rows[0].activity;
+ assert.ok(now>1000000000000);
+ const dm=[{id:'late',latest:now-1,unread:2},{id:'call',recentCall:now+1,unread:1}];
+ for(const view of [0,1])assert.deepEqual(inboxRows(dm,rows,view).map(p=>p.id),['call',room,'late']);
+ assert.equal(inboxRows([],rows,0,'semin').length,1);
+ assert.equal(inboxRows([],rows,0,'missing').length,0);
+ assert.equal(inboxRows([],rows,3).length,0);
+ await req('circleHide',{room,seq},b);
+ const after=await inboxGroups(await sync(b),rows,b,p=>channel(b,p));
+ assert.equal(after[0].unread,0);assert.equal(after[0].latest,null);
+ assert.equal(inboxRows([],after,1).length,0);assert.equal((await sync(a))[0].latest,seq);
+});
+test('on-device translation preserves links, original and quotes inside the encrypted group body',async()=>{
+ assert.deepEqual(Object.keys(languages).sort(),['de','en','es','hi','id','ne']);
+ const pair={from:'en',to:'id'},inputs=[];
+ const engine=translator({browser:()=>({availability:async()=> 'available',create:async opts=>{
+  assert.deepEqual(opts,{sourceLanguage:'en',targetLanguage:'id'});
+  return {translate:async s=>{inputs.push(s);return 'Selamat pagi'}};
+ }})});
+ await engine.check(pair);
+ const original='Good morning @alex\nhttps://example.test/a';
+ const value=await engine.convert({text:original,reply:{seq:1}},pair);
+ assert.equal(value.text,'Selamat pagi @alex\nhttps://example.test/a');
+ assert.deepEqual(inputs,['Good morning']);assert.equal(originalText(value),original);
+ const {a,b,room,group}=await classroomFixture();
+ const sealed=await postBox(group,a,value);
+ assert.ok(!JSON.stringify(sealed).includes('Good morning'));
+ await req('circleSend',sealed,a);
+ const post=(await req('circleHistory',{room},b)).data[0];
+ assert.deepEqual(await postContent(group,post),value);
+ const body={after(x){this.action=x}},button=(_,onclick)=>({onclick,setAttribute(){}});
+ translationToggle(value,body,button);
+ body.action.onclick();assert.equal(body.textContent,original);
+ body.action.onclick();assert.equal(body.textContent,value.text);
+ assert.deepEqual(await engine.convert(value,null),{text:value.text,reply:value.reply});
+ await assert.rejects(translator({browser:()=>null}).convert(value,pair));
+ const native=translator({native:()=>async(from,to,text)=>from+to+text});
+ assert.equal((await native.convert({text:'test'},pair)).text,'enidtest');
+});
+test('Indonesian and English interface labels do not alter unknown content',()=>{
+ assert.equal(translateUI('Settings','id'),'Pengaturan');
+ assert.equal(translateUI('Settings','en'),'Settings');
+ assert.equal(translateUI('Class Board','id'),'Papan kelas');
+ assert.equal(translateUI('Personal text','id'),'Personal text');
+ assert.equal(translateUI('constructor','id'),'constructor');
+});
+
+test('translation in a direct chat encrypts both texts and only the repaired pair is used after a device failure',async()=>{
+ const {a,b}=await pairUp();
+ const offers=[];
+ const pair={from:'en',to:'de'};
+ const engine=translator({browser:()=>({
+  availability:async options=>options.targetLanguage==='ne'?'unavailable':'available',
+  create:async options=>{
+   offers.push(options.targetLanguage);
+   return {translate:async text=>text==='Good evening'?'Guten Abend':''};
+  }
+ })});
+ await assert.rejects(engine.check({...pair,to:'ne'}));
+ await assert.rejects(engine.check({from:'de',to:'de'}));
+ const draft={text:'Good evening'};
+ await assert.rejects(engine.convert({text:'No result'},pair));
+ const value=await engine.convert(draft,pair);
+ assert.deepEqual(offers,['de']);
+ assert.deepEqual(draft,{text:'Good evening'});
+ const context='letter/'+a.id,body=await seal((await channel(a,b)).key,context,value);
+ await req('send',{peer:b.id,body},a);
+ const history=await req('history',{peer:a.id},b);
+ for(const text of ['Good evening','Guten Abend'])assert.equal(JSON.stringify(history).includes(text),false);
+ const received=await read((await channel(b,a)).key,context,history.data[0].body);
+ assert.deepEqual(received,{text:'Guten Abend',original:'Good evening',...pair});
+});
+test('mail code limits respect worker overrides and deferred account delivery hides errors',async()=>{
+ const a=await account('recovery'),before=globalThis.fetch,queue=[],seen=[];
+ const env={DB,MAIL_FROM:'test@example.test',RESEND_API_KEY:'test-key',OTP_SECRET:'fake-only-'.repeat(5),MAIL_ADDRESS_10MIN:'1',MAIL_SIGNUP_IP_DAY:'0'};
+ const submit=async email=>{
+  const res=await worker.fetch(new Request(origin+'/api',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({op:'mailCode',email})}),env,{waitUntil:p=>queue.push(p)});
+  return [res.status,await res.json()];
+ };
+ try{
+  globalThis.fetch=async(url,init)=>{seen.push(JSON.parse(init.body).to[0]);throw Error('Provider offline')};
+  await req('mailCode',{email:'new@example.test',signup:true},null,429,env);
+  const missing='unknown@example.test';
+  assert.deepEqual(await submit(a.email),await submit(missing));
+  await Promise.all(queue);assert.deepEqual(seen,[a.email]);
+  const limited=await submit(a.email);assert.equal(limited[0],429);
+  assert.equal((await submit(missing))[0],429);
+ }finally{globalThis.fetch=before}
+});
+
+test('background notification language is local, origin-checked and falls back to English',async()=>{
+ const events={},notices=[],prefs=new Map(),self={location:{origin},addEventListener:(name,fn)=>events[name]=fn,
+  registration:{pushManager:{getSubscription:async()=>null},showNotification:(title,n)=>notices.push(n.body)}};
+ const caches={open:async()=>({put:(k,v)=>prefs.set(k,v),match:async k=>prefs.get(k)?.clone()})};
+ runInNewContext(readFileSync('heshlynk/sw.js','utf8'),{self,caches,Response,importScripts:()=>{}});
+ let pending;
+ const waitUntil=p=>pending=p;
+ const notify=async()=>{events.push({waitUntil});await pending};
+ events.message({origin:'https://other.example',data:'ui:id',waitUntil});await notify();
+ events.message({origin,data:'ui:id',waitUntil});await pending;await notify();
+ events.message({origin,data:'ui:en',waitUntil});await pending;await notify();
+ assert.deepEqual(notices,['New activity in Heshlynk','Aktivitas baru di Heshlynk','New activity in Heshlynk']);
 });

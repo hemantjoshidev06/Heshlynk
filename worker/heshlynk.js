@@ -180,6 +180,11 @@ async function api(req,env,ctx,u){
  const defer=p=>ctx?.waitUntil?ctx.waitUntil(p.catch(()=>{})):p.catch(()=>{});
  if(Math.random()<.006)defer(cleanup(db,env.BUCKET));
  const mail=!!(env.RESEND_API_KEY&&env.MAIL_FROM);
+ // All email budgets are independent of the provider's own quota. Zero disables a bucket.
+ function cap(name,fallback){
+  const value=String(env[name]??'');
+  return /^\d{1,8}$/.test(value)?Number(value):fallback;
+ }
  async function mailDigest(key,code){
   assert(typeof env.OTP_SECRET==='string'&&env.OTP_SECRET.length>=32&&env.OTP_SECRET!==env.RESEND_API_KEY,'Email verification needs server configuration.',503);
   const secret=await crypto.subtle.importKey('raw',enc.encode(env.OTP_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign']);
@@ -191,7 +196,7 @@ async function api(req,env,ctx,u){
   const code=text(q.otp,12);
   check(/^\d{8}$/.test(code),'Enter the eight-digit code sent to your email.');
   const key=await mailID(email,purpose);
-  await limit('verify:'+key,6,600000);
+  await limit('verify:'+key,cap('MAIL_VERIFY_10MIN',6),600000);
   const digest=await mailDigest(key,code);
   const where=" FROM service_keys WHERE id=? AND json_extract(value,'$.until')>? AND json_extract(value,'$.digest')=?";
   const match=await one((reserve?'SELECT id':'DELETE')+where+(reserve?'':' RETURNING id'),key,t,digest);
@@ -201,18 +206,31 @@ async function api(req,env,ctx,u){
  if(op==='mailCode'||op==='recover'||op==='recoverFinish'){
   const email=text(q.email,254).toLowerCase(),ip=req.headers.get('cf-connecting-ip')||'local';
   check(/^[^\s@,<>]+@[^\s@,<>]+\.[^\s@,<>]+$/.test(email),'Enter a valid email.');
-  if(op!=='mailCode')await limit('rescue-ip:'+ip,18,600000);
+  if(op!=='mailCode')await limit('rescue-ip:'+ip,cap('RECOVERY_IP_10MIN',18),600000);
   if(op==='mailCode'){
    assert(mail,'Email delivery is unavailable.',503);
-   await limit('mail:'+email,3,600000);await limit('mail-ip:'+ip,60,3600000);
-   await limit('mail-day:'+email,12,day);await limit('mail-all',90,day);
-   const purpose=q.signup?'signup':q.login===true?'login':'reset',key=await mailID(email,purpose);
-   const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%100000000).padStart(8,'0');
-   await run('INSERT OR REPLACE INTO service_keys(id,value) VALUES(?,?)',key,JSON.stringify({until:t+600000,digest:await mailDigest(key,code)}));
-   const response=await fetch('https://api.resend.com/emails',{method:'POST',redirect:'manual',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({from:env.MAIL_FROM,to:[email],subject:'Heshlynk '+purpose+' code',text:'Your '+purpose+' code is '+code+'. It expires in 10 minutes. Never share this code. Ignore this email if you did not request it.'})});
-   assert(response.ok,'Unable to send verification email.',503);return {};
+   const signup=q.signup===true,kind=signup?'signup':'account';
+   const purpose=signup?'signup':q.login===true?'login':'reset',key=await mailID(email,purpose);
+   await limit('mail-ip:'+kind+':'+ip,cap('MAIL_IP_HOUR',60),3600000);
+   if(signup)await limit('mail-signup-ip:'+ip,cap('MAIL_SIGNUP_IP_DAY',40),day);
+   await limit('mail:'+kind+':'+email,cap('MAIL_ADDRESS_10MIN',3),600000);
+   await limit('mail-day:'+kind+':'+email,cap('MAIL_ADDRESS_DAY',12),day);
+   async function deliver(){
+    if(!signup&&!await one('SELECT 1 FROM members WHERE email=?',email))return;
+    await limit('mail-budget:'+kind,signup?cap('MAIL_SIGNUP_DAY',60):cap('MAIL_ACCOUNT_DAY',30),day);
+    const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%100000000).padStart(8,'0');
+    const digest=await mailDigest(key,code);
+    const response=await fetch('https://api.resend.com/emails',{method:'POST',redirect:'manual',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({from:env.MAIL_FROM,to:[email],subject:'Heshlynk '+purpose+' code',text:'Your '+purpose+' code is '+code+'. It expires in 10 minutes. Never share this code. Ignore this email if you did not request it.'})});
+    assert(response.ok,'Unable to send verification email.',503);
+    await run('INSERT OR REPLACE INTO service_keys(id,value) VALUES(?,?)',key,JSON.stringify({until:t+600000,digest}));
+   }
+   // Never reveal membership through provider failure, budget exhaustion or latency.
+   if(signup)await deliver();
+   else if(ctx?.waitUntil)defer(deliver());
+   else await deliver().catch(()=>{});
+   return {};
   }
-  await limit('recover:'+email,10,600000);
+  await limit('recover:'+email,cap('RECOVERY_ADDRESS_10MIN',10),600000);
   const row=await one('SELECT * FROM members WHERE email=?',email);
   const digest=await hash('recovery/'+q.proof);
   assert(cipher(q.proof,43)&&row?.rescue_hash&&same(row.rescue_hash,digest),'Check your email and recovery key.');
@@ -227,7 +245,7 @@ async function api(req,env,ctx,u){
  }
  if(['register','login','googleInfo'].includes(op)){
   const ip=req.headers.get('cf-connecting-ip')||'local';
-  if(op!=='register')await limit('login:'+ip,30);
+  if(op!=='register')await limit('login:'+ip,cap('LOGIN_IP_MINUTE',30));
   const g='grant:'+await hash(cookie(req,'oauth')||'none');
   const info=q.google&&JSON.parse((await one('SELECT value FROM service_keys WHERE id=?',g))?.value||'null');
   if(q.google)assert(info?.until>t,'Sign in with Google again.');
@@ -237,7 +255,7 @@ async function api(req,env,ctx,u){
   let row=aliasLogin?await one('SELECT * FROM members WHERE handle=?',text(q.handle,24).toLowerCase()):await one('SELECT * FROM members WHERE email=?',email);
   if(op==='googleInfo'){assert(info);return {email,exists:!!row,linked:row?.google===info.sub}}
   if(op==='register'){
-   await limit('signup:'+ip,100,3600000);
+   await limit('signup:'+ip,cap('SIGNUP_IP_HOUR',100),3600000);
    const id=random(15),handle=text(q.handle,24).toLowerCase();
    check(/^[a-z][a-z0-9_]{2,23}$/.test(handle)&&handle===q.handle,'Use 3–24 lowercase letters, numbers or underscores. Start with a letter.');
    const consume=mail&&!info?await verifyMail(email,'signup',true):null;
@@ -253,7 +271,7 @@ async function api(req,env,ctx,u){
    const account=row?.id||email||text(q.handle,24).toLowerCase();
    const globalKey='fail:'+await hash(account),networkKey='retry:'+await hash(account+':'+ip);
    const attempts=await all('SELECT bucket,count,expires FROM quotas WHERE bucket IN (?,?) AND expires>?',globalKey,networkKey,t);
-   const highRisk=attempts.some(a=>a.bucket===globalKey&&a.count>=12);
+   const highRisk=attempts.some(a=>a.bucket===globalKey&&a.count>=cap('LOGIN_STEP_UP_FAILURES',12));
    for(const a of attempts){
     // Never silently drop the distributed-attempt protection if mail is disabled.
     if(a.bucket===globalKey&&(!highRisk||mail))continue;
@@ -646,7 +664,10 @@ async function api(req,env,ctx,u){
    FROM calls c JOIN links l ON l.pair=c.pair WHERE (l.src=? OR l.dst=?) AND NOT EXISTS (SELECT 1 FROM sides WHERE blocked=1 AND ((owner=l.src AND peer=l.dst) OR (owner=l.dst AND peer=l.src))) ORDER BY c.at DESC LIMIT 50`,t-60000,id,id,id);
   const snapshot={me:self(me),contacts,calls};
   if(q.groups===true){
-   snapshot.groupNews=!!(await one(`SELECT 1 FROM circle_members m WHERE m.person=? AND (m.joined=0 OR
+   if(q.groupRows===true){
+    snapshot.rooms=await roomsForInbox();
+    snapshot.groupNews=snapshot.rooms.some(r=>!r.joined||r.unread);
+   }else snapshot.groupNews=!!(await one(`SELECT 1 FROM circle_members m WHERE m.person=? AND (m.joined=0 OR
     EXISTS(SELECT 1 FROM circle_posts p JOIN circles c ON c.id=p.room WHERE p.room=m.room AND NOT EXISTS(SELECT 1 FROM circle_hidden h WHERE h.room=p.room AND h.person=m.person AND h.seq=p.seq) AND p.seq>m.seen AND p.author<>?
      AND (p.expires IS NULL OR p.expires>?) AND (p.version=c.version OR EXISTS(
       SELECT 1 FROM circle_keys k WHERE k.room=m.room AND k.person=m.person AND k.version=p.version)))) LIMIT 1`,id,id,t));
@@ -682,7 +703,7 @@ async function api(req,env,ctx,u){
    ...boxes.map(b=>sql('INSERT INTO circle_members(room,person,envelope,joined) VALUES(?,?,?,?)',room,b.person,b.box,+(b.person===id)))]);
   return {room};
  }
- if(op==='circles'){
+ async function roomsForInbox(){
   const visible=`p.room=c.id AND (p.expires IS NULL OR p.expires>?)
    AND (p.version=c.version OR EXISTS(SELECT 1 FROM circle_keys k WHERE k.room=c.id AND k.person=m.person AND k.version=p.version))
    AND NOT EXISTS(SELECT 1 FROM circle_hidden h WHERE h.room=p.room AND h.person=m.person AND h.seq=p.seq)`;
@@ -690,15 +711,16 @@ async function api(req,env,ctx,u){
     CASE WHEN c.pending=1 THEN (SELECT id FROM members WHERE pub=c.creator_pub LIMIT 1) ELSE c.creator END issuer,
     CASE WHEN c.pending=1 THEN (SELECT handle FROM members WHERE pub=c.creator_pub LIMIT 1) ELSE u.handle END issuerHandle,
     c.title,c.ttl,c.version,c.roster,c.pending,c.board_owner_only ownerOnly,m.envelope,m.joined,m.seen,u.handle,
-    last.seq latest,
+    last.seq latest,coalesce(last.created,c.created) activity,
     (SELECT count(*) FROM circle_posts p WHERE ${visible} AND p.seq>m.seen AND p.author<>m.person) unread,
     (SELECT count(*) FROM circle_members WHERE room=c.id) total FROM circle_members m
     JOIN circles c ON c.id=m.room LEFT JOIN members u ON c.creator=u.id
     LEFT JOIN circle_posts last ON last.seq=(SELECT max(p.seq) FROM circle_posts p WHERE ${visible}) WHERE m.person=?
     AND NOT EXISTS(SELECT 1 FROM sides s WHERE s.blocked=1 AND ((s.owner=? AND s.peer=c.creator) OR (s.peer=? AND s.owner=c.creator)))
     ORDER BY coalesce(last.created,c.created) DESC`,t,t,id,id,id);
-  return {rooms};
+  return rooms;
  }
+ if(op==='circles')return {rooms:await roomsForInbox()};
  if(['boardPolicy','boardList','boardAdd','boardRemove','circleFile','circleAck','circleReact','circleJoin','circleLeave','circleSend','circleHistory','circleHide','circleEdit','circleDelete','circleTimer','circleRotate','circleRoster'].includes(op)){
   if(op==='circleHide'||op==='circleEdit'){
    check(typeof q.room==='string'&&/^[a-f0-9-]{36}$/.test(q.room)&&Number.isSafeInteger(q.seq)&&q.seq>0);
