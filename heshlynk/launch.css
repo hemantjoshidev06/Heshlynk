@@ -1,0 +1,209 @@
+/* Heshlynk. The custom chat palettes and Byte keep their own backgrounds. */
+html:root:not([data-mode=byte],[data-mode=night]){
+ --bg:light-dark(#edf3f1,#0c131b);
+ --card:light-dark(#fbfcfb,#121c26);
+ --surface:light-dark(#eff4f3,#1a2834);
+ --line:light-dark(#dbe7e4,#293845);
+ --ink:light-dark(#142d30,#eff6f8);
+ --mute:light-dark(#506768,#a4b7c3);
+}
+html:root:not([data-mode=byte]):is([data-accent=jade],:not([data-accent])){
+ --brand:#067667;
+ & body{--accent:light-dark(#006758,#75e2c7);--tint:light-dark(#ddf2ec,#163a39)}
+}
+html:root:not([data-mode=byte]) body{
+ font-family:"Segoe UI Variable Text","Segoe UI",Roboto,system-ui,sans-serif;
+ text-rendering:optimizeLegibility;
+}
+#gate{background:radial-gradient(ellipse at 8% 18%,light-dark(#cceae1,#112f32),transparent 62%),var(--bg)}
+#gate .entry{overflow:hidden;background:var(--card)}
+#gate .mast{
+ background:radial-gradient(ellipse at 20% 105%,#078572,transparent 59%),linear-gradient(145deg,#091e2b,#083c40 70%,#0b5252)
+}
+#gate .mast:before{inset:0;clip-path:none;background:url('/ribbon.svg') center 96%/142% 52% no-repeat;opacity:.8;transform:none}
+#gate .brand{letter-spacing:-.045em;font-weight:690}
+#gate .intro{width:100%}
+#gate .intro p{font-weight:600;letter-spacing:-.058em;line-height:1.12}
+#gate .intro em{color:#9ef1d8;letter-spacing:-.055em;line-height:1.15}
+#gate .sampleChat{gap:11px;margin-top:42px}
+#gate .sampleChat span:first-child{background:#153e42ed;box-shadow:0 6px 22px #04262726}
+#gate .sampleChat span:last-child{background:#0b383cf0;padding:5px 10px}
+#gate #privacy{background:#0734358c}
+#gate .login input:not([type=checkbox]){border:1px solid var(--line);border-radius:13px;background:var(--surface)}
+#gate .login input:focus{border-color:var(--accent)}
+#gate .login h1{font-weight:660}
+#gate #submit{background:linear-gradient(112deg,#087463,#04685e);font-weight:650}
+#gate #signup>a{font-size:.88rem;color:var(--accent);text-underline-offset:3px}
+@media(min-width:781px){
+ #gate .entry{width:min(100%,1090px);grid-template-columns:1fr 1.02fr}
+ #gate .intro p{font-size:clamp(2rem,3.85vw,3.38rem)}
+ #gate .intro em{font-size:clamp(2rem,3.6vw,3.12rem)}
+}
+@media(max-width:780px){
+ #gate .mast:before{background-size:100% 98%;background-position:100% 100%;opacity:.66;mask-image:linear-gradient(90deg,transparent 30%,#000 88%)}
+ #gate .entry{overflow:visible}
+ #gate .entryForm{position:relative}
+ #gate .intro p{font-size:clamp(1.85rem,7.8vw,2.55rem)}
+}
+@media(max-width:355px){#gate #privacy{font-size:.72rem;padding-inline:8px}}
+/* Contact identities remain consistent across different views and sort orders. */
+html:root:not([data-mode=byte]) body :is(#list,#modal,#welcome,#room,#call) .avatar[data-tone]:not(:has(img)),
+html:root:not([data-mode=byte]) body #list>.contact[data-person] .avatar[data-tone]:not(:has(img)){
+ border-radius:50%;font-weight:630;letter-spacing:-.025em;
+ background:color-mix(in srgb,var(--tone) 16%,var(--card));
+ color:color-mix(in srgb,var(--tone) 51%,var(--ink));
+}
+.avatar[data-tone="0"]{--tone:light-dark(#197a60,#54ebbd)}
+.avatar[data-tone="1"]{--tone:light-dark(#bf6542,#ffb183)}
+.avatar[data-tone="2"]{--tone:light-dark(#7454b9,#bc9fff)}
+.avatar[data-tone="3"]{--tone:light-dark(#176dbe,#7bbcff)}
+.avatar[data-tone="4"]{--tone:light-dark(#b64c70,#ff97b8)}
+.avatar[data-tone="5"]{--tone:light-dark(#20748e,#6ce0f5)}
+.avatar[data-tone="6"]{--tone:light-dark(#9a691b,#ffcc75)}
+.avatar[data-tone="7"]{--tone:light-dark(#497436,#b5df83)}
+#inboxSearch kbd{display:none}
+@media(hover:hover) and (min-width:920px){
+ html:root:not([data-mode=byte]) #inboxSearch:not(:focus-within) kbd{
+  display:block;white-space:nowrap;font:500 .75rem/1.6 system-ui;padding:1px 6px;border-radius:6px;border:1px solid var(--line)
+ }
+}
+html:root:not([data-mode=byte]){
+ &:not([data-mode=night]) aside{--head:color-mix(in srgb,var(--accent) 8%,var(--card));--wash:var(--head)}
+ & aside #inboxHead,& aside .pad{background:var(--head)}
+ & aside #inboxHead .brand{letter-spacing:-.047em}
+ & aside #inboxHead :is(#helper,#add){border-radius:14px}
+ & aside #inboxHead #helper{background:none}
+ & aside #tabs{gap:3px}
+ & aside #tabs button{font-weight:570;border-radius:13px;color:var(--mute)}
+ & aside #tabs button[aria-pressed=true]{background:var(--card);box-shadow:0 1px 4px #05292412;color:var(--accent);font-weight:675}
+ & #inboxSearch{border-radius:15px;background:var(--card);box-shadow:none}
+ & #list{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--mute) 22%,transparent) transparent}
+ & #list>.contact{min-height:74px;padding-inline:9px}
+ & #list>.contact .avatar{width:48px;height:48px;font-size:1rem}
+ & #list>.contact .grow strong{font-weight:610;font-size:1.015rem;letter-spacing:-.016em}
+ & #list>.contact .grow small{font-size:.907rem;margin-top:2px;line-height:1.42}
+ & #list>.contact .latest{font-size:.765rem;font-variant-numeric:tabular-nums}
+ & #list>.contact:not(.selected):has(+.contact:not(.selected)){background-image:none}
+ & #list>.contact:has(.count) :is(.grow strong,.grow small){color:var(--ink)}
+ & #list>.contact:has(.count) .grow strong{font-weight:700}
+ & #list>.contact:has(.count) .latest{color:var(--accent)}
+ & #list>.contact.selected{background:var(--tint);border-color:transparent;box-shadow:none}
+ & :is(#list .contact .count,#unreadChats:not(:empty),#tabs [aria-pressed=true] #unreadChats,#badge:not(:empty)){
+  background:var(--accent);color:light-dark(white,#092b28);font-weight:680;text-align:center
+ }
+ & #nav{background:var(--card);border-color:var(--line)}
+ & #nav button{color:var(--mute);font-weight:520}
+ & #nav button[aria-pressed=true]{color:var(--accent);font-weight:660;background:none}
+ & #nav button svg{height:30px;width:52px;padding:4px 15px;border-radius:16px}
+ & #nav button[aria-pressed=true] svg{background:var(--tint)}
+ & #alertInvite{background:var(--tint);border:0;border-radius:14px;margin:10px 12px 0}
+ & #alertInvite #enableNotices{font-size:.88rem;font-weight:560}
+ & #room>header{background:var(--card);border-color:color-mix(in srgb,var(--line) 72%,transparent)}
+ & #room>header button:not(#person,#back){border-radius:14px;background:none;color:var(--ink)}
+ & #room>header button:hover:not(#person){background:var(--tint)}
+ & #room #person .grow{overflow:hidden}
+ & #room #person strong{font-weight:650;letter-spacing:-.018em}
+ & #room #person .avatar{font-size:.94rem}
+ & #room #log>.bubble{line-height:1.45;box-shadow:0 1px 2px #0413200b}
+ & #room #log>.bubble .meta{font-size:.74rem;line-height:1.35}
+ & #room #log>.bubble:not(.mine):has(+.bubble:not(.mine)){border-bottom-left-radius:7px}
+ & #room #log>.bubble.mine:has(+.bubble.mine){border-bottom-right-radius:7px}
+ & #room #log>.bubble.mine+.bubble.mine{border-top-right-radius:7px}
+ & #room #log>.bubble:not(.mine)+.bubble:not(.mine){border-top-left-radius:7px}
+ & #room #log .date{font-weight:580;background:var(--card);box-shadow:none}
+ & #room #composer:focus-within{box-shadow:0 0 0 1px var(--line),0 4px 18px #061a2410}
+ & #room #composer :is(#mic,#send){border-radius:17px}
+ & #room #draft{max-height:min(25dvh,150px);field-sizing:content;flex-basis:0}
+ & #modal.settingsHome #content>.contact{border:0;background:linear-gradient(112deg,var(--tint),var(--card))}
+ & #modal.settingsHome #content .sectionTitle{color:var(--mute);font-weight:600;letter-spacing:.012em}
+ & #modal.settingsHome #content .line{font-weight:540}
+ & #modal .line svg{border-radius:13px}
+ & #shortcuts{box-shadow:0 12px 48px #051b2833}
+}
+html:root:not([data-mode=byte],[data-mode=night]) main[data-wall=plain] #room:not([data-palette]):has(>.paper[hidden]) #log{
+ background:radial-gradient(ellipse at 0 0,color-mix(in srgb,var(--accent) 6%,transparent),transparent 65%),var(--bg)
+}
+#person .verifiedBadge,.friendHero .verifiedBadge,.friendHero .nowOnline{color:var(--accent)}
+#content .friendHero small{margin:0 0 4px}
+@media(max-width:740px){
+ #room #chatFind{display:none}
+ html:root:not([data-mode=byte]) #room #composer:focus-within{box-shadow:none}
+ html:root:not([data-mode=byte]) #room #draft:focus-visible{outline-offset:-2px}
+ html:root:not([data-mode=byte]) #room>header{gap:1px}
+}
+/* Desktop home and Catch up */
+html:root:not([data-mode=byte]) #welcome{
+ background:radial-gradient(ellipse at 50% 44%,var(--card),transparent 72%),var(--bg);
+ overflow:auto;justify-content:safe center;gap:0;padding:32px 18px
+}
+#overview{width:min(100%,430px);margin:0 auto 10px;order:2}
+html:root:not([data-mode=byte]) #welcome>img{width:56px;height:56px;margin:0 0 15px}
+html:root:not([data-mode=byte]) #welcome h2{font-size:clamp(1.7rem,3vw,2.5rem);font-weight:630}
+html:root:not([data-mode=byte]) #welcome p{max-width:390px;color:var(--mute);margin:8px auto 22px}
+html:root:not([data-mode=byte]) #welcome #findUser{width:min(100%,430px);border-radius:16px}
+html:root:not([data-mode=byte]) #welcome #copyHandle{order:3}
+html:root:not([data-mode=byte]) #welcome>*{flex:none}
+.homeActions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.homeActions .outline{background:var(--card);border:1px solid var(--line);border-radius:16px;color:var(--ink)}
+.homeActions svg{color:var(--accent)}
+.resumeHead,.resumeRow{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left}
+.resumeHead{margin:22px 4px 8px;min-height:36px}
+.resumeHead .plain{min-height:36px;padding:4px 0;font-size:.89rem}
+.resumeList{border:1px solid var(--line);border-radius:20px;overflow:hidden;background:var(--card)}
+.resumeList .resumeRow{padding:12px 16px;border-radius:0;width:100%;color:var(--ink)}
+.resumeList .resumeRow+.resumeRow{border-top:1px solid var(--line)}
+.resumeList .resumeRow:hover,.resumeList .resumeRow:focus-visible{background:var(--tint);outline-offset:-3px}
+.resumeList .resumeRow .avatar{width:40px;height:40px;font-size:.92rem}
+.resumeList .resumeRow small{margin:1px 0 0}
+.resumeRow .grow{overflow:hidden;min-width:0}
+.resumeRow strong,.resumeRow small{display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.resumeRow time,.resumeRow small{font-weight:450;font-size:.84rem;color:var(--mute)}
+@media(prefers-reduced-motion:no-preference){
+ html:not([data-still]) .resumeList .resumeRow{transition:background-color .16s ease}
+ html:not([data-still]) #gate .mast:before{animation:threadEntry .28s ease-out}
+ @keyframes threadEntry{from{opacity:0;translate:0 8px}}
+}
+#content .memberLookup+.roster{max-height:min(44dvh,430px);overflow:auto;overscroll-behavior:contain;padding:6px;margin-top:10px;scrollbar-width:thin}
+#content .memberLookup+.roster:empty{display:none}
+#content .roster .memberChoice{display:flex;gap:12px;text-align:left;align-items:center;min-height:60px;padding:7px 10px;border:0;border-radius:12px}
+#content .roster .memberChoice .grow{min-width:0;flex:1}
+#content .roster .memberChoice .avatar{width:39px;height:39px;font-size:.92rem}
+#content .roster .memberChoice :is(strong,small){display:block;margin:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#content .roster .memberChoice strong{font-weight:620}
+#content .roster .memberChoice small{font-weight:430;color:var(--mute)}
+html:root #modal #content .roster .memberChoice:after{
+ content:"";flex:none;box-sizing:border-box;width:22px;height:22px;color:white;
+ border-radius:50%;border:1px solid var(--mute);mask:none;transform:none;rotate:none;margin:0;background:none
+}
+html:root #modal #content .roster .memberChoice[aria-pressed=true]:after{
+ content:"✓";display:grid;place-items:center;background:var(--brand);border:0;line-height:1;font-size:.84rem;opacity:1
+}
+html:root #modal.groupView #content .groupForm{margin:8px 0 0;gap:8px;align-items:flex-end}
+html:root #modal.groupView #content .groupForm textarea{
+ field-sizing:content;flex:1;min-width:0;min-height:46px;height:auto;max-height:min(24dvh,150px);
+ resize:none;padding:10px 15px;line-height:1.5;border-radius:20px;background:var(--card);margin:0
+}
+html:root #modal.groupView #content .groupForm button{
+ height:46px;min-height:46px;min-width:58px;border-radius:16px;padding:0 14px
+}
+html:root:not([data-mode=byte]) #modal.groupView .groupLog .bubble{
+ border-radius:19px 19px 19px 5px;background:var(--card);color:var(--ink);border:0;padding:10px 14px 8px
+}
+html:root:not([data-mode=byte]) #modal.groupView .groupLog .bubble.mine{
+ border-radius:19px 19px 5px 19px;background:var(--brand);color:white
+}
+html:root:not([data-mode=byte]) #modal.groupView .groupLog .bubble.mine :is(.tag,.meta){color:#fff;opacity:.93}
+html:root:not([data-mode=byte]) #modal.groupView .groupLog .bubble.mine .groupQuote{border-color:currentColor;background:#ffffff17}
+#modal.groupView .groupLog .meta{font-size:.755rem;margin-top:4px}
+html:root:not([data-mode=byte]) #modal.groupView #content .groupHeading>button{padding-inline:7px}
+#content .resumeList .resumeRow{min-height:64px}
+#content .resumeList .resumeRow small{margin:0}
+@media(max-height:570px){
+ #modal #content .memberLookup+.roster{max-height:36dvh}
+}
+:where(#log,.groupLog) blockquote[role=button]{cursor:pointer}
+:where(#log,.groupLog) blockquote[role=button]:focus-visible{outline:2px solid currentColor;outline-offset:1px}
+html:root body :is(#log,.groupLog) .bubble.quoteTarget{outline:2px solid var(--accent);outline-offset:3px}
+@media(prefers-reduced-motion:no-preference){
+ html:not([data-still]) .bubble.quoteTarget{animation:popSurface .18s ease-out}
+}

@@ -100,7 +100,74 @@ export function rotationBanner(node,send,pending,sending=false){
  send.disabled=!!pending||sending;
 }
 const timers=[[0,'Off'],[3600,'1 hour'],[86400,'1 day'],[604800,'7 days']];
-export function groups({reportAbuse,encryptionMark,messageSheet,confirmRemoval,clearSelection,me,contacts,crypt,api,el,open,button,toast,cleanup,showGroups,rotationIssues,reviewKey},start='list'){
+export function visibleGroupPost(node,{covered,bottom,height,now}){
+ if(covered||height<=0||bottom>12||!node?.content)return;
+ const {seq,expires}=node.post;
+ if(expires==null||expires>now)return seq;
+}
+// Only inspect the decrypted body of a visible post. Replies, sender labels,
+// ciphertext and placeholder text are deliberately outside the search index.
+export function groupMatches(nodes,query,now){
+ const clean=value=>value.trim().normalize('NFC').toLowerCase();
+ const needle=clean(query);
+ return needle?Array.from(nodes).filter(({content,post})=>content&&
+  (post.expires==null||post.expires>now)&&clean(content.text).includes(needle)):[];
+}
+export function groupSearch({log,top,el,button,older,now}){
+ const bar=el('section','groupSearch'),input=el('input'),status=el('small'),controls=el('div','groupSearchState');
+ const icon=(title,action,cls,svg)=>{
+  const b=button('',action,'plain '+cls,svg);b.title=title;b.setAttribute('aria-label',title);return b;
+ };
+ let hits=[],active,more=false,waiting=false;
+ function select(node,jump=true){
+  active?.classList.remove('groupHit');
+  active=node;
+  active?.classList.add('groupHit');
+  if(active&&jump)active.scrollIntoView({block:'center',inline:'nearest'});
+  const count=hits.length;
+  status.textContent=count?(hits.indexOf(active)+1)+' of '+count:more?'No matches here':'No matches';
+  previous.disabled=next.disabled=count<2;
+ }
+ function move(step){
+  if(hits.length)select(hits[(hits.indexOf(active)+step+hits.length)%hits.length]);
+ }
+ const previous=icon('Previous match',()=>move(-1),'groupPrevious','down');
+ const next=icon('Next match',()=>move(1),'groupNext','down');
+ const expand=button('Search earlier',async()=>{
+  if(waiting)return;
+  waiting=expand.disabled=true;
+  try{await older()}finally{waiting=expand.disabled=false}
+ },'plain');
+ function refresh(hasMore=more,olderPage=false){
+  more=hasMore;
+  if(bar.hidden)return;
+  const before=hits[0]?.post.seq;
+  hits=groupMatches(log.querySelectorAll('article[data-letter]'),input.value,now());
+  const earlierHit=olderPage&&hits.filter(n=>!before||n.post.seq<before).at(-1);
+  const focus=earlierHit||(hits.includes(active)?active:hits.at(-1));
+  select(focus,active!==focus);
+  controls.hidden=!input.value.trim();
+  expand.hidden=!more;
+ }
+ const close=icon('Close search',()=>{
+  input.value='';hits=[];select(null);bar.hidden=true;top.hidden=false;launch.focus({preventScroll:true});
+ },'groupSearchClose','back');
+ const launch=icon('Search group messages',()=>{
+  bar.hidden=false;top.hidden=true;refresh();input.focus({preventScroll:true});
+ },'groupFind','search');
+ input.type='search';input.placeholder='Search messages';input.autocomplete='off';input.spellcheck=false;
+ input.maxLength=2000;input.setAttribute('aria-label','Search group messages');
+ input.oninput=()=>{hits=[];select(null);refresh()};
+ input.onkeydown=e=>{
+  if(e.isComposing)return;
+  if(e.key==='Escape'){e.preventDefault();close.click()}
+  if(e.key==='Enter'){e.preventDefault();move(e.shiftKey?1:-1)}
+ };
+ status.setAttribute('role','status');controls.append(status,expand);
+ bar.hidden=true;bar.setAttribute('role','search');bar.append(close,input,previous,next,controls);top.append(launch);
+ return {bar,refresh,get engaged(){return !bar.hidden&&!!input.value.trim()}};
+}
+export function groups({avatar,reportAbuse,encryptionMark,messageSheet,confirmRemoval,clearSelection,me,contacts,crypt,api,el,open,button,toast,cleanup,showGroups,rotationIssues,reviewKey},start='list'){
  let dirty=false;
  const hint=text=>el('p','detail',text);
  function create(){
@@ -118,14 +185,37 @@ export function groups({reportAbuse,encryptionMark,messageSheet,confirmRemoval,c
    send.disabled=!name.value.trim()||selected.size<2||selected.size>11;
    title.textContent='Select 2–11 contacts · '+selected.size+' selected';
   }
-  for(const p of contacts.filter(p=>p.state==='friend')){
-   const b=button(p.name+' · @'+p.handle,()=>{
-    if(selected.has(p))selected.delete(p);else if(selected.size<11)selected.add(p);
+  const friends=contacts.filter(p=>p.state==='friend');
+  const search=el('input','memberLookup'),empty=hint('No contacts found.');
+  search.type='search';search.placeholder='Search contacts';search.setAttribute('aria-label','Search contacts');
+  search.autocomplete='off';search.hidden=friends.length<5;
+  for(const p of friends){
+   const b=button('',()=>{
+    if(selected.has(p))selected.delete(p);
+    else if(selected.size<11)selected.add(p);
+    else return toast('Choose up to 11 contacts.');
     b.setAttribute('aria-pressed',selected.has(p));update();
-   },'line');b.setAttribute('aria-pressed',false);people.append(b);
+   },'line memberChoice');
+   const copy=el('span','grow');
+   copy.append(el('strong','',p.name),el('small','','@'+p.handle));
+   if(avatar)b.append(avatar(p));
+   b.append(copy);
+   b.setAttribute('aria-pressed',false);people.append(b);
   }
+  empty.hidden=!!friends.length;
+  if(!friends.length)empty.textContent='Add at least two contacts to start a group.';
+  search.oninput=()=>{
+   const q=search.value.trim().toLowerCase().replace(/^@/,'');
+   let count=0;
+   friends.forEach((p,i)=>{
+    const hit=(p.name+' '+p.handle).toLowerCase().includes(q);
+    people.children[i].hidden=!hit;
+    if(hit)count++;
+   });
+   people.scrollTop=0;empty.hidden=count>0;
+  };
   name.oninput=update;update();
-  open('Create group',name,title,people,hint('People see the member list when they join, including invited usernames. Members can read earlier messages.'),send,button('Back to groups',()=>list(),'plain wide'));
+  open('Create group',name,title,search,people,empty,hint('People see the member list when they join, including invited usernames. Members can read earlier messages.'),send,button('Back to groups',()=>list(),'plain wide'));
  }
  function list(go){
   if(showGroups)return showGroups(go);
@@ -246,6 +336,8 @@ export function groups({reportAbuse,encryptionMark,messageSheet,confirmRemoval,c
   send.onpointerdown=e=>{if(document.activeElement===draft)e.preventDefault()};
   top.append(button('Groups',()=>list(),'plain','back'),button(room.name,()=>details(room,members),'plain','users'));
   const earlier=button('Earlier messages',()=>load(true),'plain wide');
+  let clockOffset=0;
+  const search=groupSearch({log,top,el,button,now:()=>Date.now()+clockOffset,older:()=>load(true)});
   const banner=el('div','securityNotice'),verify=button('Review security code',()=>reviewKey(verify.issue),'line');
   banner.setAttribute('role','status');verify.hidden=true;
   let frozen=!!room.pending,sending=false;
@@ -282,7 +374,7 @@ export function groups({reportAbuse,encryptionMark,messageSheet,confirmRemoval,c
    const more=async op=>{
     await api(op,{room:room.id,seq:post.seq});
     if(mode?.post.seq===post.seq)cancelMode();
-    node.remove();dirty=true;load();
+    node.remove();search.refresh();dirty=true;load();
    };
    const items=[];
    if(content){
@@ -307,28 +399,36 @@ export function groups({reportAbuse,encryptionMark,messageSheet,confirmRemoval,c
   const bubble=seq=>log.querySelector('[data-letter="'+seq+'"]');
   installSwipe(seq=>compose(bubble(seq)),seq=>menu(bubble(seq)),log);
   cancelMode();
-  form.append(draft,send);open('Group chat',top,banner,verify,log,info,contextBar,form);
+  form.append(draft,send);open('Group chat',top,search.bar,banner,verify,log,info,contextBar,form);
   const fetchOriginal=quoteLoader(async(seq,rev)=>{
    if(closed||revision!==rev)return;
-   const page=await api('circleHistory',{room:room.id,before:seq+1});
+   const page=await api('circleHistory',{room:room.id,before:seq+1,deferSeen:true});
    const post=page.data.find(p=>p.seq===seq);
    if(!post||closed||page.revision!==rev||revision!==rev)return;
    await oldKeys(room,page.keys,me,crypt);
    return {post,content:await postContent(room,post)};
   });
   const authorName=post=>post.author===me.id?'You':contacts.find(p=>p.id===post.author)?.name||'@'+post.handle;
-  const expiry=new Set();let revision,firstPaint=true,refreshing=false;
+  const expiry=new Set();let revision,firstPaint=true,refreshing=false,seen=room.seen||0;
   function resetLog(){
    for(const timer of expiry)clearTimeout(timer);
    if(log.querySelector('.messagePicked'))clearSelection();
-   expiry.clear();log.replaceChildren();latest=first=0;more=false;refreshing=true;
+   expiry.clear();log.replaceChildren();latest=first=0;more=false;refreshing=true;search.refresh(false);
   }
   async function load(older=false){
-   if(closed)return;if(fetching){again=true;return}
+   if(closed)return;if(fetching){if(older)again='earlier';else if(!again)again=true;return}
    fetching=true;
    try{
-    const page=await api('circleHistory',{room:room.id,...(older?{before:first}:{after:latest})});
+    const seenThrough=!older&&latest>seen&&visibleGroupPost(log.lastElementChild,{
+     covered:document.hidden||!document.hasFocus()||!log.isConnected||!log.closest('dialog[open]')||
+      !search.bar.hidden||!verify.hidden||document.documentElement.hasAttribute('data-covered')||
+      document.querySelector('dialog[open]:not(#modal),#call:not([hidden])'),
+     height:log.clientHeight,bottom:log.scrollHeight-log.scrollTop-log.clientHeight,now:Date.now()+clockOffset
+    });
+    const page=await api('circleHistory',{room:room.id,deferSeen:true,...(seenThrough>seen?{seenThrough}:{}),...(older?{before:first}:{after:latest})});
     if(closed)return;
+    if(seenThrough>seen)seen=seenThrough;
+    clockOffset=page.now-Date.now();
     frozen=!!page.pending;updateBanner();
     const {data,people}=page;
     if(page.version!==room.version||page.roster!==room.roster){
@@ -348,7 +448,7 @@ export function groups({reportAbuse,encryptionMark,messageSheet,confirmRemoval,c
      const b=el('article','bubble'+(mine?' mine':''));
      b.dataset.letter=post.seq;b.post=post;
      try{b.content=await postContent(room,post)}catch{}
-     b.append(el('small','tag',mine?'You':'@'+post.handle));
+     b.append(el('small','tag',authorName(post)));
      if(b.content?.reply)b.append(el('blockquote','groupQuote',unavailable));
      b.append(el('div','body',b.content?.text??'Cannot decrypt this message.'),el('small','meta',(post.edited?'edited · ':'')+new Date(post.created).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})));
      if(post.expires){
@@ -356,7 +456,7 @@ export function groups({reportAbuse,encryptionMark,messageSheet,confirmRemoval,c
       const timer=setTimeout(()=>{
        if(b.classList.contains('messagePicked'))clearSelection();
        if(mode?.post.seq===post.seq)cancelMode();
-       b.remove();expiry.delete(timer);
+       b.remove();expiry.delete(timer);search.refresh();
       },Math.max(0,post.expires-page.now));expiry.add(timer);
      }
      const actions=button('',()=>menu(b),'msgMenu','more');
@@ -384,19 +484,20 @@ export function groups({reportAbuse,encryptionMark,messageSheet,confirmRemoval,c
        if(closed||!block.isConnected||revision!==rev)return;
        const bottom=log.scrollHeight-log.scrollTop-log.clientHeight<60;
        const height=log.scrollHeight;
-       paintQuote(block,result,el);
+       paintQuote(block,result,el,log,b.content.reply.seq);
        if(older&&block.getBoundingClientRect().bottom<log.getBoundingClientRect().top)log.scrollTop+=log.scrollHeight-height;
-       else if(bottom)log.scrollTop=log.scrollHeight;
+       else if(bottom&&!search.engaged)log.scrollTop=log.scrollHeight;
       });
      }
     }
     if(more&&!earlier.isConnected)log.prepend(earlier);
-    if(older)log.scrollTop=log.scrollHeight-end;else if(near)log.scrollTop=log.scrollHeight;
+    if(older)log.scrollTop=log.scrollHeight-end;else if(near&&!search.engaged)log.scrollTop=log.scrollHeight;
+    if(nodes.length||older||!latest)search.refresh(more,older);
     if(firstPaint){revealThread(log);firstPaint=false}
     refreshing=false;
     info.textContent=latest||frozen?'':'Start the conversation';
    }catch(e){if(e.status===403){resetLog();draft.disabled=true;send.disabled=true}if(e.issue)updateBanner(e.issue);info.textContent=e.message}
-   finally{fetching=false;if(again&&!closed){again=false;load()}}
+   finally{fetching=false;if(again&&!closed){const prior=again==='earlier'&&more;again=false;load(prior)}}
   }
   form.onsubmit=async e=>{
    e.preventDefault();const value=draft.value.trim();if(!value||send.disabled)return;

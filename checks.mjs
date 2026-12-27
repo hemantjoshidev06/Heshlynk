@@ -2572,3 +2572,53 @@ test('a text marker cannot put a ringing phone back into a 20 second wait',async
  assert.equal(frame.ring,call.id);assert.equal(frame.quiet,false);
  assert.ok(Date.now()-start<3900);
 });
+test('deferred group reads acknowledge only the rendered page while legacy clients still mark reads',async()=>{
+ const {a,b}=await pairUp(),c=await account('cedar');
+ await req('request',{peer:c.id},a);await req('respond',{peer:a.id,accept:true},c);
+ const plan=await createCircle('Study',[a,b,c],p=>channel(a,p)),{room}=plan;
+ await req('circleCreate',plan,a);await req('circleJoin',{room},b);
+ const list=async u=>(await req('circles',{},u)).rooms[0];
+ const owner=await unlockRoom(await list(a),a,p=>channel(a,p));
+ const send=async text=>(await req('circleSend',await postBox(owner,a,text),a)).seq;
+ const poll=(params={})=>req('circleHistory',{room,deferSeen:true,...params},b);
+ const first=await send('first');
+ assert.equal((await poll()).data[0].seq,first);
+ assert.equal((await list(b)).unread,1);
+ const next=await send('while scrolled up');
+ assert.equal((await poll({after:first,seenThrough:first})).data[0].seq,next);
+ assert.equal((await list(b)).seen,first);
+ assert.equal((await list(b)).unread,1);
+ await poll({before:next+1});
+ assert.equal((await req('sync',{groups:true},b)).groupNews,true);
+ await poll({after:next,seenThrough:next});
+ await poll({seenThrough:first});
+ assert.equal((await list(b)).seen,next);
+ assert.equal((await req('sync',{groups:true},b)).groupNews,false);
+ const latest=await send('legacy');
+ await req('circleHistory',{room},b);
+ assert.equal((await list(b)).seen,latest);
+});
+test('group read receipts reject bad values and cannot advance past unavailable posts',async()=>{
+ const {a,b}=await pairUp(),c=await account('cedar'),d=await account('spruce');
+ await req('request',{peer:c.id},a);await req('respond',{peer:a.id,accept:true},c);
+ const create=async title=>{
+  const plan=await createCircle(title,[a,b,c],p=>channel(a,p)),{room}=plan;
+  await req('circleCreate',plan,a);await req('circleJoin',{room},b);
+  return unlockRoom((await req('circles',{},a)).rooms.find(x=>x.id===room),a,p=>channel(a,p));
+ };
+ const one=await create('Study'),two=await create('Friends'),room=one.id;
+ const send=async owner=>(await req('circleSend',await postBox(owner,a,'example'),a)).seq;
+ const first=await send(one),hidden=await send(one),expired=await send(one),missingKey=await send(one),different=await send(two);
+ const params={room,deferSeen:true,seenThrough:first};
+ await req('circleHistory',params,undefined,401);
+ for(const person of [c,d])await req('circleHistory',params,person,403);
+ for(const bad of [{deferSeen:'true'},{deferSeen:false},{seenThrough:0},{seenThrough:1.5},{seenThrough:String(first)}])
+  await req('circleHistory',{...params,...bad},b,400);
+ await req('circleHide',{room,seq:hidden},b);
+ await DB.prepare('UPDATE circle_posts SET expires=1 WHERE seq=?').bind(expired).run();
+ await DB.prepare('UPDATE circle_posts SET version=42 WHERE seq=?').bind(missingKey).run();
+ for(const seenThrough of [hidden,expired,missingKey,different,different+500])
+  await req('circleHistory',{...params,seenThrough},b);
+ const row=(await req('circles',{},b)).rooms.find(x=>x.id===room);
+ assert.equal(row.seen,0);assert.equal(row.unread,1);
+});

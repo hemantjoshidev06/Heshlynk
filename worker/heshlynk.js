@@ -726,12 +726,12 @@ async function api(req,env,ctx,u){
   assert(!conflict,'A blocked contact is in this group. You can leave the group.');
   if(op==='circleJoin'){await run('UPDATE circle_members SET joined=1 WHERE room=? AND person=?',room,id);return {}}
   assert(seat.joined,'Accept the invitation first.');
-  if(op==='circleHide'||op==='circleEdit'){
-   const source=`FROM circle_posts p JOIN circles c ON c.id=p.room
+  const source=`FROM circle_posts p JOIN circles c ON c.id=p.room
     JOIN circle_members m ON m.room=p.room AND m.person=? AND m.joined=1
     WHERE p.room=? AND p.seq=? AND (p.expires IS NULL OR p.expires>?)
     AND (p.version=c.version OR EXISTS(SELECT 1 FROM circle_keys k WHERE k.room=m.room AND k.person=m.person AND k.version=p.version))
     AND NOT EXISTS(SELECT 1 FROM circle_hidden h WHERE h.room=p.room AND h.person=m.person AND h.seq=p.seq)`;
+  if(op==='circleHide'||op==='circleEdit'){
    const args=[id,room,q.seq,t];
    if(op==='circleHide')assert(await one('INSERT INTO circle_hidden(room,person,seq) SELECT p.room,m.person,p.seq '+source+' RETURNING seq',...args),'Message unavailable.');
    else assert(await one('UPDATE circle_posts SET body=?,edited=? WHERE author=? AND version=? AND seq IN (SELECT p.seq '+source+' AND c.pending=0) RETURNING seq',q.body,t,id,q.version,...args),'You can only edit your own available messages.');
@@ -747,6 +747,8 @@ async function api(req,env,ctx,u){
    const posted=await one('SELECT seq FROM circle_posts WHERE room=? AND author=? AND nonce=?',room,id,q.nonce);
    assert(posted,seat.pending?'Waiting for the group owner to refresh encryption.':'Group key changed. Try sending again.',409);return posted;
   }
+  check(q.deferSeen===undefined||typeof q.deferSeen==='boolean');
+  if(q.seenThrough!==undefined)check(q.deferSeen===true&&q.room===room&&Number.isSafeInteger(q.seenThrough)&&q.seenThrough>0);
   const before=Number.isSafeInteger(q.before)?q.before:Number.MAX_SAFE_INTEGER;
   const after=Number.isSafeInteger(q.after)?q.after:0;
   const data=await all(`SELECT p.seq,p.body,p.created,p.nonce,p.author,p.version,p.edited,p.expires,u.handle FROM circle_posts p
@@ -756,7 +758,11 @@ async function api(req,env,ctx,u){
     EXISTS(SELECT 1 FROM circle_keys k WHERE k.room=m.room AND k.person=m.person AND k.version=p.version))
    ORDER BY p.seq `+(after?'ASC':'DESC')+' LIMIT 40',id,room,before,after,t,seat.version);
   if(after)data.reverse();
-  if(data.length&&!q.before)await run('UPDATE circle_members SET seen=max(seen,?) WHERE room=? AND person=?',data[0].seq,room,id);
+  // New clients acknowledge an already displayed post, never the unread page
+  // returned by this poll. A stale acknowledgment after deletion is a no-op.
+  const seen=q.deferSeen?q.seenThrough:!q.before&&data[0]?.seq;
+  if(seen)await run('UPDATE circle_members SET seen=? WHERE room=? AND person=? AND joined=1 AND seen<? AND EXISTS(SELECT 1 '+source+')',
+   seen,room,id,seen,id,room,seen,t);
   const versions=[...new Set(data.map(p=>p.version).filter(v=>v!==seat.version))];
   const keys=versions.length?await all('SELECT version,pub,envelope,(SELECT id FROM members WHERE pub=k.pub LIMIT 1) issuer,(SELECT handle FROM members WHERE pub=k.pub LIMIT 1) issuerHandle FROM circle_keys k WHERE room=? AND person=? AND version IN (SELECT value FROM json_each(?))',room,id,JSON.stringify(versions)):[];
   return {data,keys,people:after?undefined:await people(),...seat,now:t};

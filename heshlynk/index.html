@@ -4,7 +4,8 @@
 <meta name="hesh-build" content="__HESH_BUILD__"><title>Heshlynk</title><meta name="theme-color" content="#087564">
 <link rel="icon" href="/mark.svg"><link rel="apple-touch-icon" href="/192.png">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/byte.css"><link rel="stylesheet" href="/refresh.css"><link rel="stylesheet" href="/default.css"><link rel="stylesheet" href="/interactions.css"><link rel="stylesheet" href="/extras.css"><link rel="stylesheet" href="/relay.css"><link rel="stylesheet" href="/finish.css"><link rel="stylesheet" href="/polish.css">
-<link rel="stylesheet" href="/inbox.css">
+<link rel="stylesheet" href="/inbox.css"><link rel="stylesheet" href="/launch.css">
+<link rel="stylesheet" href="/composer-emoji.css"><link rel="stylesheet" href="/group-search.css">
 <script type="module" src="/app.js"></script></head><body>
 <div id="launch" aria-hidden="true"><img alt="" src="/mark.svg" width="52" height="52"></div>
 <div id="gate">
@@ -12,7 +13,7 @@
 <header class="mast">
 <div class="brand"><img src="/mark.svg" alt="">Heshlynk</div>
 <div class="intro"><p>Private chats.<br><em>Shared moments.</em></p>
-<div class="sampleChat" aria-hidden="true"><span>Remember our first day?</span><span>How could I forget?</span><span><i data-i="clock"></i>Time capsule · Opens next year</span></div></div>
+<div class="sampleChat" aria-hidden="true"><span>Where do you see us in a year?</span><span>Let’s ask our future selves.</span><span><i data-i="clock"></i>Time capsule · Opens in one year</span></div></div>
 <button id="privacy" class="plain"><i data-i="shield"></i>How privacy works</button>
 </header>
 <div class="entryForm">
@@ -53,7 +54,7 @@
 </header>
 <div class="pad">
 <div class="row" id="byteHeading"><h1 id="page">Chats</h1><button id="groups" title="Groups" data-i="users">Groups</button></div>
-<label class="search" id="inboxSearch"><i data-i="search"></i><input id="filter" type="search" aria-label="Filter chats" placeholder="Search chats" enterkeyhint="search" autocomplete="off"></label>
+<label class="search" id="inboxSearch"><i data-i="search"></i><input id="filter" type="search" aria-label="Filter chats" placeholder="Search chats" enterkeyhint="search" autocomplete="off" aria-keyshortcuts="Control+k Meta+k"><kbd aria-hidden="true">Ctrl K</kbd></label>
 <nav id="tabs" aria-label="Chat filters"><button data-view="0">All</button><button data-view="1">Unread<span id="unreadChats"></span></button><button data-view="2">Favorites</button><button data-view="3">Archived</button><button id="lists" data-i="lists" aria-haspopup="dialog" title="Chat lists">Lists</button></nav>
 <div id="activeList" hidden><span></span><small id="listCount"></small><button id="editList" title="Edit list" data-i="ink"></button><button id="clearList" title="Show all chats" data-i="returnPage">All chats</button></div>
 </div>
@@ -61,11 +62,12 @@
 <nav id="nav" aria-label="Main"><button data-i="chat">Chats</button><button data-i="users">Contacts<span id="badge"></span></button><button data-i="phone">Calls</button><button id="profileTab" data-i="profile">Profile</button></nav>
 </aside>
 <section id="workspace">
-<div id="welcome"><img alt="" src="/mark.svg"><h2>Heshlynk</h2><p>Choose a chat or find someone by username.</p><div id="shortlist" hidden></div><button id="findUser" class="outline"><i data-i="users"></i>Find someone</button><button id="copyHandle" class="plain"><i data-i="copy"></i>Copy my username</button></div>
+<div id="welcome"><img alt="" src="/mark.svg"><h2>Heshlynk</h2><p>Choose a chat or find someone by username.</p><section id="overview" hidden aria-label="Your inbox"></section><div id="shortlist" hidden></div><button id="findUser" class="outline"><i data-i="users"></i>Find someone</button><button id="copyHandle" class="plain"><i data-i="copy"></i>Copy my username</button></div>
 <section hidden id="room">
 <div class="paper" hidden><img alt=""></div>
 <header><button id="back" data-i="back" title="Chats"></button>
 <button id="person" class="grow" title="Contact details"></button>
+<button id="chatFind" data-i="search" title="Search messages" aria-keyshortcuts="Control+f Meta+f"></button>
 <button id="voiceCall" data-i="phone" title="Voice call"></button>
 <button id="videoCall" data-i="video" title="Video call"></button>
 <button id="more" data-i="more" title="Chat settings"></button>
@@ -93,6 +95,7 @@
 </section></section>
 </main>
 <dialog id="shortcuts" aria-label="Inbox shortcuts">
+<button id="catchUp"><i data-i="checklist"></i>Catch up</button>
 <button id="newGroup"><i data-i="users"></i>New group</button>
 <button id="scanContact"><i data-i="qr"></i>Scan QR</button>
 <button id="shareCode"><i data-i="profile"></i>My QR</button>

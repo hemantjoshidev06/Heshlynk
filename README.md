@@ -6,6 +6,15 @@ A messenger for the web and Android. Write a message offline, schedule a time ca
 
 [**Open the web app**](https://heshlynk.heshlynk.workers.dev/) · [Android build](android/README.md) · [Technical guide](GUIDE.md) · [Domain migration](MIGRATION.md)
 
+## Finding conversations
+
+- Open **Catch up** from the inbox menu to see unread direct chats, drafts and Reply later together. Locked, hidden and archived chats are excluded. The desktop home screen shows up to three suggestions.
+- Press Ctrl+K or Cmd+K in the inbox and type a name. Enter opens the first matching chat. Press Ctrl+F or Cmd+F inside a direct chat to search its history.
+- Use the smile button to search emoji and insert one at the cursor. Select a reply quote to jump to the original if it is loaded.
+- Open a group and tap search. Results come from decrypted messages on this device. **Search earlier** loads the previous page. No search query is sent to the server.
+
+Deploy the Worker before the web assets. The new group client defers its read acknowledgment until a decrypted message is visible at the bottom of a focused conversation. Older clients continue to use the previous behavior. No new database migration, secret or Android build is required for this update.
+
 ## What happens when the network drops?
 
 The outbox saves pending messages on the sending device. When connectivity returns, it retries with the same message ID to prevent duplicates. The recipient can read the message once it reaches the server and their device reconnects.

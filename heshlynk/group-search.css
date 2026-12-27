@@ -1,0 +1,15 @@
+#modal.groupView .groupHeading{gap:4px}
+#modal.groupView .groupHeading>button:nth-child(2){flex:1;overflow:hidden;white-space:nowrap;justify-content:flex-start;mask-image:linear-gradient(to left,transparent,#000 14px)}
+#modal.groupView .groupSearch{display:grid;grid-template-columns:42px minmax(0,1fr) 42px 42px;gap:3px;align-items:center;flex:none;margin:0 0 6px}
+#modal.groupView .groupSearch input{margin:0;padding:8px 12px;background:var(--card);font-size:1rem;min-height:42px;border-radius:14px}
+#modal.groupView :is(.groupFind,.groupSearch>button){width:42px;min-height:42px;padding:0;flex:none;border-radius:50%}
+#modal.groupView .groupFind{background:var(--tint)}
+#modal.groupView .groupPrevious svg{transform:rotate(180deg)}
+#modal.groupView .groupSearch button:disabled{cursor:default;opacity:.45}
+#modal.groupView .groupSearchState{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;padding-inline-start:8px;font-variant-numeric:tabular-nums;min-height:32px}
+#modal.groupView .groupSearchState button{font-size:.88rem;min-height:38px}
+#modal.groupView .groupLog .bubble.groupHit{outline:2px solid var(--accent);outline-offset:2px;scroll-margin:10px}
+#modal.groupView .groupLog .groupHit .body{font-weight:600}
+@media(prefers-reduced-motion:no-preference){
+ html:not([data-still]) #modal.groupView .groupSearch{animation:intoRow .18s ease-out}
+}

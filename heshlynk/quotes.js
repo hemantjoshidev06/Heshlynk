@@ -37,14 +37,38 @@ export function quoteLoader(load){
   return pending.get(key);
  };
 }
-export function paintQuote(block,quote,el){
+// Only link a validated quote to a bubble already present in this conversation.
+export function paintQuote(block,quote,el,log,id){
  clearTimeout(block.expiry);
+ function unlink(){
+  block.onclick=block.onkeydown=null;
+  for(const key of ['tabindex','role','title'])block.removeAttribute?.(key);
+ }
+ unlink();
  if(!quote||quote.expires&&quote.expires<=Date.now()){block.textContent=unavailable;return}
+ if(log&&validRef(id)){
+  const original=()=>log.querySelector('article[data-letter="'+id+'"]');
+  if(original()){
+   const jump=()=>{
+    const target=original();
+    if(!target||quote.expires&&quote.expires<=Date.now()){unlink();return}
+    target.scrollIntoView({block:'center',inline:'nearest'});
+    target.classList.add('quoteTarget');
+    clearTimeout(target.flashTimer);
+    target.flashTimer=setTimeout(()=>target.classList.remove('quoteTarget'),1250);
+   };
+   block.setAttribute('role','button');block.tabIndex=0;block.title='Jump to original';
+   block.onclick=jump;
+   block.onkeydown=e=>{
+    if(e.key==='Enter'||e.key===' '){e.preventDefault();jump()}
+   };
+  }
+ }
  block.replaceChildren(el('strong','',quote.name),el('span','',quote.text));
  if(quote.expires){
   const expire=()=>{
    const delay=quote.expires-Date.now();
-   if(delay<=0)block.textContent=unavailable;
+   if(delay<=0){unlink();block.textContent=unavailable}
    else block.expiry=setTimeout(expire,Math.min(delay,2147483647));
   };
   expire();
