@@ -2,7 +2,9 @@ import {paintPixels} from './pixels.js';
 import {composerEmoji} from './composer-emoji.js';
 import {originalText} from './translation.js';
 import {t,language} from './i18n.js';
+import {chatDate} from './overview.js';
 const uiLocale=language==='id'?'id-ID':undefined;
+const messageTime=new Intl.DateTimeFormat(uiLocale,{hour:'2-digit',minute:'2-digit'}).format;
 import {classBoard,groupFiles,roomReactions,sealAttachment} from './classroom.js';
 import {arrive,revealThread,reveal} from './motion.js';
 import {validRef,legacyQuote,paintQuote,quoteLoader,quoteText,unavailable} from './quotes.js';
@@ -416,7 +418,7 @@ export function groups({activePair,translationPanel,makeView,translated=async da
     await api(op,{room:room.id,seq:post.seq});
     if(mode?.post.seq===post.seq)cancelMode();
     node.dispose?.();if(post.media)files.forget(post.seq);
-    node.remove();search.refresh();dirty=true;load();
+    node.remove();syncDates();search.refresh();dirty=true;load();
    };
    const items=[];
    if(content){
@@ -438,6 +440,20 @@ export function groups({activePair,translationPanel,makeView,translated=async da
    if(mine)items.push(['delete','Delete for everyone','trash',()=>confirmRemoval(node,()=>more('circleDelete'),true)]);
    if(!mine)items.push(['report','Report','shield',()=>reportAbuse('group',room.id,room.name,content?.text&&!post.media?{id:post.seq,text:content.text}:undefined)]);
    messageSheet(node,'Group message',items,content&&!frozen?[reactions.picker(node)]:[]);
+  }
+  // A page boundary or a deleted post can move the first bubble of a day.
+  function syncDates(){
+   const unused=new Set(log.querySelectorAll(':scope > .date')),now=Date.now();
+   let previous='';
+   for(const b of log.querySelectorAll('article[data-letter]')){
+    const at=b.post.created,key=new Date(at).toDateString();
+    if(key===previous)continue;
+    const label=b.previousElementSibling;
+    if(unused.has(label)&&new Date(label.chatTime).toDateString()===key)unused.delete(label);
+    else b.before(chatDate(el,at,now));
+    previous=key;
+   }
+   for(const label of unused)label.remove();
   }
   const bubble=seq=>log.querySelector('[data-letter="'+seq+'"]');
   installSwipe(seq=>compose(bubble(seq)),seq=>menu(bubble(seq)),log);
@@ -540,14 +556,14 @@ export function groups({activePair,translationPanel,makeView,translated=async da
      if(b.content?.file)files.render(b);
      const body=el('div','body',b.content?.text??t('Cannot decrypt this message.'));
      body.hidden=!!b.content?.file&&!b.content.file.caption;
-     b.append(body,el('small','meta',(post.edited?t('edited')+' · ':'')+new Date(post.created).toLocaleString(uiLocale,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})));
+     b.append(body,el('small','meta',(post.edited?t('edited')+' · ':'')+messageTime(post.created)));
      if(b.content)translatedView.show(paintPixels(body),b.content,mine,pair);
      if(post.expires){
       b.append(el('small','meta',t('Disappears ')+new Date(post.expires).toLocaleString(uiLocale)));
       const timer=setTimeout(()=>{
        if(b.classList.contains('messagePicked'))clearSelection();
        if(mode?.post.seq===post.seq)cancelMode();
-       b.dispose?.();if(post.media)files.forget(post.seq);b.remove();expiry.delete(timer);search.refresh();
+       b.dispose?.();if(post.media)files.forget(post.seq);b.remove();syncDates();expiry.delete(timer);search.refresh();
       },Math.max(0,post.expires-page.now));expiry.add(timer);
      }
      const actions=button('',()=>menu(b),'msgMenu','more');
@@ -565,6 +581,7 @@ export function groups({activePair,translationPanel,makeView,translated=async da
      if(!first||older)first=data.at(-1).seq;
      if(!older)latest=data[0].seq;
      if(older)log.prepend(...nodes);else log.append(...nodes);
+     syncDates();
     }
     if(page.reactions){
      const bySeq=new Map();

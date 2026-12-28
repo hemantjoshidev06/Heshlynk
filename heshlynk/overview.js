@@ -1,4 +1,4 @@
-import {t as uiText} from './i18n.js';
+import {t as uiText,language} from './i18n.js';
 // Catch up is computed from the visible, unlocked inbox. It never reads message bodies.
 export function catchUpRows(contacts,book,protectedChat,hasDraft){
  const later=new Set(book.later);
@@ -20,11 +20,23 @@ export function avatarTone(value){
  for(const c of String(value))n=(Math.imul(n,31)+c.codePointAt(0))|0;
  return String((n>>>0)%8);
 }
-export function dayLabel(at,now,format){
+export function dayLabel(at,now,format,weekday=format){
  const today=new Date(now),when=new Date(at);
  if(when.toDateString()===today.toDateString())return 'Today';
  today.setDate(today.getDate()-1);
- return when.toDateString()===today.toDateString()?'Yesterday':format(at);
+ if(when.toDateString()===today.toDateString())return 'Yesterday';
+ today.setDate(today.getDate()-1);
+ return when.toDateString()===today.toDateString()?weekday(at):format(at);
+}
+const fullDate=new Intl.DateTimeFormat(language==='id'?'id-ID':undefined,{month:'short',day:'numeric',year:'numeric'}).format;
+const weekday=new Intl.DateTimeFormat(language==='id'?'id-ID':'en',{weekday:'long'}).format;
+export function chatDayLabel(at,now){
+ return uiText(dayLabel(at,now,fullDate,weekday));
+}
+export function chatDate(el,at,now){
+ const node=el('small','date',chatDayLabel(at,now));
+ node.chatTime=at;
+ return node;
 }
 export function presence(person,offline,stamp){
  if(offline||person.state!=='friend')return '';

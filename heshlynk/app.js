@@ -1,7 +1,7 @@
 import './alerts.js';
 import {directRef,directQuote,paintQuote,quoteLoader,unavailable} from './quotes.js';
 import {composerEmoji} from './composer-emoji.js';
-import {overview,initials,avatarTone,dayLabel,presence} from './overview.js';
+import {overview,initials,avatarTone,chatDate,chatDayLabel,presence} from './overview.js';
 import {inboxRows,reportPayload,parseInvite,inviteHandle,inviteLink,searchMatch,searchPages,firstUnread,filters,chatSnippet,chatAccess,searchLabel,includesChat,toggleMember,updateList,previewIdentity,contactContext,cleanName,resolveNames,pollDelay,refreshThread} from './inbox.js';
 import {autoUpdates,androidUpdate} from './updates.js';
 import {androidFiles} from './android.js';
@@ -664,6 +664,20 @@ function visibility(){
  awaySince=0;if(!locking){cover(false);wakeInbox()}
 }
 document.addEventListener('visibilitychange',visibility);
+let midnightTimer;
+function refreshChatDates(){
+ clearTimeout(midnightTimer);
+ if(document.hidden)return;
+ const now=Date.now(),next=new Date(now);
+ for(const node of document.querySelectorAll('#log > .date,.groupLog > .date')){
+  const text=chatDayLabel(node.chatTime,now);
+  if(node.textContent!==text)node.textContent=text;
+ }
+ next.setHours(24,0,0,0);
+ midnightTimer=setTimeout(refreshChatDates,next.getTime()-now+50);
+}
+document.addEventListener('visibilitychange',refreshChatDates);
+refreshChatDates();
 window.addEventListener('pageshow',e=>{if(e.persisted)visibility()});
 async function lock(){
  if(!user?.pin||locking)return;
@@ -1890,7 +1904,7 @@ function renderRows(older=false,fresh){
  if(!list.length)frag.push(el('p','empty',filter==='memories'&&!$('query').value?t('Nothing from this date in earlier years yet. Come back another day.'):filter==='search'&&searchRunning?t('Looking through earlier messages…'):filter?t('No matching messages'):t('Start the conversation with ')+peer.name+'.'));
  const recent=near&&!older&&!filter?new Set(list.slice(0,5).map(m=>m.id)):null;
  for(const m of [...list].reverse()){
-  if(day(m.at)!==prev){prev=day(m.at);frag.push(el('small','date',t(dayLabel(m.at,now,day))))}
+  if(day(m.at)!==prev){prev=day(m.at);frag.push(chatDate(el,m.at,now))}
   if(m.caller){frag.push(showCall(m));continue}
   if(!filter&&m.id===unreadStart)frag.push(el('span','unreadBreak',t('New messages')));
   const mine=m.author===me.id,stampKey=rowStamp(m,peer,mine,filter,now),old=existing.get(String(m.id));

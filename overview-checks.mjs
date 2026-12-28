@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {catchUpRows,initials,avatarTone,dayLabel,presence} from './heshlynk/overview.js';
+import {catchUpRows,initials,avatarTone,dayLabel,chatDayLabel,chatDate,presence} from './heshlynk/overview.js';
 import {paintQuote} from './heshlynk/quotes.js';
 
 test('Catch up combines outstanding chats without exposing locked, hidden, archived or pending contacts',()=>{
@@ -53,4 +53,25 @@ test('only valid visible reply targets can be activated and navigation detaches 
  assert.equal(hits,2);
  paintQuote(block,{...quote,expires:Date.now()-5},()=>{},log,3);
  assert.equal(block.onclick,null);assert.equal(block.role,undefined);
+});
+
+test('chat dividers use exactly three recent local dates across a year boundary',()=>{
+ const now=new Date(2026,0,1,0,2);
+ const older=new Date(2025,11,29,23,59);
+ const full=at=>at.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
+ assert.equal(chatDayLabel(now,now),'Today');
+ assert.equal(chatDayLabel(new Date(2025,11,31,23,59),now),'Yesterday');
+ assert.equal(chatDayLabel(new Date(2025,11,30,0,1),now),'Tuesday');
+ assert.equal(chatDayLabel(older,now),full(older));
+ const future=new Date(2026,0,2);
+ assert.equal(chatDayLabel(future,now),full(future));
+});
+
+test('open chat dividers can advance at midnight without changing the message time',()=>{
+ const at=new Date(2024,1,29,23,58).getTime();
+ const node=chatDate((tag,cls,text)=>({tag,cls,text}),at,at);
+ assert.equal(node.text,'Today');
+ assert.equal(chatDayLabel(node.chatTime,new Date(2024,2,1)),'Yesterday');
+ assert.equal(chatDayLabel(node.chatTime,new Date(2024,2,2,23,59)),'Thursday');
+ assert.equal(chatDayLabel(new Date(2026,2,7,23,59),new Date(2026,2,9,0,1)),'Saturday');
 });

@@ -47,6 +47,9 @@ html:root #modal.groupView #content .groupHeading .groupBoard{
  flex:1;display:flex;align-items:flex-start;gap:11px;margin:0;padding:20px var(--gutter);min-height:0;
  scrollbar-width:thin;overflow-y:auto;position:relative;scroll-padding:14px;
 }
+html:not([data-mode=byte]) #modal.groupView .groupLog > .date{
+ flex:none;align-self:center;background:var(--card);color:var(--ink);border-radius:24px;padding:5px 14px;font-size:.79rem;font-weight:580;line-height:1.4;
+}
 html:root #modal.groupView #content .groupLog .bubble{width:fit-content;max-width:min(82%,560px);flex-shrink:0;align-self:flex-start}
 html:root #modal.groupView #content .groupLog .bubble.mine{align-self:flex-end}
 #modal .groupLog .bubble .tag{color:var(--accent);font-size:.81rem;font-weight:680;margin:0 0 3px}
