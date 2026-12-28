@@ -1,3 +1,4 @@
+import {subjectPhrase,keepMeaning} from './agreement.js';
 import {conversational} from './phrases.js';
 // Text is translated before sealing. This module has no transport to a server.
 export const languages=Object.freeze({hi:'हिन्दी',en:'English',id:'Bahasa Indonesia',de:'Deutsch',es:'Español',ne:'नेपाली'});
@@ -56,24 +57,38 @@ export function translator({native=()=>null,browser=()=>globalThis.Translator,in
   if(!validPair(p)||!original?.trim())return base;
   let engine=await prepare(p);
   const common=engine.local&&fallback?.(p);
-  const text=await sentences(original,async input=>{
+  async function translate(input){
    if(engine!==session)throw Error('Cancelled');
    const natural=conversational(input,p.from);
+   const exact=subjectPhrase(natural,p.from,p.to);
+   if(exact)return exact;
+   if(subjectPhrase(input,p.to,p.from))return input;
    // Prefer curated short phrases over a neural guess for greetings and slang.
    if(common&&input.length<=96&&!input.includes('⟦')){
-    try{const exact=common.translate(natural);if(exact&&exact!==input)return exact}catch{}
+    try{const phrase=common.translate(natural);if(phrase&&phrase!==input)return phrase}catch{}
    }
    try{
     const out=await engine.translate(natural);
-    if(typeof out!=='string'||!out.trim())throw Error('Unavailable');
-    return out;
+    return keepMeaning(natural,out,p.from,p.to);
    }catch(e){
     if(engine.local&&fallback)return fallback(p).translate(input);
     if(!engine.android||!fallback)throw e;
     if(engine!==session)throw Error('Cancelled');
     close();engine=await prepare(p,true);
-    return engine.translate(natural);
+    return keepMeaning(natural,await engine.translate(natural),p.from,p.to);
    }
+  }
+  const text=await sentences(original,async input=>{
+   // Resolve subjects per sentence, including on native engines. Keep whitespace
+   // and literal slots in their original line for the integrity check below.
+   if(!/[.!?।]\s+\S/u.test(input)||!globalThis.Intl?.Segmenter)return translate(input);
+   const parts=[];
+   for(const {segment} of new Intl.Segmenter(p.from,{granularity:'sentence'}).segment(input)){
+    const part=segment.trim();
+    const value=/\p{L}/u.test(part.replace(/⟦\d+⟧/g,''))?await translate(part):part;
+    parts.push(segment.replace(part,()=>value));
+   }
+   return parts.join('');
   },!engine.limited);
   return text===original?base:{...base,text,original,from:p.from,to:p.to};
  }

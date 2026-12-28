@@ -71,3 +71,27 @@ test('real tiny models translate all 20 directions offline with readable source,
  const result=await engine.convert({text},pair);
  assert.match(result.text,/@fern.*https:\/\/example.org\/quiz.*kelas/);assert.equal(result.original,text);
 });
+
+test('real offline models keep pronouns and negatives in sentences outside the phrase table',
+ {skip:available?false:'Run node prepare-languages.mjs to install models'},async()=>{
+ const models=new Map(),ran=new Set();
+ const engine=translator({installed:async pair=>({local:true,translate:input=>directions(pair).reduce((text,id)=>{
+  if(!models.has(id))models.set(id,localModel(...packages[id].map(([hash])=>new Uint8Array(readFileSync(disk(hash))).buffer)));
+  return translateLine(s=>{ran.add(id);return models.get(id)(s)},text,id);
+ },input)})});
+ for(const [from,to,text,expected] of [
+  ['id','en','Dia tidak suka kopi.',/^(They (?:do not|don't)|That person (?:does not|doesn't)).*coffee/i],
+  ['hi','en','वह कल नहीं आएगी।',/^She (?:will not|won't) come tomorrow/i],
+  ['hi','en','वह जा रहा है।',/^He(?: is|'s) going/i],
+  ['de','en','Sie fährt mit dem Bus.',/^She .*bus/i],
+  ['de','en','Sie kommen morgen.',/^They .*tomorrow/i],
+  ['es','en','Ella habla con él.',/^She .*him/i],
+  ['en','hi','She is reading a book.',/किताब.*रही/],
+  ['de','es','Sie fährt mit dem Bus.',/^(?:Ella )?.*(?:autobús|bus)/i]
+ ]){
+  ran.clear();
+  const value=await engine.convert({text},{from,to});
+  assert.deepEqual([...ran],directions({from,to}),text);
+  assert.match(value.text,expected,text);assert.equal(value.original,text);
+ }
+});

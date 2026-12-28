@@ -1,5 +1,6 @@
 // Inference for the 256-wide Marian tiny11 intgemm models in the pinned catalogue.
 // Only verified data is passed here. All calculations run off the UI thread.
+import {subjectPhrase,keepMeaning} from './agreement.js';
 const decoder=new TextDecoder(),vector=n=>new Float32Array(n);
 function tensors(buffer){
  const data=new DataView(buffer),number=pos=>data.getUint32(pos,true);
@@ -214,7 +215,8 @@ export function translateLine(run,text,id){
  return segments.map(segment=>{
   const input=segment.trim();
   if(!/\p{L}/u.test(input.replace(slot,'')))return segment;
-  const value=sentence(run,input);
+  const from=id.slice(0,2),to=id.slice(2);
+  const value=subjectPhrase(input,from,to)??keepMeaning(input,sentence(run,input),from,to);
   return segment.replace(input,()=>value);
  }).join('');
 }

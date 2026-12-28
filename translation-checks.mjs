@@ -167,3 +167,63 @@ test('casual chat shortcuts and romanized Hindi are handled without modifying th
   assert.equal(data.text,out);assert.equal(data.original,text);
  }
 });
+
+test('short pronouns stay in the target language and neutral words do not become a guess',async()=>{
+ const engine=translator({browser:()=>null,fallback:phraseEngine});
+ for(const [from,to,text,expected] of [
+  ['en','es','she','Ella'],['en','es','he','Él'],['es','en','Ella','She'],
+  ['en','de','She is here. He is there.','Sie ist hier. Er ist dort.'],
+  ['en','hi',"She's my friend. He is my friend.",'वह मेरी दोस्त है। वह मेरा दोस्त है।'],
+  ['hi','en','वह मेरी दोस्त है।','She is my friend.'],['hi','en','woh meri dost hai','She is my friend'],
+  ['hi','en','kya kar rahi ho?','What are you doing?'],
+  ['id','en','Dia','They'],['id','en','Dia sedang belajar.','They are studying.'],
+  ['id','en','Dia tidak ada di sini.','They are not here.'],
+  ['id','en','Aku kangen dia.','I miss them.'],
+  ['hi','en','वह घर पर है।','They are at home.'],
+  ['de','en','Sie kommt morgen.','She is coming tomorrow.'],
+  ['en','es','Where is she?','¿Dónde está ella?'],
+  ['en','ne','She is here.','ऊ यहाँ छ।']
+ ]){
+  const value=await engine.convert({text},{from,to});
+  assert.equal(value.text,expected,text);assert.equal(value.original,text);
+ }
+ const translated=await engine.convert({text:'She is my friend.'},pair);
+ assert.equal(translated.text,'Dia temanku.');
+ assert.equal((await received(translated,pair,engine)).text,'She is my friend.');
+ for(const text of ['she','he','She likes him.','She is here @he','She is my friend.']){
+  const own={text};
+  assert.equal(await received(own,pair,{convert:()=>assert.fail('already in English')}),own);
+ }
+});
+
+test('a faulty device cannot swap the subject, change another person or silently drop a negative',async()=>{
+ const outputs=new Map([
+  ['Ella habló con él.','He spoke to him.'],['Él habló con ella.','She spoke to her.'],
+  ['Sie fährt mit dem Bus.','It takes the bus.'],['Sie kommen morgen.','They are coming tomorrow.'],
+  ['वह आज नहीं आएगी।','He will not come today.'],['वह नाच रही है।','He is dancing.'],
+  ['She was walking.','वह चल रहा था।'],['He will ask her.','Sie wird sie fragen.'],
+  ['Dia tidak suka kopi.','He does not like coffee.'],
+  ['Dia akan membantu ⟦0⟧ besok.','He will help ⟦0⟧ tomorrow.'],
+  ['Dia tidak bisa pergi.','He can go.'],['She is not joining.','Ella viene.']
+ ]);
+ const engine=translator({native:()=>async(from,to,s)=>outputs.get(s)});
+ for(const [from,to,text,expected] of [
+  ['es','en','Ella habló con él. Él habló con ella.','She spoke to him. He spoke to her.'],
+  ['de','en','Sie fährt mit dem Bus.','She takes the bus.'],
+  ['de','en','Sie kommen morgen.','They are coming tomorrow.'],
+  ['hi','en','वह आज नहीं आएगी।','She will not come today.'],
+  ['hi','en','वह नाच रही है।','She is dancing.'],
+  ['en','hi','She was walking.','वह चल रही थी।'],
+  ['en','de','He will ask her.','Er wird sie fragen.'],
+  ['id','en','Dia tidak suka kopi.','They do not like coffee.'],
+  ['id','en','Dia akan membantu @he besok. https://example.org/she','They will help @he tomorrow. https://example.org/she']
+ ]){
+  const result=await engine.convert({text},{from,to});
+  assert.equal(result.text,expected);assert.equal(result.original,text);
+ }
+ for(const [from,to,text] of [['id','en','Dia tidak bisa pergi.'],['en','es','She is not joining.']]){
+  const draft=Object.freeze({text});
+  await assert.rejects(engine.convert(draft,{from,to}),/Missing negative/);
+  assert.equal(draft.text,text);
+ }
+});

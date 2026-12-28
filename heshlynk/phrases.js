@@ -1,5 +1,6 @@
 // Small offline phrase translator for devices without a system language model.
 // Match complete phrases only. Unknown words must never result in a partial translation.
+import {subjectPhrase} from './agreement.js';
 const columns=['en','id','hi','de','es','ne'];
 const common=[
  ['hello','halo','नमस्ते','hallo','hola','नमस्ते'],
@@ -98,12 +99,36 @@ for(const [en,id] of states){
 for(const [en,id] of [['notes','catatan'],['the link','tautan'],['the file','berkas'],['the photo','foto'],['the address','alamat'],['your location','lokasimu'],['the schedule','jadwal'],['the assignment','tugas']]){
  chat.push(['send me '+en,'kirimkan '+id+' kepadaku'],['can you send me '+en,'bisakah kamu mengirimkan '+id+' kepadaku']);
 }
+// One-way phrases whose reverse would otherwise assign a gender or an age.
+const oneWay={
+ iden:[
+  ['dia mencintainya','they love them'],['dia menyukainya','they like them'],
+  ['dia guru saya','they are my teacher'],['dia guru aku','they are my teacher'],
+  ['aku kangen dia','I miss them'],['aku merindukan dia','I miss them'],
+  ['aku suka dia','I like them'],['aku mencintai dia','I love them'],
+  ['dia sedang menunggumu','they are waiting for you'],['dia sedang menunggu','they are waiting'],
+  ['dia belum datang',"they haven't arrived yet"],['dia tidak datang',"they didn't come"]
+ ],
+ enid:[['she is my sister','dia saudara perempuan saya'],['he is my brother','dia saudara laki-laki saya']],
+ enhi:[
+  ['she likes him','वह उसे पसंद करती है'],['he likes her','वह उसे पसंद करता है'],
+  ['she likes her','वह उसे पसंद करती है'],['he likes him','वह उसे पसंद करता है'],
+  ['she is my sister','वह मेरी बहन है'],['he is my brother','वह मेरा भाई है']
+ ],
+ enes:[['he likes her','a él le gusta ella'],['she likes him','a ella le gusta él']],
+ hien:[['वह मेरी बहन है','she is my sister'],['वह मेरा भाई है','he is my brother']]
+};
 const times=[['now','sekarang'],['today','hari ini'],['tonight','malam ini'],['tomorrow','besok'],['later','nanti'],
  ['tomorrow morning','besok pagi'],['this evening','sore ini'],['after class','setelah kelas'],['this weekend','akhir pekan ini']];
 // Match whole conversational phrases, avoiding guesses about individual names.
 const hindiChat=[
  [/^(?:tum |aap )?kaise ho$/,'कैसे हो'],
- [/^(?:tum )?kya (?:kar|kr) (?:rahe|rahi|rhe|rhi) ho$/,'तुम क्या कर रहे हो'],
+ [/^(?:tum )?kya (?:kar|kr) (?:rahe|rhe) ho$/,'तुम क्या कर रहे हो'],
+ [/^(?:tum )?kya (?:kar|kr) (?:rahi|rhi) ho$/,'तुम क्या कर रही हो'],
+ [/^(?:vo|woh|wo|vah) meri (?:dost|friend|saheli) (?:hai|h)$/,'वह मेरी दोस्त है'],
+ [/^(?:vo|woh|wo|vah) mera (?:dost|friend) (?:hai|h)$/,'वह मेरा दोस्त है'],
+ [/^(?:vo|woh|wo|vah) (?:aa|a) (?:rahi|rhi) (?:hai|h)$/,'वह आ रही है'],
+ [/^(?:vo|woh|wo|vah) (?:aa|a) (?:raha|rha) (?:hai|h)$/,'वह आ रहा है'],
  [/^(?:tum )?(?:kahan|kaha|kha) ho$/,'तुम कहाँ हो'],
  [/^(?:main |mai )?(?:theek|thik) (?:hu|hun|hoon)$/,'मैं ठीक हूँ'],
  [/^kal milte (?:hai|hain|h)$/,'कल मिलते हैं'],
@@ -147,13 +172,16 @@ function normalize(s,lang){
 export function phraseEngine({from,to}){
  const a=columns.indexOf(from),b=columns.indexOf(to);
  if(a<0||b<0||a===b)return null;
- const table=new Map(),pair=a<2&&b<2;
+ const table=new Map((oneWay[from+to]||[]).map(([key,value])=>[normalize(key,from),value])),pair=a<2&&b<2;
  for(const row of pair?[...common,...chat,...times]:common){
   const key=normalize(row[a],from);if(!table.has(key))table.set(key,row[b]);
  }
  function lookup(input){
-  const key=normalize(conversational(input,from),from);
-  let out=table.get(key);
+  const natural=conversational(input,from);
+  const subject=subjectPhrase(natural,from,to);
+  if(subject)return subject;
+  const key=normalize(natural,from);
+  let out=table.get(key==='तुम क्या कर रही हो'?'तुम क्या कर रहे हो':key);
   if(pair&&!out){
    for(const time of times){
     if(!key.endsWith(' '+time[a]))continue;

@@ -36,12 +36,12 @@ export function translationPrefs(storage,account){
 // Only use a detector already installed locally. For short chats, compare known
 // phrases and language-specific words instead of trusting a low confidence guess.
 const words={
- en:'i you we what where when why how is are was the this tomorrow hello thanks please my your today here there friend meet see morning go to at with for tonight can send me good have love everyone',
- id:'aku saya kamu kita kami apa siapa kapan kenapa bagaimana itu ini di besok halo terima kasih selamat tolong dengan hari teman mau bisa sudah sedang akan untuk jangan juga lagi yang dari kirim pesan sampai nanti baik kabar pagi',
- es:'yo tú qué dónde cuándo cómo estás esta estoy el los hola gracias buenos días mañana por favor para con quiero hoy aquí puedes nos vemos bien',
- de:'ich du was wo wann wie hallo danke guten morgen das der die und bitte mein heute wir uns dir geht bist ist nicht mit zum für',
+ en:'i you we he she him her hers his they them their it what where when why how is are was the this tomorrow hello thanks please my your today here there friend meet see morning go to at with for tonight can send me good have love everyone',
+ id:'aku saya kamu dia mereka tidak belum kita kami apa siapa kapan kenapa bagaimana itu ini di besok halo terima kasih selamat tolong dengan hari teman mau bisa sudah sedang akan untuk jangan juga lagi yang dari kirim pesan sampai nanti baik kabar pagi',
+ es:'yo tú ella él ellos ellas está es qué dónde cuándo cómo estás esta estoy el los hola gracias buenos días mañana por favor para con quiero hoy aquí puedes nos vemos bien',
+ de:'ich du er sie ihn ihr sind kommt was wo wann wie hallo danke guten morgen das der die und bitte mein heute wir uns dir geht bist ist nicht mit zum für',
  ne:'तिमी तिम्रो कहाँ के छ छु छन् हो हुन्छ आज हामी म मलाई मेरो भोलि तपाईं राम्रो',
- hi:'तुम आपका कैसे कहाँ क्या मैं है हूँ हैं आज हम कल मेरा मुझे तुमसे अच्छा ठीक'
+ hi:'वह वो रही रहा मेरी तुम आपका कैसे कहाँ क्या मैं है हूँ हैं आज हम कल मेरा मुझे तुमसे अच्छा ठीक'
 };
 const vocabulary=Object.fromEntries(Object.entries(words).map(([lang,s])=>[lang,new Set(s.split(' '))]));
 const dictionaries=new Map();
