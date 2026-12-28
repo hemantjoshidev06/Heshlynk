@@ -75,3 +75,26 @@ test('open chat dividers can advance at midnight without changing the message ti
  assert.equal(chatDayLabel(node.chatTime,new Date(2024,2,2,23,59)),'Thursday');
  assert.equal(chatDayLabel(new Date(2026,2,7,23,59),new Date(2026,2,9,0,1)),'Saturday');
 });
+
+test('a shrinking conversation follows the newest message without moving a reader in history or search',async t=>{
+ const {watchThread}=await import('./heshlynk/motion.js');
+ let resize,scroll,disconnected=false,reading=true,changed=0;
+ const original=globalThis.ResizeObserver;
+ t.after(()=>{if(original)globalThis.ResizeObserver=original;else delete globalThis.ResizeObserver});
+ globalThis.ResizeObserver=class{
+  constructor(fn){resize=fn}
+  observe(node){assert.equal(node,log)}
+  disconnect(){disconnected=true}
+ };
+ const log={clientWidth:370,clientHeight:620,scrollHeight:1100,scrollTop:480,
+  addEventListener(name,fn){assert.equal(name,'scroll');scroll=fn},
+  removeEventListener(name,fn){assert.equal(name,'scroll');assert.equal(fn,scroll);scroll=null}};
+ const stop=watchThread(log,()=>reading,()=>changed++);
+ resize();assert.equal(log.scrollTop,480);
+ log.clientHeight=350;resize();assert.equal(log.scrollTop,1100);
+ log.scrollTop=120;scroll();log.clientHeight=280;resize();assert.equal(log.scrollTop,120);
+ log.scrollTop=820;scroll();reading=false;log.clientHeight=220;resize();assert.equal(log.scrollTop,820);
+ reading=true;log.clientHeight=0;resize();log.clientHeight=330;log.scrollTop=60;resize();
+ assert.equal(log.scrollTop,60);assert.equal(changed,6);
+ stop();assert.equal(scroll,null);assert.ok(disconnected);
+});

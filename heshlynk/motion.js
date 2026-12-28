@@ -8,6 +8,23 @@ export function reconcile(parent,children){
   else parent.insertBefore(node,cursor);
  }
 }
+// The keyboard, multi-line draft or a rotation can shrink a log without a scroll event.
+// Follow the bottom only if the reader was already there before the size changed.
+export function watchThread(log,canFollow,changed=()=>{}){
+ let height=0,width=0,follows=false;
+ const remember=()=>{
+  if(height===log.clientHeight&&width===log.clientWidth)
+   follows=height>0&&log.scrollHeight-height-log.scrollTop<=12;
+ };
+ const observer=new ResizeObserver(()=>{
+  const h=log.clientHeight,w=log.clientWidth;
+  if(h&&height&&follows&&(h!==height||w!==width)&&canFollow())log.scrollTop=log.scrollHeight;
+  height=h;width=w;remember();changed();
+ });
+ log.addEventListener('scroll',remember,{passive:true});
+ observer.observe(log);
+ return ()=>{observer.disconnect();log.removeEventListener('scroll',remember)};
+}
 export function rowStamp(m,peer,mine,filter,now){
  // The body is encrypted and immutable between edits. Do not copy the text into DOM attributes.
  return [m.body,m.at,m.expires,m.edited,m.saved,m.pinned,m.flags,m.ra,m.rb,m.moment,

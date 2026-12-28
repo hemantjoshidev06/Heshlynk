@@ -6,7 +6,7 @@ import {chatDate} from './overview.js';
 const uiLocale=language==='id'?'id-ID':undefined;
 const messageTime=new Intl.DateTimeFormat(uiLocale,{hour:'2-digit',minute:'2-digit'}).format;
 import {classBoard,groupFiles,roomReactions,sealAttachment} from './classroom.js';
-import {arrive,revealThread,reveal} from './motion.js';
+import {arrive,revealThread,reveal,watchThread} from './motion.js';
 import {validRef,legacyQuote,paintQuote,quoteLoader,quoteText,unavailable} from './quotes.js';
 import {installSwipe} from './gestures.js';
 import {b64,un64,seal,read} from './crypto.js';
@@ -368,10 +368,10 @@ export function groups({activePair,translationPanel,makeView,translated=async da
   const reactions=roomReactions({room,me,el,button,api,clearSelection,toast,load});
   const back=button('',()=>list(),'plain','back');back.setAttribute('aria-label','Groups');
   const title=button('',()=>details(room,members),'plain groupName');
-  const scope='group/'+room.id,subtitle=el('small'),count=room.total+(language==='id'?' anggota':' members');
+  const scope='group/'+room.id,subtitle=el('small');
   let pair=activePair(scope),translatedView=makeView(log,paintPixels);
   function subtitleText(){
-   subtitle.textContent=count;
+   subtitle.textContent=room.total+(language==='id'?' anggota':' members');
    if(pair)subtitle.append(el('span','translating',' · '+t('Translating')));
   }
   subtitleText();title.append(el('strong','',room.name),subtitle);
@@ -500,6 +500,7 @@ export function groups({activePair,translationPanel,makeView,translated=async da
   }});
   form.append(files.attach,draft,send,files.file,files.photo);
   open('Group chat',top,search.bar,banner,verify,log,info,contextBar,files.panel,form);
+  const stopWatching=watchThread(log,()=>!closed&&search.bar.hidden);
   const emojis=composerEmoji({el,button,toast,draft,thread:form.parentElement,room:true});
   const fetchOriginal=quoteLoader(async(seq,rev)=>{
    if(closed||revision!==rev)return;
@@ -537,6 +538,8 @@ export function groups({activePair,translationPanel,makeView,translated=async da
     if(page.version!==room.version||page.roster!==room.roster){
      const previousKeys=room.keys;
      Object.assign(room,await currentRoom(room.id,{api,me,crypt}));
+     if(closed)return;
+     subtitleText();
      for(const [version,key] of previousKeys)room.keys.set(version,key);
      if(!people||page.version!==room.version){resetLog();again=true;return}
     }
@@ -642,7 +645,7 @@ export function groups({activePair,translationPanel,makeView,translated=async da
   };
   draft.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&innerWidth>740){e.preventDefault();form.requestSubmit()}};
   const interval=setInterval(()=>{if(!document.hidden&&navigator.onLine&&log.isConnected)load()},2000);
-  cleanup(()=>{closed=true;dirty=true;emojis.close();translatedView.close();files.close();clearInterval(interval);resetLog()});load();
+  cleanup(()=>{closed=true;dirty=true;stopWatching();emojis.close();translatedView.close();files.close();clearInterval(interval);resetLog()});load();
  }
  if(start?.room){
   return currentRoom(start.room,{me,crypt,api}).then(room=>{

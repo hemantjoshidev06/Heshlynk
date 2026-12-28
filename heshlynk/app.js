@@ -15,7 +15,7 @@ import {linked,player,stopVoice,photoType,originalPhoto,reactionPicker} from './
 import {forwardPacket,forwardable,copyText,messageStatus,outbox,capsuleDate,anniversaries,draftBook} from './delivery.js';
 import {editImage,dataURL,matchPhoto,slider} from './studio.js';
 import {arrivals,visibleReceipt,quietHours} from './composition.js';
-import {reconcile,rowStamp,unchanged,activeLook,saveLook,reveal,scrollEdge,moveNav,arrive,revealThread,stopMotion} from './motion.js';
+import {reconcile,watchThread,rowStamp,unchanged,activeLook,saveLook,reveal,scrollEdge,moveNav,arrive,revealThread,stopMotion} from './motion.js';
 import {storeMedia,deviceStorage,protectStorage,purgeMedia,finishDelivery,privateRecord,local,credentials,createKeys,seal,read,contactPins,securityCode,fingerprint,un64,b64,sealNotice} from './crypto.js';
 import {calling,callDetails,importTone,loopTone} from './calls.js';
 import {applyByte,byteBanner,decorateEmpty,byteSwitch,byteSend} from './byte.js';
@@ -1850,7 +1850,7 @@ keepComposerFocus($('latest'),$('draft'));
 $('latest').onclick=()=>{
  log.scrollTo({top:log.scrollHeight,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches||document.documentElement.hasAttribute('data-still')?'instant':'smooth'});
 };
-new ResizeObserver(updateJump).observe(log);
+watchThread(log,()=>!!peer&&!filter,updateJump);
 let scrollFrame;
 log.onscroll=()=>{
  if(scrollFrame)return;
