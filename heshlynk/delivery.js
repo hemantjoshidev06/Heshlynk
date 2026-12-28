@@ -1,3 +1,4 @@
+import {sealUpload} from './transfers.js';
 import {seal} from './crypto.js';
 export function forwardable(message){
  const d=message.data;
@@ -15,9 +16,9 @@ export async function forwardPacket(message,owner,destination,key,ttl,file){
  if(!forwardable(message)||message.at>Date.now())throw Error('This message cannot be forwarded.');
  const d=message.data,content={forwarded:true},request={peer:destination,nonce:crypto.randomUUID(),ttl};
  if(message.media){
-  if(typeof file!=='string'||!file)throw Error('The attachment is unavailable on this device.');
+  if(!(file instanceof Blob)&&(typeof file!=='string'||!file))throw Error('The attachment is unavailable on this device.');
   content.ref=crypto.randomUUID();content.name=d.name;content.type=d.type;content.seconds=d.seconds;
-  request.file=await seal(key,'file/'+content.ref,file);
+  request.file=file instanceof Blob?await sealUpload(key,'file/'+content.ref,file):await seal(key,'file/'+content.ref,file);
  }else{
   content.text=d.text;
   if(d.tasks)content.tasks=d.tasks.slice(0,10);

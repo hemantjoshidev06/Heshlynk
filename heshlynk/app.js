@@ -1,4 +1,5 @@
 import './alerts.js';
+import {transfer,sealUpload,readUpload,fileLimit} from './transfers.js';
 import {directRef,directQuote,paintQuote,quoteLoader,unavailable} from './quotes.js';
 import {composerEmoji} from './composer-emoji.js';
 import {overview,initials,avatarTone,chatDate,chatDayLabel,presence} from './overview.js';
@@ -8,7 +9,7 @@ import {androidFiles} from './android.js';
 import {portrait} from './portrait.js';
 import {phraseEngine} from './phrases.js';
 import {installed,install,downloadSize,stopModel,library} from './language-packs.js';
-import {translationPrefs,translationQueue,translationView,unavailableText} from './chat-translation.js';
+import {savedTranslationPrefs,translationQueue,translationView,unavailableText} from './chat-translation.js';
 import {translator,languages,validPair,originalText} from './translation.js';
 import {t,language,languagePicker,localizePage} from './i18n.js';
 import {linked,player,stopVoice,photoType,originalPhoto,reactionPicker} from './media.js';
@@ -106,9 +107,10 @@ const nativeAlertsV2=nativeAndroid&&Number(navigator.userAgent.match(/HeshlynkBu
 const nativeChannels=nativeAndroid&&Number(navigator.userAgent.match(/HeshlynkBuild\/(\d+)/)?.[1])>=27;
 const saveOnPhone=nativeAndroid?androidFiles(toast):null;
 const translations=translationQueue(()=>translator({native:()=>saveOnPhone?.translate,installed,fallback:phraseEngine,cancel:stopModel}));
-const preferences=()=>translationPrefs(localStorage,me.id);
+let languageChoices;
+const preferences=()=>languageChoices;
 const directScope=id=>'chat/'+id;
-const activePair=scope=>preferences().active(scope);
+const activePair=scope=>preferences()?.active(scope);
 let directView;
 const makeView=(log,paint)=>translationView({log,queue:translations,button,t,notify:toast,paint});
 async function translated(data,max,scope,live){
@@ -136,7 +138,7 @@ function updateDirect(){
   if(body&&m?.data?.text&&!m.unreadable)directView.show(body,m.data,m.author===me.id,pair);
  }
 }
-function translationPanel(scope,done,group=false){
+function translationPanel(scope,done,group=false,refresh){
  const prefs=preferences(),preset=prefs.read(),current=scope?prefs.active(scope):preset;
  const pair={...(current||preset||{from:'en',to:'id'})};
  let allChats=!scope&&preset?.allChats===true;
@@ -189,6 +191,17 @@ function translationPanel(scope,done,group=false){
   save.disabled=device.disabled=contextLabel.inert=source.inert=target.inert=remove.disabled=true;
   let downloading=false;
   try{
+   // Commit the user's explicit choice before a download or slow device check.
+   // Navigating away may cancel preparation, never the saved language pair.
+   if(scope){
+    await prefs.set(scope,{from:pair.from,to:pair.to});
+    if(preferences()!==prefs||!ready||locking)return;
+    refresh?.();
+    if(signal.aborted||!panel.isConnected)return;
+    const state=contextLabel.querySelector('strong');
+    state.textContent=t('On');state.classList.add('enabled');
+    panel.querySelector('.translateOff').hidden=false;
+   }
    if(download&&await downloadSize(pair).catch(()=>null)>0){
     downloading=true;progress.hidden=false;progress.value=0;
     status.textContent=t('Downloading languages');
@@ -205,7 +218,8 @@ function translationPanel(scope,done,group=false){
     return {limited:send.limited||receive.limited};
    },true,()=>panel.isConnected&&!signal.aborted);
    if(signal.aborted||!panel.isConnected||!ready||locking)return;
-   prefs.set(scope,{from:pair.from,to:pair.to,...result,...(scope?{}:{allChats})});
+   if(!scope)await prefs.set(null,{from:pair.from,to:pair.to,...result,allChats});
+   if(!panel.isConnected||signal.aborted||!ready||locking)return;
    done(true);toast(!scope&&!allChats?'Languages saved':result.limited?'Offline phrases enabled':'Automatic translation enabled');
   }catch(e){
    if(panel.isConnected&&!signal.aborted){
@@ -222,11 +236,15 @@ function translationPanel(scope,done,group=false){
   try{await saveOnPhone.alerts('languages')}
   catch{status.textContent=t('Android has no language pack settings on this phone. Offline phrases are available.')}
  },'plain wide'));
- if(current)panel.append(button(!scope&&!preset.allChats?'Clear saved languages':'Turn off',()=>{
-  prefs.set(scope,scope?null:undefined);done(true);toast('Automatic translation off');
- },'plain wide'));
- if(scope&&preset?.allChats&&prefs.custom(scope))panel.append(button('Use Settings default',()=>{
-  prefs.set(scope,undefined);done(true);
+ if(current||scope){
+  const off=button(!scope&&!preset.allChats?'Clear saved languages':'Turn off',async()=>{
+   controller?.abort();
+   await prefs.set(scope,scope?null:undefined);if(panel.isConnected)done(true);toast('Automatic translation off');
+  },'plain wide');
+  off.classList.add('translateOff');off.hidden=!current;panel.append(off);
+ }
+ if(scope&&preset?.allChats&&prefs.custom(scope))panel.append(button('Use Settings default',async()=>{
+  controller?.abort();await prefs.set(scope,undefined);if(panel.isConnected)done(true);
  },'plain wide'));
  if(scope)panel.append(button('Cancel',()=>done(false),'plain wide'));
  return panel;
@@ -238,7 +256,7 @@ function chatTranslation(){
  const id=peer.id;
  open('Auto translate',translationPanel(directScope(id),changed=>{
   close();if(changed&&peer?.id===id)updateDirect();
- }));
+ },false,()=>{if(peer?.id===id)refreshPeer()}));
 }
 if(nativeAndroid)$('install').hidden=true;
 const report=e=>toast(e.message||String(e));
@@ -294,6 +312,13 @@ const day=new Intl.DateTimeFormat(uiLocale,{month:'short',day:'numeric',year:'nu
 const time=new Intl.DateTimeFormat(uiLocale,{hour:'2-digit',minute:'2-digit'}).format;
 const stamp=t=>day(t)===day(Date.now())?time(t):day(t);
 async function api(op,args={},cancel){
+ const token=user?.token;
+ return transfer((action,data)=>{
+  if(token!==user?.token)throw Error('Session changed.');
+  return requestApi(action,data,cancel);
+ },op,args);
+}
+async function requestApi(op,args,cancel){
  const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json',Authorization:user?.token||''},body:JSON.stringify({op,...args}),signal:cancel||AbortSignal.timeout(35000)});
  const x=await r.json().catch(()=>null);
  if(!x)throw Object.assign(Error('The server did not return a usable response. Try again.'),{status:503});
@@ -518,7 +543,7 @@ $('auth').onsubmit=async e=>{
  finally{$('submit').disabled=$('switch').disabled=false;$('submit').removeAttribute('aria-busy');$('submit').textContent=authMode?t('Create account'):t('Sign in')}
 };
 async function reset(){
- directView?.close();directView=null;translations.close();stopModel();roomRows=[];
+ directView?.close();directView=null;languageChoices=null;translations.close();stopModel();roomRows=[];
  if(directAndroid)saveOnPhone.alerts('stop').catch(()=>{});
  ready=false;user=null;await local('delete','session');locks?.postMessage('logout');location.replace('/');
 }
@@ -603,6 +628,12 @@ async function enter(){
   if(peer?.id===issue.id)keyBanner();
   else if(!lockUnknown&&!protectedChats.has(issue.id)&&!protectedChats.has('hide:'+issue.id))toast(issue.message);
  }});
+ const owner=user.id,privateKey=pins.self.key;
+ let legacyOptions;
+ try{legacyOptions=localStorage}catch{}
+ const choices=await savedTranslationPrefs(legacyOptions,owner,await local('getAllKeys'),(id,value)=>privateRecord(privateKey,id,value));
+ if(user?.id!==owner||pins?.self.key!==privateKey)return;
+ languageChoices=choices;
  $('gate').hidden=true;main.hidden=false;
  me??={id:user.id,pub:user.pub,prefs:{}};
  deliveries=outbox({owner:me.id,store:local,finish:finishDelivery,changed:deliveryChanged,
@@ -826,7 +857,7 @@ async function storageSettings(){
   gauge(relay,x.local?'Private PC transfers':'Pending transfers',x.used,x.limit);
   relay.append(el('p','',x.pending?x.pending+' '+(x.pending===1?'file awaiting':'files awaiting')+' download.':t('All transfers complete.')),
    el('small','detail',x.separate?t('Encrypted files are stored separately from chats. Space is shared across users.'):t('Temporary files are using the chat database.')),
-   el('small','detail',t('Files up to 5 MiB. Each download frees space after delivery. Unclaimed files expire after three days.')));
+   el('small','detail',t('Files up to 50 MiB. Each download frees space after delivery. Unclaimed files expire after three days.')));
   if(x.prior)relay.append(el('small','detail',amount(x.prior)+' of earlier uploads are still available.'));
  }catch{
   if(relay.isConnected)relay.replaceChildren(el('p','',t('Connect to check pending transfers.')),button('Try again',storageSettings,'plain'));
@@ -2131,7 +2162,7 @@ async function forwardFile(m,source){
  const download=!box&&m.author!==me.id;
  if(download)box=(await api('file',{peer:source.id,id:m.id})).file;
  if(!box)throw Error('Forward this attachment from the device that saved it.');
- const file=await decrypt('file/'+m.data.ref,box);
+ const file=box.parts?await readUpload(decrypt,'file/'+m.data.ref,box):await decrypt('file/'+m.data.ref,box);
  if(download){
   await storeMedia(id,box,m.expires);
   api('ack',{peer:source.id,id:m.id}).catch(()=>{});
@@ -2231,7 +2262,8 @@ async function transmit(data,extra={},file){
   if(edit){
    await api('edit',{peer:p.id,id:edit.id,body});
   }else{
-   const payload=file?await seal(key,'file/'+data.ref,b64(await file.arrayBuffer())):undefined;
+   const payload=file?await sealUpload(key,'file/'+data.ref,file):undefined;
+   if(file&&(target!==ticket||peer?.id!==p.id||!ready||locking))return;
    const nonce=crypto.randomUUID();
    if(ticket===target&&!filter&&!(extra.at>Date.now())){
     outgoingMotion.set(nonce,performance.now());
@@ -2309,9 +2341,9 @@ $('attach').onclick=()=>{
   const active=ticket;
   f.onchange=async()=>{
    const file=f.files[0];f.remove();if(!file||ticket!==active)return;
-   if(originalPhoto(file))return review(file,once,undefined,true);
-   if(!photos&&!photoType(file.type))return review(file,once);
-   if(file.size>5*1024*1024)toast('Over 5 MiB · Edit to send a smaller copy.');
+   if(originalPhoto(file,fileLimit))return review(file,once,undefined,true);
+   if(!photos||(!once&&!photoType(file.type)&&file.size<=fileLimit))return review(file,once);
+   if(file.size>fileLimit&&!confirm(t('Over 50 MiB · Edit to send a smaller copy.')))return;
    const blob=await editImage(file,'photo');
    if(blob&&active===ticket&&modal.open)review(new File([blob],blob.type==='image/webp'?'Photo.webp':'Photo.jpg',{type:blob.type}),once);
   };f.oncancel=()=>f.remove();f.click();
@@ -2339,7 +2371,7 @@ function mediaNode(file,name,src,once=false,meta={}){
  return box;
 }
 function review(file,once=false,seconds,original=false){
- if(file.size>5*1024*1024||!file.size)return toast('Choose a file up to 5 MiB.');
+ if(file.size>fileLimit||!file.size)return toast('Choose a file up to 50 MiB.');
  if(once&&!photoType(file.type))return toast('Choose a JPEG, PNG or WebP.');
  const src=URL.createObjectURL(file),name=(file.name||'Voice message').slice(0,125);
  open(once?'View once':file.type.startsWith('audio/')?'Voice message':photoType(file.type)?'Send photo':'Send attachment',mediaNode(file,name,src,once),
@@ -2374,8 +2406,7 @@ async function photoBlob(p,m,keyId,own){
  if(own&&!box)throw Error('Available on sending device');
  const download=!box;
  if(download)box=(await api('file',{peer:p.id,id:m.id})).file;
- const raw=await decrypt('file/'+m.data.ref,box);
- const blob=new Blob([un64(raw)],{type:m.data.type});
+ const blob=await readUpload(decrypt,'file/'+m.data.ref,box,m.data.type);
  if(download&&peer?.id===p.id&&mediaId(p,m.id)===keyId&&currentMessage(m.id)){
   await storeMedia(keyId,box,m.expires);
   api('ack',{peer:p.id,id:m.id}).catch(()=>{});
@@ -2424,9 +2455,9 @@ async function mediaButton(slot,m,p){
   player(slot,async()=>{
    const decrypt=await pins.reader(p);
    const payload=box||(await api('file',{peer:p.id,id:m.id})).file;
-   const raw=await decrypt('file/'+m.data.ref,payload);
+   const blob=await readUpload(decrypt,'file/'+m.data.ref,payload,m.data.type);
    if(!own&&!box){await storeMedia(keyId,payload,m.expires);box=payload;api('ack',{peer:p.id,id:m.id}).catch(()=>{})}
-   return new Blob([un64(raw)],{type:m.data.type});
+   return blob;
   },m.data,report);return;
  }
  const b=button(m.onceonly?'View photo once':(box?'Open ':'Download ')+m.data.name,async()=>{
@@ -2434,9 +2465,8 @@ async function mediaButton(slot,m,p){
   try{
    const decrypt=await pins.reader(p);
    if(!box)box=(await api('file',{peer:p.id,id:m.id})).file;
-   const raw=await decrypt('file/'+m.data.ref,box);
    const type=/^(image\/(jpeg|webp|png|gif|avif|bmp)|audio\/(webm|ogg|mp4|mpeg|wav))(;.*)?$/.test(m.data.type)?m.data.type:'application/octet-stream';
-   const blob=new Blob([un64(raw)],{type});
+   const blob=await readUpload(decrypt,'file/'+m.data.ref,box,type);
    if(!own&&!m.onceonly){
     await storeMedia(keyId,box,m.expires);await api('ack',{peer:p.id,id:m.id});b.textContent=t('Open ')+m.data.name;
    }
@@ -2489,7 +2519,7 @@ function backup(p){
    for(const item of items){
     if(item.media&&!item.onceonly&&!item.expires){
      const file=await local('get',mediaId(p,item.id));
-     if(file)item.attachment=await decrypt('file/'+item.data.ref,file);
+     if(file)item.attachment=file.parts?b64(await (await readUpload(decrypt,'file/'+item.data.ref,file)).arrayBuffer()):await decrypt('file/'+item.data.ref,file);
     }
     delete item.body;
    }

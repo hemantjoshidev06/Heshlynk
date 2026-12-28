@@ -1,3 +1,4 @@
+import {fileLimit,inlineLimit,sealUpload,readUpload} from './transfers.js';
 import {t,language} from './i18n.js';
 import {seal,read,b64,un64,local,storeMedia} from './crypto.js';
 import {photoType,stopVoice,reactionPicker} from './media.js';
@@ -154,17 +155,23 @@ export function roomReactions({room,me,el,button,api,clearSelection,toast,load})
 // Only the envelope goes in history. A room/version/author/nonce-bound payload
 // is fetched separately and acknowledged after durable local storage.
 const fileID=(room,person,nonce,v)=>address(room,nonce,v,person,'media');
-const limit=5*1024*1024;
+// Keep the original single-payload protocol available for older posts.
+const limit=inlineLimit;
 export async function sealAttachment(room,person,nonce,file){
  if(!file.size||file.size>limit)throw Error('Choose a file up to 5 MiB.');
  const version=room.version,key=room.key;
  return seal(key,fileID(room,person,nonce,version),b64(await file.arrayBuffer()));
 }
+export function sealGroupUpload(room,person,nonce,file){
+ if(file.size<=inlineLimit)return sealAttachment(room,person,nonce,file);
+ return sealUpload(room.key,fileID(room,person,nonce,room.version),file);
+}
 export async function readAttachment(room,post,box,meta){
- const data=un64(await read(roomKey(room,post.version),fileID(room,post.author,post.nonce,post.version),box));
- if(data.length!==meta.size||data.length>limit)throw Error('Invalid attachment.');
+ const key=roomKey(room,post.version),context=fileID(room,post.author,post.nonce,post.version);
  const type=photoType(meta.type)||/^audio\/(webm|ogg|mp4|mpeg|wav)(;|$)/i.test(meta.type)?meta.type:'application/octet-stream';
- return new Blob([data],{type});
+ const data=await readUpload((name,payload)=>read(key,name,payload),context,box,type);
+ if(data.size!==meta.size||data.size>fileLimit)throw Error('Invalid attachment.');
+ return data;
 }
 export function groupFiles({room,me,api,el,button,mediaNode,messageSheet,toast,sendFile,isReady,translateRoom}){
  const panel=el('section','groupAttachments'),file=el('input'),photo=el('input');
@@ -181,7 +188,7 @@ export function groupFiles({room,me,api,el,button,mediaNode,messageSheet,toast,s
  };
  const choose=blob=>{
   if(!blob||stopped)return;
-  if(!blob.size||blob.size>limit)return toast('Choose a file up to 5 MiB.');
+  if(!blob.size||blob.size>fileLimit)return toast('Choose a file up to 50 MiB.');
   panel.replaceChildren(el('span','grow',blob.name||t('Voice message')),button('Cancel',hide,'plain'),
    button('Send',async e=>{
     const send=e.currentTarget;send.disabled=true;

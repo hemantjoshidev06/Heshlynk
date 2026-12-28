@@ -87,5 +87,7 @@ export function relay({env,loopbackOnly=false,bodyLimit=10*1024*1024,context}={}
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const port=Number(process.env.PORT||8794);
  process.env.HESH_DB||='heshlynk.sqlite';
- relay().listen(port,'127.0.0.1',()=>console.log('Heshlynk preview http://127.0.0.1:'+port+'/'));
+ const {diskBucket}=await import('./personal.mjs');
+ const env={DB:database(),BUCKET:diskBucket(process.env.HESH_DB+'.sqlite-files'),GOOGLE_ID:process.env.GOOGLE_ID,GOOGLE_SECRET:process.env.GOOGLE_SECRET};
+ relay({env}).listen(port,'127.0.0.1',()=>console.log('Heshlynk preview http://127.0.0.1:'+port+'/'));
 }

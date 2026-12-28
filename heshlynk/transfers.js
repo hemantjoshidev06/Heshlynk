@@ -1,0 +1,84 @@
+import {seal,b64,un64} from './crypto.js';
+
+// Older clients use one sealed string. Larger files stay as encrypted Blobs
+// in IndexedDB, with at most one piece encoded for the wire at a time.
+export const inlineLimit=5*1024*1024,fileLimit=50*1024*1024;
+const chunk=3*1024*1024,enc=new TextEncoder();
+const aes=(raw,usage)=>crypto.subtle.importKey('raw',raw,'AES-GCM',false,[usage]);
+const params=(context,size,index,iv)=>({name:'AES-GCM',iv,additionalData:enc.encode(context+'/parts/'+size+'/'+index)});
+function count(size){
+ if(!Number.isSafeInteger(size)||size<=inlineLimit||size>fileLimit)throw Error('Invalid file size.');
+ return Math.ceil(size/chunk);
+}
+function partSize(size,index){
+ return Math.min(chunk,size-index*chunk)+28+(index===count(size)-1?73:0);
+}
+export async function sealUpload(key,context,file){
+ if(!file?.size||file.size>fileLimit)throw Error('Choose a file up to 50 MiB.');
+ if(file.size<=inlineLimit)return seal(key,context,b64(await file.arrayBuffer()));
+ const {size}=file,parts=[],n=count(size);
+ const raw=crypto.getRandomValues(new Uint8Array(32)),session=await aes(raw,'encrypt');
+ // Wrap the random file key with the conversation key. Only the final piece
+ // carries this envelope, so a partial view-once download cannot be opened.
+ const envelope=un64(await seal(key,context+'/key',b64(raw)));
+ for(let i=0;i<n;i++){
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const data=await file.slice(i*chunk,(i+1)*chunk).arrayBuffer();
+  const cipher=await crypto.subtle.encrypt(params(context,size,i,iv),session,data);
+  const part=new Blob(i===n-1?[iv,cipher,envelope]:[iv,cipher]);
+  if(part.size!==partSize(size,i))throw Error('Incomplete file.');
+  parts.push(part);
+ }
+ return {size,parts};
+}
+export async function readUpload(decrypt,context,box,type='application/octet-stream'){
+ if(!Array.isArray(box?.parts))return new Blob([un64(await decrypt(context,box))],{type});
+ const {size,parts}=box,n=count(size);
+ if(parts.length!==n||parts.some((p,i)=>p.size!==partSize(size,i)))throw Error('Incomplete file.');
+ const envelope=new Uint8Array(await parts.at(-1).slice(-73).arrayBuffer());
+ const session=await aes(un64(await decrypt(context+'/key',envelope)),'decrypt');
+ const plain=[];
+ for(let i=0;i<n;i++){
+  const part=i===n-1?parts[i].slice(0,-73):parts[i];
+  const bytes=new Uint8Array(await part.arrayBuffer());
+  const data=await crypto.subtle.decrypt(params(context,size,i,bytes.subarray(0,12)),session,bytes.subarray(12));
+  plain.push(new Blob([data]));
+ }
+ return new Blob(plain,{type});
+}
+
+// Retries keep accepted pieces for the same encrypted payload. The final
+// send rechecks membership, key version, quota and the original message nonce.
+const receipts=new WeakMap();
+export async function transfer(request,op,args){
+ if((op==='send'||op==='circleSend')&&Array.isArray(args.file?.parts)){
+  const {file,...base}=args,{size,parts}=file,n=count(size);
+  if(parts.length!==n)throw Error('Incomplete upload.');
+  let state=receipts.get(file);
+  if(!state||state.until<=Date.now()){
+   state={keys:[],until:Date.now()+13*60000};receipts.set(file,state);
+  }
+  for(let i=state.keys.length;i<n;i++){
+   if(parts[i].size!==partSize(size,i))throw Error('Invalid file part.');
+   const res=await request(op,{...base,uploadPart:i,uploadSize:size,file:b64(await parts[i].arrayBuffer())});
+   if(res.id||res.seq)return res; // An earlier final request succeeded.
+   if(!res.object)throw Error('Upload interrupted.');
+   state.keys.push(res.object);
+  }
+  try{
+   return await request(op,{...base,file:{size,keys:state.keys}});
+  }catch(e){if(e.status===409||e.status===410)receipts.delete(file);throw e}
+ }
+ if(op!=='file'&&op!=='circleFile')return request(op,args);
+ const first=await request(op,{...args,part:0});
+ if(!first.large)return first;
+ const size=first.size,n=count(size),parts=[];
+ for(let i=0;i<n;i++){
+  const part=i?await request(op,{...args,part:i}):first;
+  if(part.size!==size||part.index!==i||typeof part.file!=='string')throw Error('Invalid download.');
+  const blob=new Blob([un64(part.file)]);
+  if(blob.size!==partSize(size,i))throw Error('Incomplete download.');
+  parts.push(blob);
+ }
+ return {file:{size,parts}};
+}

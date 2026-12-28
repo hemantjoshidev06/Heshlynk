@@ -240,3 +240,39 @@ test('everyday wording stays friendly and keeps the source, mentions, links and 
   assert.equal(value.text,out);assert.equal(value.original,text);
  }
 });
+
+import {savedTranslationPrefs} from './heshlynk/chat-translation.js';
+import {privateRecord} from './heshlynk/crypto.js';
+test('chat languages recover from encrypted records after browser settings disappear, including Off and group overrides',async()=>{
+ const db=new Map(),data=new Map(),key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+ const store=(op,id,val)=>op==='put'?db.set(id,val):db.get(id);
+ const record=(id,value)=>privateRecord(key,id,value,store);
+ const storage={get length(){return data.size},key:i=>[...data.keys()][i],
+  setItem:(k,v)=>data.set(k,v),getItem:k=>data.get(k)??null,removeItem:k=>data.delete(k)};
+ const legacy=translationPrefs(storage,'me');
+ legacy.set('chat/1',pair);legacy.set('group/1',reverse);legacy.set('chat/2',null);
+ let prefs=await savedTranslationPrefs(storage,'me',db.keys(),record);
+ assert.equal(db.size,3);
+ assert.ok([...db.values()].every(box=>typeof box==='string'&&!box.includes('"from"')));
+ data.clear();
+ prefs=await savedTranslationPrefs(null,'me',db.keys(),record);
+ assert.deepEqual(prefs.active('chat/1'),pair);
+ assert.deepEqual(prefs.active('group/1'),reverse);
+ assert.equal(prefs.active('chat/3'),null);
+ await prefs.set(null,{from:'en',to:'de',allChats:true});
+ await Promise.all([prefs.set('chat/1',null),prefs.set('chat/1',reverse)]);
+ await prefs.set('group/1',undefined);
+ prefs=await savedTranslationPrefs(storage,'me',db.keys(),record);
+ assert.deepEqual(prefs.active('chat/1'),reverse);
+ assert.equal(prefs.active('chat/2'),null);
+ assert.equal(prefs.active('group/1').to,'de');
+ assert.equal(prefs.custom('group/1'),false);
+ const other=await savedTranslationPrefs(storage,'another',db.keys(),record);
+ assert.equal(other.active('chat/1'),null);
+});
+test('failed translation preference writes keep the previous selection',async()=>{
+ const prefs=await savedTranslationPrefs(null,'me',[],async(id,v)=>{if(!v.choice)throw Error('full')});
+ await prefs.set('chat/1',pair);
+ await assert.rejects(prefs.set('chat/1',null),/full/);
+ assert.deepEqual(prefs.active('chat/1'),pair);
+});

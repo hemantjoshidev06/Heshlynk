@@ -86,7 +86,7 @@ export function player(root,load,meta={},error){
 }
 
 export const photoType=type=>/^image\/(?:png|jpeg|webp|gif|avif|bmp)$/i.test(type);
-export const originalPhoto=file=>photoType(file.type)&&file.size>0&&file.size<=5*1024*1024;
+export const originalPhoto=(file,limit=5*1024*1024)=>photoType(file.type)&&file.size>0&&file.size<=limit;
 
 export function reactionPicker(el,button,current,choose){
  const panel=el('div','reactionPanel'),quick=el('div','reactions'),more=el('div','allEmoji');

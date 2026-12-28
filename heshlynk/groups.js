@@ -5,7 +5,8 @@ import {t,language} from './i18n.js';
 import {chatDate} from './overview.js';
 const uiLocale=language==='id'?'id-ID':undefined;
 const messageTime=new Intl.DateTimeFormat(uiLocale,{hour:'2-digit',minute:'2-digit'}).format;
-import {classBoard,groupFiles,roomReactions,sealAttachment} from './classroom.js';
+import {fileLimit} from './transfers.js';
+import {classBoard,groupFiles,roomReactions,sealGroupUpload} from './classroom.js';
 import {arrive,revealThread,reveal,watchThread} from './motion.js';
 import {validRef,legacyQuote,paintQuote,quoteLoader,quoteText,unavailable} from './quotes.js';
 import {installSwipe} from './gestures.js';
@@ -70,7 +71,7 @@ export async function postContent(room,post){
  const value=originalText(data)?{text,original:data.original,from:data.from,to:data.to}:{text};
  if(data.file&&post.media){
   const {name,type,size,voice}=data.file;
-  if(typeof name!=='string'||typeof type!=='string'||!Number.isSafeInteger(size)||size<=0||size>5242880)throw Error('Invalid attachment');
+  if(typeof name!=='string'||typeof type!=='string'||!Number.isSafeInteger(size)||size<=0||size>fileLimit)throw Error('Invalid attachment');
   return {...value,file:{name:name.slice(0,180),type:type.slice(0,120),size,voice:!!voice,seconds:data.file.seconds,caption:!!data.file.caption},...(reply&&validRef(reply.seq)?{reply:{seq:reply.seq}}:{})};
  }
  if(reply&&Object.hasOwn(reply,'seq'))return {...value,reply:{seq:reply.seq}};
@@ -473,7 +474,7 @@ export function groups({activePair,translationPanel,makeView,translated=async da
      const body=b.querySelector('.body');
      if(b.content&&body)translatedView.show(body,b.content,b.post.author===me.id,pair);
     }
-   },true);
+   },true,()=>{if(!closed){pair=activePair(scope);subtitleText()}});
   }
   const files=groupFiles({room,me,api,el,button,mediaNode,messageSheet,toast,translateRoom,isReady:canAttach,sendFile:async blob=>{
    if(!canAttach())return;
@@ -486,7 +487,7 @@ export function groups({activePair,translationPanel,makeView,translated=async da
      const text=value||(!blob.name?'Voice message':blob.type.startsWith('image/')?'Photo':file.name);
      const caption=value?await translated({text},8400,scope,()=>!closed&&active===mode):{text};
      if(!caption)return;
-     const [data,box]=await Promise.all([postBox(room,me,{...caption,file,...(active?{reply:{seq:active.post.seq}}:{})},nonce),sealAttachment(room,me.id,nonce,blob)]);
+     const [data,box]=await Promise.all([postBox(room,me,{...caption,file,...(active?{reply:{seq:active.post.seq}}:{})},nonce),sealGroupUpload(room,me.id,nonce,blob)]);
      if(room.version!==version)throw Error('Group changed. Try again.');
      retryFile={blob,mode:active,value,data:{...data,file:box}};
     }

@@ -37,7 +37,54 @@ function fileLimits(local){
  const MiB=1024*1024;
  return local?{userLimit:1024*MiB,relayLimit:4096*MiB}:{userLimit:300*MiB,relayLimit:1024*MiB};
 }
+const pieceBytes=3*1024*1024;
+function pieceLength(size,index){
+ check(Number.isSafeInteger(size)&&size>5*1024*1024&&size<=50*1024*1024,'Choose a file up to 50 MiB.');
+ const n=Math.ceil(size/pieceBytes);
+ check(Number.isInteger(index)&&index>=0&&index<n);
+ // IV + GCM tag on every part, wrapped file key only on the last part.
+ return Math.min(pieceBytes,size-index*pieceBytes)+28+(index===n-1?73:0);
+}
+async function uploadPiece(db,env,id,q,t){
+ const bytes=pieceLength(q.uploadSize,q.uploadPart),length=Math.ceil(bytes*4/3);
+ check(q.nonce&&cipher(q.file,length)&&q.file.length===length);
+ assert(env.BUCKET,'Large file storage unavailable.',503);
+ if(q.uploadPart===0)await cleanup(db,env.BUCKET);
+ const object=await stageFile(db,env.BUCKET,id,q.file,t,env.LOCAL);
+ assert(await db.prepare('UPDATE file_relay SET staged=2 WHERE object_key=? AND owner=? AND staged=1 AND bytes=? RETURNING object_key').bind(object,id,bytes).first(),'Upload incomplete.',409);
+ return {object};
+}
+// Consolidate only this sender's unclaimed parts. The single resulting row
+// follows the same quota, ack, expiry and deletion paths as a legacy file.
+async function combineFile(db,id,{size,keys},t){
+ pieceLength(size,0);
+ check(Array.isArray(keys)&&keys.length===Math.ceil(size/pieceBytes)&&new Set(keys).size===keys.length&&
+  keys.every(k=>typeof k==='string'&&/^relay\/[a-f0-9-]{36}$/.test(k)));
+ const where='owner=? AND staged=2 AND expires>? AND object_key IN (SELECT value FROM json_each(?))';
+ const args=[id,t,JSON.stringify(keys)];
+ const rows=await db.prepare('SELECT object_key,bytes FROM file_relay WHERE '+where).bind(...args).all();
+ const sizes=new Map(rows.results.map(r=>[r.object_key,r.bytes]));
+ assert(keys.every((key,i)=>sizes.get(key)===pieceLength(size,i)),'Upload expired or incomplete.',409);
+ const object=JSON.stringify({size,keys,token:crypto.randomUUID()});
+ const [claim]=await db.batch([
+  db.prepare('INSERT INTO file_relay(object_key,owner,bytes,expires) SELECT ?,?,sum(bytes),? FROM file_relay WHERE '+where+' HAVING count(*)=? RETURNING object_key')
+   .bind(object,id,t+15*60000,...args,keys.length),
+  db.prepare('DELETE FROM file_relay WHERE '+where+' AND EXISTS(SELECT 1 FROM file_relay WHERE object_key=?)').bind(...args,object)
+ ]);
+ assert(claim.results.length,'Upload expired or incomplete.',409);
+ return object;
+}
+async function fetchPiece(bucket,ref,index){
+ const manifest=ref.object_key.startsWith('{')?JSON.parse(ref.object_key):null;
+ if(manifest&&index===undefined)assert(false,'Update Heshlynk to open this file.',409);
+ const length=manifest?pieceLength(manifest.size,index):ref.bytes;
+ const obj=await bucket?.get(manifest?manifest.keys[index]:ref.object_key);
+ assert(obj&&obj.size===length,'Attachment unavailable. Retry shortly.',503);
+ const file=relayText(await obj.arrayBuffer());
+ return manifest?{large:true,size:manifest.size,index,file}:{file};
+}
 function relayBytes(value){
+ if(typeof Uint8Array.fromBase64==='function')return Uint8Array.fromBase64(value,{alphabet:'base64url'});
  const raw=atob(value.replaceAll('-','+').replaceAll('_','/'));
  const bytes=new Uint8Array(raw.length);
  for(let i=0;i<bytes.length;i++)bytes[i]=raw.charCodeAt(i);
@@ -45,6 +92,7 @@ function relayBytes(value){
 }
 function relayText(buffer){
  const bytes=new Uint8Array(buffer);
+ if(typeof bytes.toBase64==='function')return bytes.toBase64({alphabet:'base64url',omitPadding:true});
  let raw='';
  for(let i=0;i<bytes.length;i+=16384)raw+=String.fromCharCode(...bytes.subarray(i,i+16384));
  return btoa(raw).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
@@ -55,10 +103,12 @@ async function reclaim(db,bucket,only){
  const query="SELECT object_key FROM file_relay WHERE (expires<=? OR (letter IS NULL AND post IS NULL AND staged=0))";
  const expired=(await (only?db.prepare(query+" AND object_key=?").bind(Date.now(),only):db.prepare(query+" LIMIT 32").bind(Date.now())).all()).results;
  if(!expired.length)return;
- await bucket.delete(expired.map(r=>r.object_key));
+ const keys=expired.flatMap(r=>r.object_key.startsWith('{')?JSON.parse(r.object_key).keys:[r.object_key]);
+ for(let i=0;i<keys.length;i+=32)await bucket.delete(keys.slice(i,i+32));
  await db.batch(expired.map(r=>db.prepare("DELETE FROM file_relay WHERE object_key=? AND (expires<=? OR (letter IS NULL AND post IS NULL AND staged=0))").bind(r.object_key,Date.now())));
 }
 async function stageFile(db,bucket,id,file,t,local){
+ if(typeof file==='object')return combineFile(db,id,file,t);
  const {userLimit,relayLimit}=fileLimits(local);
  const object='relay/'+crypto.randomUUID(),bytes=relayBytes(file);
  const claim=await db.prepare(`INSERT INTO file_relay(object_key,owner,bytes,expires)
@@ -511,7 +561,7 @@ async function api(req,env,ctx,u){
  }
  if(op==='storage'){
   await cleanup(db,env.BUCKET).catch(()=>{});
-  const live=await one('SELECT count(*) files,coalesce(sum(bytes),0) used FROM file_relay WHERE owner=? AND letter IS NOT NULL AND expires>?',id,t);
+  const live=await one('SELECT count(*) files,coalesce(sum(bytes),0) used FROM file_relay WHERE owner=? AND (letter IS NOT NULL OR post IS NOT NULL) AND expires>?',id,t);
   const old=await one('SELECT count(DISTINCT letter) files,coalesce(sum(bytes),0) used FROM parcels WHERE owner=? AND expires>?',id,t);
   return {separate:!!env.BUCKET,local:!!env.LOCAL,pending:live.files+old.files,used:env.BUCKET?live.used:old.used,prior:env.BUCKET?old.used:0,limit:env.BUCKET?fileLimits(env.LOCAL).userLimit:12000000};
  }
@@ -854,14 +904,10 @@ async function api(req,env,ctx,u){
     return {};
    }
    const ref=await one('SELECT object_key,bytes FROM file_relay WHERE post=? AND expires>?',q.seq,t);
-   let file;
-   if(ref){
-    const object=await env.BUCKET?.get(ref.object_key);
-    assert(object&&object.size===ref.bytes,'File temporarily unavailable.',503);
-    file=relayText(await object.arrayBuffer());
-   }else file=(await all('SELECT payload FROM circle_parts WHERE seq=? AND expires>? ORDER BY part',q.seq,t)).map(x=>x.payload).join('');
-   assert(file&&await one('SELECT 1 '+source,id,room,q.seq,Date.now()),'No longer available on this device.',410);
-   return {file};
+   const payload=ref?await fetchPiece(env.BUCKET,ref,q.part):
+    {file:(await all('SELECT payload FROM circle_parts WHERE seq=? AND expires>? ORDER BY part',q.seq,t)).map(x=>x.payload).join('')};
+   assert(payload.file&&await one('SELECT 1 '+source,id,room,q.seq,Date.now()),'No longer available on this device.',410);
+   return payload;
   }
   if(op==='circleHide'||op==='circleEdit'){
    const args=[id,room,q.seq,t];
@@ -875,9 +921,10 @@ async function api(req,env,ctx,u){
    const existing=()=>one('SELECT seq FROM circle_posts WHERE room=? AND author=? AND nonce=?',room,id,q.nonce);
    const prior=await existing();if(prior)return prior;
    const file=q.file??'';
-   check(file===''||cipher(file,9400000),'Choose a file up to 5 MiB.');
+   check(file===''||cipher(file,9400000)||env.BUCKET&&typeof file==='object','Choose a file up to 50 MiB.');
    const version=q.version??1;
    assert(!seat.pending&&version===seat.version,'Group key changed. Try sending again.',409);
+   if(q.uploadPart!==undefined)return uploadPiece(db,env,id,q,t);
    let object;
    if(file){
     await cleanup(db,env.BUCKET);
@@ -1145,9 +1192,10 @@ async function api(req,env,ctx,u){
   await limit('send:'+id,85);
   const at=Math.max(t,Number(q.at)||0),ttl=rel.ttl??(Number(q.ttl)||0),file=q.file||'';
   check(cipher(q.body,26000)&&Number.isSafeInteger(at)&&at<t+368*day&&[0,3600000,day,7*day].includes(ttl));
+  if(q.uploadPart!==undefined){check(at===t);return uploadPiece(db,env,id,q,t)}
   let object;
   if(file){
-   check(at===t&&cipher(file,9400000),'Choose a file up to 5 MiB.');
+   check(at===t&&(cipher(file,9400000)||nonce&&env.BUCKET&&typeof file==='object'),'Choose a file up to 50 MiB.');
    await cleanup(db,env.BUCKET);
    if(env.BUCKET)object=await stageFile(db,env.BUCKET,id,file,t,env.LOCAL);
    else{
@@ -1228,10 +1276,8 @@ async function api(req,env,ctx,u){
     return {};
    }
    // Fetch first. Only the winner of the atomic claim may return view-once bytes.
-   const obj=await env.BUCKET.get(key);
-   assert(obj&&obj.size===ref.bytes,'Attachment unavailable. Retry shortly.',503);
-   const file=relayText(await obj.arrayBuffer()),now=Date.now();
-   if(m.onceonly){
+   const payload=await fetchPiece(env.BUCKET,ref,q.part),now=Date.now();
+   if(m.onceonly&&(!payload.large||payload.index===Math.ceil(payload.size/pieceBytes)-1)){
     const won=await db.batch([
      sql('UPDATE letters SET viewed=? WHERE id=? AND viewed=0 AND EXISTS (SELECT 1 FROM file_relay WHERE object_key=? AND letter=? AND expires>?)',p.read===false?2:1,m.id,key,m.id,now),
      sql('UPDATE file_relay SET letter=NULL WHERE object_key=? AND letter=? AND expires>? RETURNING object_key',key,m.id,now)
@@ -1239,7 +1285,7 @@ async function api(req,env,ctx,u){
     assert(won[1].results.length,'Photo already opened.',410);
     await reclaim(db,env.BUCKET,key).catch(()=>{});
    }else assert(await one('SELECT letter FROM file_relay WHERE object_key=? AND letter=? AND expires>?',key,m.id,now),'File expired or already delivered.',410);
-   return {file};
+   return payload;
   }
   if(op==='ack'){assert(!m.onceonly);await run('DELETE FROM parcels WHERE letter=?',m.id);return {}}
   const parts=m.onceonly?(await db.batch([

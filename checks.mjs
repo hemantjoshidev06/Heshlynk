@@ -3002,3 +3002,76 @@ test('background notification language is local, origin-checked and falls back t
  events.message({origin,data:'ui:en',waitUntil});await pending;await notify();
  assert.deepEqual(notices,['New activity in Heshlynk','Aktivitas baru di Heshlynk','New activity in Heshlynk']);
 });
+
+import {fileLimit,sealUpload,readUpload,transfer} from './heshlynk/transfers.js';
+import {sealGroupUpload} from './heshlynk/classroom.js';
+test('50 MiB direct and group transfers preserve every byte and release the relay after delivery',async()=>{
+ const {a,b,c,outsider,group,room}=await classroomFixture(),BUCKET=mockR2();
+ const sendAs=user=>(op,args)=>req(op,args,user,200,{BUCKET});
+ const bytes=new Uint8Array(50*1024*1024);
+ for(let i=0;i<bytes.length;i++)bytes[i]=(i*173+(i>>>19))%256;
+ const file=new Blob([bytes],{type:'image/png'}),ctx='file/'+crypto.randomUUID();
+ const {key}=await channel(a,b),other=await channel(b,a);
+ const packet={peer:b.id,nonce:crypto.randomUUID(),body:'x'.repeat(78),file:await sealUpload(key,ctx,file)};
+ const posted=await transfer(sendAs(a),'send',packet);
+ assert.equal(BUCKET.objects.size,17);
+ assert.equal((await transfer(sendAs(a),'send',packet)).id,posted.id);
+ const request={peer:a.id,id:posted.id};
+ await req('file',{...request,part:17},b,400,{BUCKET});
+ const result=await transfer(sendAs(b),'file',request);
+ const received=await readUpload((name,body)=>read(other.key,name,body),ctx,result.file,file.type);
+ assert.equal(received.type,file.type);
+ assert.ok(Buffer.from(await received.arrayBuffer()).equals(bytes));
+ await sendAs(b)('ack',request);
+ assert.equal(BUCKET.objects.size,0);
+ const nonce=crypto.randomUUID(),meta={name:'Photo.png',type:file.type,size:file.size};
+ const post=await postBox(group,a,{text:'Photo',file:meta},nonce);
+ post.file=await sealGroupUpload(group,a.id,nonce,file);
+ const {seq}=await transfer(sendAs(a),'circleSend',post);
+ const history=await req('circleHistory',{room},b);
+ await req('circleFile',{room,seq,part:0},outsider,403,{BUCKET});
+ const wire=await transfer(sendAs(b),'circleFile',{room,seq});
+ const decrypted=await readAttachment(group,history.data[0],wire.file,meta);
+ assert.ok(Buffer.from(await decrypted.arrayBuffer()).equals(bytes));
+ await sendAs(b)('circleAck',{room,seq});
+ assert.equal(BUCKET.objects.size,17);
+ await sendAs(c)('circleAck',{room,seq});
+ await worker.scheduled(null,{DB,BUCKET});
+ assert.equal(BUCKET.objects.size,0);
+ assert.equal(fileLimit,file.size);
+ await assert.rejects(sealUpload(key,ctx,{size:file.size+1}),/50 MiB/);
+ await assert.rejects(sealGroupUpload(group,a.id,nonce,{size:file.size+1}),/50 MiB/);
+});
+test('large photo retry, unclaimed part ownership, limits, authentication and view-once final claim',async()=>{
+ const {a,b,ab,ba}=await pairUp(),BUCKET=mockR2(),env={BUCKET};
+ const {key}=await channel(a,b),ctx='photo',file=new Blob([new Uint8Array(5242881)]);
+ const box=await sealUpload(key,ctx,file),body='q'.repeat(80),nonce=crypto.randomUUID();
+ const data={...ab,body,nonce,file:box,once:true};
+ await req('send',{...ab,body,nonce,file:'q'.repeat(100),uploadSize:fileLimit+1,uploadPart:0},a,400,env);
+ let first=0,fail=true;
+ const send=async(op,q)=>{
+  if(q.uploadPart===0)first++;
+  if(q.uploadPart===1&&fail){fail=false;throw Error('Interrupted')}
+  if(q.file.keys){
+   await req(op,{...q,...ba},b,409,env);
+   await req(op,{...q,file:{size:file.size,keys:q.file.keys.toReversed()}},a,409,env);
+   await req(op,{...q,file:{size:file.size,keys:Array(2).fill(q.file.keys[0])}},a,400,env);
+  }
+  return req(op,q,a,200,env);
+ };
+ await assert.rejects(transfer(send,'send',data),/Interrupted/);
+ assert.equal((await req('history',ba,b)).data.length,0);
+ const {id}=await transfer(send,'send',data);
+ assert.equal(first,1);
+ const get=(op,x)=>req(op,x,b,200,env);
+ await get('file',{...ba,id,part:0});
+ assert.equal(BUCKET.objects.size,2);
+ const result=await transfer(get,'file',{...ba,id});
+ assert.equal(BUCKET.objects.size,0);
+ const decrypt=(name,value)=>read(key,name,value);
+ assert.equal((await readUpload(decrypt,ctx,result.file)).size,file.size);
+ await assert.rejects(readUpload(decrypt,'other',result.file));
+ result.file.parts[0]=new Blob([new Uint8Array(box.parts[0].size)]);
+ await assert.rejects(readUpload(decrypt,ctx,result.file));
+ await req('file',{...ba,id,part:1},b,410,env);
+});

@@ -177,3 +177,62 @@ export function translationView({log,queue,button,t,notify,paint}){
  }
  return {show,close(){active=false;observer?.disconnect();removed?.disconnect()}};
 }
+
+// WebViews can evict localStorage independently of the encrypted chat database.
+// Keep the synchronous lookup for rendering, but commit each explicit choice
+// (including Off) to an account-scoped encrypted record before confirming it.
+export async function savedTranslationPrefs(storage,account,keys,record){
+ const prefix=account+'/translation/',root='heshlynk-translate/'+account;
+ const cache=new Map(),pending=new Map();
+ const identifier=scope=>scope?root+'/'+scope:root;
+ const path=scope=>prefix+(scope||'default');
+ const valid=scope=>scope===null||/^(chat|group)\/[A-Za-z0-9_-]+$/.test(scope);
+ const local={
+  getItem(key){
+   if(cache.has(key))return cache.get(key);
+   try{return storage?.getItem(key)??null}catch{return null}
+  },
+  setItem(key,value){cache.set(key,value);try{storage?.setItem(key,value)}catch{}},
+  removeItem(key){cache.set(key,null);try{storage?.removeItem(key)}catch{}}
+ };
+ const prefs=translationPrefs(local,account);
+ async function set(scope,value){
+  if(!valid(scope)||value!=null&&!validPair(value))throw Error('Invalid translation setting');
+  const key=path(scope),previous=pending.get(key);
+  const save=async()=>{
+   await record(key,{choice:value??null,inherit:value===undefined});
+   prefs.set(scope,value);
+  };
+  const job=previous?previous.catch(()=>{}).then(save):save();
+  pending.set(key,job);
+  try{await job}finally{if(pending.get(key)===job)pending.delete(key)}
+ }
+ for(const key of keys){
+  if(typeof key!=='string'||!key.startsWith(prefix))continue;
+  const scope=key===path(null)?null:key.slice(prefix.length);
+  if(!valid(scope))continue;
+  try{
+   const stored=await record(key);
+   if(stored&&(stored.choice===null||validPair(stored.choice)))
+    prefs.set(scope,stored.inherit?undefined:stored.choice);
+  }catch{} // Leave a valid legacy preference in place if this record is unreadable.
+ }
+ // Upgrade earlier device-only settings without promoting a suggested language
+ // to a conversation, or enabling any conversation the user switched off.
+ const legacy=[];
+ try{
+  for(let i=0;i<storage.length;i++){
+   const key=storage.key(i);
+   if(key===root||key?.startsWith(root+'/'))legacy.push(key);
+  }
+ }catch{}
+ for(const key of legacy){
+  const scope=key===root?null:key.slice(root.length+1);
+  if(!valid(scope)||cache.has(identifier(scope)))continue;
+  try{
+   const value=JSON.parse(storage.getItem(key));
+   if(value===null||validPair(value))await set(scope,value);
+  }catch{}
+ }
+ return {...prefs,set};
+}
