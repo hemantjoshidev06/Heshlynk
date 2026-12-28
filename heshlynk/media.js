@@ -1,3 +1,4 @@
+import {appendPixels,pixelOnly} from './pixels.js';
 // Linkify text nodes without parsing message content as markup or fetching previews.
 export function parts(value){
  const result=[];let offset=0;
@@ -13,9 +14,9 @@ export function parts(value){
  result.push({text:value.slice(offset)});return result;
 }
 export function linked(node){
- const value=node.textContent;node.textContent='';
+ const value=node.textContent;node.classList?.toggle('pixelsOnly',pixelOnly(value));node.textContent='';
  for(const part of parts(value)){
-  if(!part.href){node.append(part.text);continue}
+  if(!part.href){appendPixels(node,part.text);continue}
   const link=document.createElement('a');link.rel='noopener noreferrer nofollow';link.target='_blank';
   link.href=part.href;link.className='chatURL';link.textContent=part.text;node.append(link);
  }

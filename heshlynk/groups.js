@@ -1,3 +1,5 @@
+import {paintPixels} from './pixels.js';
+import {composerEmoji} from './composer-emoji.js';
 import {originalText,translationToggle} from './translation.js';
 import {t,language} from './i18n.js';
 const uiLocale=language==='id'?'id-ID':undefined;
@@ -464,6 +466,7 @@ export function groups({translated=async data=>data,avatar,mediaNode,reportAbuse
   }});
   form.append(files.attach,draft,send,files.file,files.photo);
   open('Group chat',top,search.bar,banner,verify,log,info,contextBar,files.panel,form);
+  const emojis=composerEmoji({el,button,toast,draft,thread:form.parentElement,room:true});
   const fetchOriginal=quoteLoader(async(seq,rev)=>{
    if(closed||revision!==rev)return;
    const page=await api('circleHistory',{room:room.id,before:seq+1,deferSeen:true});
@@ -520,7 +523,7 @@ export function groups({translated=async data=>data,avatar,mediaNode,reportAbuse
      const body=el('div','body',b.content?.text??t('Cannot decrypt this message.'));
      body.hidden=!!b.content?.file&&!b.content.file.caption;
      b.append(body,el('small','meta',(post.edited?t('edited')+' · ':'')+new Date(post.created).toLocaleString(uiLocale,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})));
-     if(b.content)translationToggle(b.content,body,button,null,t);
+     if(b.content)translationToggle(b.content,paintPixels(body),button,paintPixels,t);
      if(post.expires){
       b.append(el('small','meta',t('Disappears ')+new Date(post.expires).toLocaleString(uiLocale)));
       const timer=setTimeout(()=>{
@@ -604,7 +607,7 @@ export function groups({translated=async data=>data,avatar,mediaNode,reportAbuse
   };
   draft.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&innerWidth>740){e.preventDefault();form.requestSubmit()}};
   const interval=setInterval(()=>{if(!document.hidden&&navigator.onLine&&log.isConnected)load()},2000);
-  cleanup(()=>{closed=true;dirty=true;files.close();clearInterval(interval);resetLog()});load();
+  cleanup(()=>{closed=true;dirty=true;emojis.close();files.close();clearInterval(interval);resetLog()});load();
  }
  if(start?.room){
   return currentRoom(start.room,{me,crypt,api}).then(room=>{

@@ -1,4 +1,5 @@
 // Names, tags and searches stay on this device. No usage history is recorded.
+import {pixelPack,pixelIcon,pixelParts} from './pixels.js';
 const groups={
  Faces:[
   '😄 Smile happy khush','😂 Tears of joy laugh funny haha','🥹 Happy tears grateful','😍 Heart eyes love',
@@ -12,6 +13,7 @@ const groups={
   '😌 Peaceful relieved','😋 Yummy hungry','😷 Mask sick','🤒 Fever ill',
   '🤡 Clown','💀 Skull dead','👻 Ghost','🙈 See no evil shy'
  ],
+ Byte:pixelPack.map(({emoji,name})=>emoji+' '+name+' pixel'),
  Hearts:[
   '❤️ Red heart love pyar pyaar','🩷 Pink heart love','🧡 Orange heart','💛 Yellow heart','💚 Green heart',
   '💙 Blue heart','💜 Purple heart','🤍 White heart','🖤 Black heart','🤎 Brown heart',
@@ -78,17 +80,25 @@ export function insertEmoji(draft,value){
  return true;
 }
 
-export function composerEmoji({el,button,toast}){
- const draft=document.getElementById('draft'),thread=document.getElementById('thread');
+export function composerEmoji({el,button,toast,draft=document.getElementById('draft'),thread=document.getElementById('thread'),room=false}){
  const picker=el('div'),toggle=button('',e=>picker.hidden?open(e.detail===0):close(true));
- picker.id='composerEmojiPanel';picker.hidden=true;
+ picker.id=room?'groupEmojiPanel':'composerEmojiPanel';picker.hidden=true;
  picker.setAttribute('role','region');picker.setAttribute('aria-label','Insert emoji');
- toggle.id='composeEmoji';toggle.title='Insert emoji';toggle.setAttribute('aria-label',toggle.title);
+ toggle.id=room?'groupEmoji':'composeEmoji';toggle.title='Insert emoji';toggle.setAttribute('aria-label',toggle.title);
  toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-controls',picker.id);
  const ns='http://www.w3.org/2000/svg',face=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
  face.setAttribute('viewBox','0 0 24 24');face.setAttribute('aria-hidden','true');
  path.setAttribute('d','M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0M9 9.7v.4m6-.4v.4M8.5 14q3.5 4 7 0');
  face.append(path);toggle.append(face);draft.after(toggle);thread.append(picker);
+ // Show the last pixel at the caret in the composer. A textarea itself uses system glyphs.
+ function preview(){
+  const tail=draft.value.slice(Math.max(0,draft.selectionEnd-6),draft.selectionEnd);
+  const last=pixelIcon(pixelParts(tail).at(-1));
+  toggle.replaceChildren(last||face);
+ }
+ draft.addEventListener('input',preview);draft.addEventListener('select',preview);
+ draft.form.addEventListener('submit',()=>toggle.replaceChildren(face));
+ preview();
  const top=el('div','emojiFind'),search=el('input'),done=button('Done',()=>close(true));
  search.type='search';search.autocomplete='off';search.spellcheck=false;search.maxLength=50;
  search.enterKeyHint='search';search.placeholder='Search emoji';search.setAttribute('aria-label',search.placeholder);
@@ -105,9 +115,10 @@ export function composerEmoji({el,button,toast}){
  function render(){
   const values=emojiMatches(group,search.value);
   tabs.hidden=!!search.value.trim();empty.hidden=!!values.length;grid.hidden=!values.length;
-  for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.textContent===group));
+  for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.group===group));
   grid.replaceChildren(...values.map(({emoji,name},i)=>{
-   const b=button(emoji,()=>insert(emoji));
+   const b=button(emoji,()=>insert(emoji)),pixel=pixelIcon(emoji);
+   if(pixel)b.replaceChildren(pixel);
    b.title=name;b.setAttribute('aria-label',name);b.tabIndex=i?-1:0;
    return b;
   }));
@@ -117,7 +128,7 @@ export function composerEmoji({el,button,toast}){
   const b=button(name,()=>{
    group=name;b.scrollIntoView({block:'nearest',inline:'nearest'});render();
   });
-  tabs.append(b);
+  b.dataset.group=name;tabs.append(b);
  }
  function focusChoice(b){
   if(!b)return;

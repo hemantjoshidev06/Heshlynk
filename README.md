@@ -6,6 +6,14 @@ A messenger for the web and Android. Write a message offline, schedule a time ca
 
 [**Open the web app**](https://heshlynk.heshlynk.workers.dev/) · [Android build](android/README.md) · [Technical guide](GUIDE.md) · [Domain migration](MIGRATION.md)
 
+## v58 · Byte emojis, offline phrases and Android 2.7
+
+Open the smiley beside a direct or group message and choose **Byte**. The 16 pixel designs are drawn locally. Each uses a regular emoji plus a variation marker within the encrypted text. Older clients, system notifications and the text field can show the regular emoji. No extra file is sent.
+
+On Android 8+, use **Settings → Notifications → Delivery status** or **Manage this notice** on the service notification. Turn off just **Delivery status** in Android. Leave the app, Messages and Incoming calls enabled. Android requires the foreground service to post its notice. Hiding that channel is a device preference. Test incoming calls and messages with the screen locked after changing it.
+
+Automatic translation prefers the device translator. If the Android provider fails, Heshlynk tries the browser and then the offline phrase list. This covers everyday English ↔ Indonesian messages and basic greetings in the other supported languages. It cannot translate arbitrary prose. Unknown phrases keep the draft unless you confirm sending the original. **Android language packs** opens the system translator settings if provided. Use **Check and update** to retry after installing a pack. No account, API key, database migration or new dependency is needed.
+
 ## v57 · Language, inbox and Android 2.6
 
 Switch between English and Bahasa Indonesia on the sign-in page or under Settings → App language. The interface choice belongs to this device and changing it reloads the app. System uses Jade unless you chose an accent. Byte, Night (OLED) and System are the quick choices. Light and Dark remain under Appearance.
@@ -14,7 +22,7 @@ All and Unread mix joined groups with direct chats, with pinned conversations fi
 
 ### Automatic translation
 
-In Settings → Automatic translation, select your writing and delivery languages and enable the pair. English, Hindi, Indonesian, German, Spanish and Nepali are selectable. The device must support the specific pair. A language pack may require an initial download. Translation is off initially and saved per account on this device. Choose Turn off in the same panel to disable it.
+In Settings → Automatic translation, select your writing and delivery languages and enable the pair. English, Hindi, Indonesian, German, Spanish and Nepali are selectable. Full translation requires device support for the specific pair. A language pack may require an initial download. Translation is off initially and saved per account on this device. Choose Turn off in the same panel to disable it.
 
 New direct and group text is translated locally before encryption. The encrypted payload carries the original and translation together. Tap **Show original** to switch. Older clients see the translated text. Links, handles, line breaks, existing history and quoted references are preserved. Files and audio are not transcribed. Translation can make mistakes. If a pair is unavailable or the combined text is too large, cancel to keep the draft or explicitly send the original. Heshlynk does not send private text to an online translator or Assistant.
 

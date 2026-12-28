@@ -2,7 +2,7 @@
 
 Build 26 adds the origin-checked translation bridge and Indonesian notification and update labels. On Android 12+ it requests an on-device translator from the system for the selected language pair. Unsupported devices keep normal chat working. A model may need installing before first use. Test a supported pair, an unavailable pair and the original-text toggle on two devices. Build with the existing signing key before running the web assembly step.
 
-Heshlynk.apk is a signed Android package for app.heshlynk.messenger, version 2.6 (26). Install it over the existing version. The new layout extends behind system bars on Android 11 and newer. Earlier Android versions use theme-matched bar colors. It opens the production HTTPS site in a dedicated Android System WebView, with no browser on startup or fallback tab. A deliberate tap on an external HTTP link can open another app. Connection failures present a retry button. The app needs an up-to-date Android System WebView.
+Heshlynk.apk is a signed Android package for app.heshlynk.messenger, version 2.7 (27). Install it over the existing version. The new layout extends behind system bars on Android 11 and newer. Earlier Android versions use theme-matched bar colors. It opens the production HTTPS site in a dedicated Android System WebView, with no browser on startup or fallback tab. A deliberate tap on an external HTTP link can open another app. Connection failures present a retry button. The app needs an up-to-date Android System WebView.
 
 The WebView has its own session, so sign in once with your existing email or username and password. Contact and message history syncs from the same server. Earlier browser-only attachments, drafts, wallpapers, app lock, notes and settings stored on the device are still in the previous browser. For older media use Back up this chat in that browser and Open encrypted backup in the app. Do not clear the browser's storage. An exported backup opens separately.
 
@@ -23,6 +23,8 @@ The installer fetches only the fixed HTTPS release metadata and APK, with no red
 For a local download check with JDK 17, compile ReleaseFile.java and tests/ReleaseFileTest.java into a temporary class directory, then run app.heshlynk.messenger.ReleaseFileTest with Heshlynk.apk as the first argument.
 
 ## Background alerts
+
+On Android 8+, **Settings → Notifications → Delivery status** opens the single Android channel for the ongoing listener. You can also expand its notice and tap **Manage this notice**. Disable only that channel to hide the notice. Keep Messages and Incoming calls enabled. Android 12+ users can try **Settings → Automatic translation → Android language packs** when the system provides a language manager.
 
 Open Settings → Notifications and select **Message notifications** or **Call ringtone**. Allow notifications when prompted. Android 8 and newer use separate [notification channels](https://developer.android.com/develop/ui/compose/notifications/channels). On Android 7 the Sound screen is device-wide. App-level notification permission, channel importance, Android Do Not Disturb, battery restrictions and chat mutes still apply. Reopen the app after a force-stop. After an update or reboot Android can restart opted-in delivery after unlock. [Doze](https://developer.android.com/training/monitoring-device-state/doze-standby) can suspend the network. This build uses a foreground listener and has no native FCM wake-up.
 

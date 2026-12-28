@@ -43,6 +43,12 @@ public final class MessageService extends Service {
    new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build());
   calls.enableVibration(true);nm.createNotificationChannel(calls);
  }
+ static Intent deliverySettings(Context c){
+  channels(c);
+  return new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+   .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,c.getPackageName())
+   .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,STATUS);
+ }
  static Intent soundSettings(Context c,boolean calls){
   if(Build.VERSION.SDK_INT<26)return new Intent(android.provider.Settings.ACTION_SOUND_SETTINGS);
   channels(c);
@@ -98,6 +104,9 @@ public final class MessageService extends Service {
  }
  static void resume(Context c){
   if(!store(c).contains("proof")||!allowed(c))return;
+  MessageService service=instance;
+  Thread active=service==null?null:service.receiver;
+  if(active!=null&&active.isAlive()&&store(c).getString("proof","").equals(service.current))return;
   try{start(c);}catch(RuntimeException ignored){}
  }
  private static void start(Context c){
@@ -293,7 +302,14 @@ public final class MessageService extends Service {
   }
   if(proof.equals(current)&&receiver!=null&&receiver.isAlive())return START_STICKY;
   channels(this);
-  Notification status=notice(STATUS,"Heshlynk",Launcher.ui(this,"Background delivery is on","Pengiriman latar belakang aktif"),true);
+  Notification.Builder running=base(STATUS,"Heshlynk",Launcher.ui(this,"Delivery status","Status pengiriman"),true,0)
+   .setVisibility(Notification.VISIBILITY_SECRET);
+  if(Build.VERSION.SDK_INT>=26){
+   PendingIntent manage=PendingIntent.getActivity(this,ONGOING,deliverySettings(this),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+   running.addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,
+    Launcher.ui(this,"Manage this notice","Atur notifikasi ini"),manage).build());
+  }
+  Notification status=running.build();
   if(Build.VERSION.SDK_INT>=34)startForeground(ONGOING,status,ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING);
   else startForeground(ONGOING,status);
   timer.post(this::stopRing);listen(proof);

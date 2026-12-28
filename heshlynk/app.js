@@ -6,6 +6,7 @@ import {inboxRows,reportPayload,parseInvite,inviteHandle,inviteLink,searchMatch,
 import {autoUpdates,androidUpdate} from './updates.js';
 import {androidFiles} from './android.js';
 import {portrait} from './portrait.js';
+import {phraseEngine} from './phrases.js';
 import {translator,languages,validPair,translationToggle,originalText} from './translation.js';
 import {t,language,languagePicker,localizePage} from './i18n.js';
 import {linked,player,stopVoice,photoType,originalPhoto,reactionPicker} from './media.js';
@@ -100,8 +101,9 @@ document.addEventListener('contextmenu',e=>{
 });
 const nativeTone=nativeAndroid&&Number(navigator.userAgent.match(/HeshlynkBuild\/(\d+)/)?.[1])>=20;
 const nativeAlertsV2=nativeAndroid&&Number(navigator.userAgent.match(/HeshlynkBuild\/(\d+)/)?.[1])>=21;
+const nativeChannels=nativeAndroid&&Number(navigator.userAgent.match(/HeshlynkBuild\/(\d+)/)?.[1])>=27;
 const saveOnPhone=nativeAndroid?androidFiles(toast):null;
-const engine=translator({native:()=>saveOnPhone?.translate});
+const engine=translator({native:()=>saveOnPhone?.translate,fallback:phraseEngine});
 const translationKey=()=>'heshlynk-translate/'+me.id;
 function activePair(){
  try{const p=JSON.parse(localStorage.getItem(translationKey()));return validPair(p)?p:null}catch{return null}
@@ -121,19 +123,27 @@ function translationSettings(){
  const current=activePair(),pair=current||{from:'en',to:'id'};
  const source=picker('I write in',languages,pair.from,v=>pair.from=v);
  const target=picker('Translate into',languages,pair.to,v=>pair.to=v);
- const status=el('p','detail',current?t('Active for direct and group messages on this device.'):t('Your text stays on this device until encrypted. A language pack may need downloading.'));
+ const limited='Offline phrases only. For other messages, you can keep the draft or send the original.';
+ const status=el('p','detail',current?t(current.limited?limited:'Active for direct and group messages on this device.'):t('Your text stays on this device until encrypted. A language pack may need downloading.'));
  status.setAttribute('role','status');
  const save=button('Enable translation',async()=>{
   if(!validPair(pair))return toast('Choose two different languages.');
   save.disabled=true;source.inert=target.inert=true;status.textContent=t('Checking on-device translation…');
   try{
-   await engine.check(pair);
+   const result=await engine.check(pair);
    if(!save.isConnected||!ready)return;
-   localStorage.setItem(translationKey(),JSON.stringify(pair));close();toast('Automatic translation enabled');
+   localStorage.setItem(translationKey(),JSON.stringify({...pair,...result}));
+   if(result.limited){translationSettings();toast('Offline phrases enabled')}
+   else{close();toast('Automatic translation enabled')}
   }catch{status.textContent=t('This device cannot translate this pair. Check installed languages or choose another pair.')}
   finally{save.disabled=source.inert=target.inert=false}
  },'primary wide');
- open('Automatic translation',source,target,status,save,...(current?[button('Turn off',()=>{
+ const packs=nativeChannels?[button('Android language packs',async()=>{
+  try{await saveOnPhone.alerts('languages')}
+  catch{status.textContent=t('Android has no language pack settings on this phone. Offline phrases are available.')}
+ },'plain wide')]:[];
+ if(current)save.textContent=t('Check and update');
+ open('Automatic translation',source,target,status,save,...packs,...(current?[button('Turn off',()=>{
   localStorage.removeItem(translationKey());engine.close();close();toast('Automatic translation off');
  },'plain wide')]:[]),backSettings());
 }
@@ -2985,11 +2995,13 @@ function notifications(){
   open('Quiet hours',from,to,button('Save quiet hours',()=>save(from.controlEl.value,to.controlEl.value),'primary wide'),
    button('Turn off',()=>save('',''),'plain wide'));
  },'line','quiet');
- for(const row of [messages,calls,hours]){
+ const choices=[messages,calls,hours];
+ if(nativeChannels)choices.push(button('Delivery status',()=>saveOnPhone.alerts('delivery').catch(report),'line','bell'));
+ for(const row of choices){
   row.classList.add('soundChoice');
   const end=el('span','soundEnd');icon(end,'back');row.append(end);
  }
- open('Notifications',messages,calls,hours);
+ open('Notifications',...choices);
  if(nativeAlertsV2&&Number(navigator.userAgent.match(/HeshlynkBuild\/(\d+)/)?.[1])>=25){
   const test=button('Test background ring',async()=>{
    test.disabled=true;
@@ -3230,6 +3242,7 @@ function goBack(){
  const studio=document.querySelector('.portrait[open],.studio[open]');
  if(studio)studio.close();
  else if(modal.open){
+  if($('groupEmojiPanel')?.hidden===false)return $('groupEmoji').click();
   if($('settingQuery'))return settingsSearch();
   if(modal.exitRelay?.())return;
   if(modal.listBack)return modal.listBack();

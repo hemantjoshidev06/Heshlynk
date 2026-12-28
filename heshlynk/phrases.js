@@ -1,0 +1,134 @@
+// Small offline phrase translator for devices without a system language model.
+// Match complete phrases only. Unknown words must never result in a partial translation.
+const columns=['en','id','hi','de','es','ne'];
+const common=[
+ ['hello','halo','नमस्ते','hallo','hola','नमस्ते'],
+ ['good morning','selamat pagi','सुप्रभात','guten Morgen','buenos días','शुभ प्रभात'],
+ ['good evening','selamat malam','शुभ संध्या','guten Abend','buenas noches','शुभ सन्ध्या'],
+ ['good night','selamat tidur','शुभ रात्रि','gute Nacht','buenas noches','शुभ रात्री'],
+ ['how are you','apa kabar','कैसे हो','wie geht es dir','cómo estás','तिमीलाई कस्तो छ'],
+ ["i'm fine",'aku baik-baik saja','मैं ठीक हूँ','mir geht es gut','estoy bien','म ठीक छु'],
+ ['thank you','terima kasih','धन्यवाद','danke','gracias','धन्यवाद'],
+ ["you're welcome",'sama-sama','कोई बात नहीं','gern geschehen','de nada','स्वागत छ'],
+ ['see you tomorrow','sampai besok','कल मिलते हैं','bis morgen','hasta mañana','भोलि भेटौँला'],
+ ['see you later','sampai nanti','बाद में मिलते हैं','bis später','hasta luego','पछि भेटौँला'],
+ ['yes','iya','हाँ','ja','sí','हो'],
+ ['no','tidak','नहीं','nein','no','होइन'],
+ ['sorry','maaf','माफ़ करना','tut mir leid','lo siento','माफ गर'],
+ ['please wait','tolong tunggu','कृपया रुको','bitte warte','por favor espera','कृपया पर्ख'],
+ ['where are you','kamu di mana','तुम कहाँ हो','wo bist du','dónde estás','तिमी कहाँ छौ'],
+ ['call me','telepon aku','मुझे कॉल करो','ruf mich an','llámame','मलाई फोन गर'],
+ ['i love you','aku cinta kamu','मुझे तुमसे प्यार है','ich liebe dich','te quiero','म तिमीलाई माया गर्छु'],
+ ['i miss you','aku kangen kamu','मुझे तुम्हारी याद आती है','ich vermisse dich','te extraño','मलाई तिम्रो याद आउँछ'],
+ ['happy birthday','selamat ulang tahun','जन्मदिन मुबारक हो','alles Gute zum Geburtstag','feliz cumpleaños','जन्मदिनको शुभकामना'],
+ ['good luck','semoga berhasil','शुभकामनाएँ','viel Glück','buena suerte','शुभकामना']
+];
+const chat=[
+ ['hello there','halo di sana'],['how is it going','bagaimana kabarmu'],['what do you mean','apa maksudmu'],
+ ['good to see you','senang melihatmu'],['can we be friends','bisakah kita berteman'],['thank you very much','terima kasih banyak'],
+ ['i like this','aku suka ini'],['i love this','aku suka sekali ini'],['i love indonesia','aku cinta Indonesia'],
+ ['i am from india','aku berasal dari India'],['i am from indonesia','aku berasal dari Indonesia'],
+ ['how was your exam','bagaimana ujianmu'],['where do you live','kamu tinggal di mana'],
+ ['do you speak english','apakah kamu bisa berbahasa Inggris'],['do you speak indonesian','apakah kamu bisa berbahasa Indonesia'],
+ ['i am learning indonesian','aku sedang belajar bahasa Indonesia'],['i am learning english','aku sedang belajar bahasa Inggris'],
+ ['can we meet','bisakah kita bertemu'],['i am good','aku baik-baik saja'],['i am fine thank you','aku baik-baik saja terima kasih'],
+ ['how are you today','apa kabarmu hari ini'],['how about you','bagaimana denganmu'],
+ ["what's up",'ada apa'],['what are you doing','kamu sedang apa'],['what happened','apa yang terjadi'],
+ ['what is your name','siapa namamu'],['where are you from','kamu berasal dari mana'],
+ ['how old are you','berapa umurmu'],['nice to meet you','senang bertemu denganmu'],
+ ['good afternoon','selamat siang'],['sweet dreams','mimpi indah'],['take care','jaga diri'],
+ ['thank you so much','terima kasih banyak'],['no problem','tidak masalah'],['of course','tentu saja'],
+ ['okay','oke'],['maybe','mungkin'],['really','benarkah'],['me too','aku juga'],
+ ['sounds good','kedengarannya bagus'],['i agree','aku setuju'],['i know','aku tahu'],
+ ["i don't know",'aku tidak tahu'],['i understand','aku mengerti'],["i don't understand",'aku tidak mengerti'],
+ ["i'm sorry",'aku minta maaf'],["don't worry",'jangan khawatir'],['are you okay','kamu baik-baik saja'],
+ ['i love you too','aku juga cinta kamu'],['i miss you too','aku juga kangen kamu'],
+ ['i like you','aku suka kamu'],['i need you','aku membutuhkanmu'],['i am here for you','aku ada untukmu'],
+ ['you are amazing','kamu luar biasa'],['you are beautiful','kamu cantik'],['i am proud of you','aku bangga padamu'],
+ ['i need help','aku butuh bantuan'],['can you help me','bisakah kamu membantuku'],
+ ['can we talk','bisakah kita bicara'],['can i call you','bolehkah aku meneleponmu'],
+ ['can you call me','bisakah kamu meneleponku'],['call me back','telepon aku kembali'],
+ ['text me','kirim pesan kepadaku'],['wait for me','tunggu aku'],['let me know','beri tahu aku'],
+ ["i'm on my way",'aku sedang dalam perjalanan'],['i will be late','aku akan terlambat'],
+ ['when will you arrive','kapan kamu akan tiba'],['what time is it','sekarang jam berapa'],
+ ['what time is class','kelas jam berapa'],['is there class tomorrow','besok ada kelas'],
+ ['when is the deadline','kapan tenggat waktunya'],['have you eaten','kamu sudah makan'],
+ ["let's go",'ayo pergi'],["let's meet",'ayo bertemu'],["let's play",'ayo bermain'],
+ ['get well soon','semoga lekas sembuh'],['congratulations','selamat'],['good job','kerja bagus'],
+ ['happy new year','selamat tahun baru'],['bye','sampai jumpa'],['hello everyone','halo semuanya'],
+ ['hello my friend','halo temanku'],['hello how are you','halo apa kabar'],['this is a test','ini adalah tes'],
+ ['how was your day','bagaimana harimu'],['are you there','kamu di sana'],['are you coming','kamu akan datang'],
+ ['i am waiting for you','aku sedang menunggumu'],['i will call you','aku akan meneleponmu'],
+ ['i will text you','aku akan mengirim pesan kepadamu'],['can you hear me','kamu bisa mendengarku'],
+ ['can you see me','kamu bisa melihatku'],['the network is slow','jaringannya lambat'],
+ ['my phone is about to die','baterai ponselku hampir habis'],['i am coming','aku sedang menuju ke sana']
+];
+const states=[
+ ['busy','sibuk'],['free','senggang'],['ready','siap'],['hungry','lapar'],['thirsty','haus'],
+ ['happy','senang'],['sad','sedih'],['okay','baik-baik saja'],['sick','sakit'],['angry','marah'],
+ ['tired','lelah'],['sleepy','mengantuk'],['late','terlambat'],['here','di sini'],['online','online'],
+ ['at home','di rumah'],['at school','di sekolah'],['at college','di kampus'],['in class','di kelas'],
+ ['at work','di tempat kerja'],['at the library','di perpustakaan'],['at the station','di stasiun'],
+ ['at the hostel','di asrama'],['studying','sedang belajar'],['working','sedang bekerja'],
+ ['playing','sedang bermain'],['sleeping','sedang tidur'],['eating','sedang makan'],['waiting','sedang menunggu']
+];
+for(const [en,id] of states){
+ chat.push(['i am '+en,'aku '+id],['are you '+en,'apakah kamu '+id],['we are '+en,'kami '+id]);
+}
+for(const [en,id] of [['notes','catatan'],['the link','tautan'],['the file','berkas'],['the photo','foto'],['the address','alamat'],['your location','lokasimu'],['the schedule','jadwal'],['the assignment','tugas']]){
+ chat.push(['send me '+en,'kirimkan '+id+' kepadaku'],['can you send me '+en,'bisakah kamu mengirimkan '+id+' kepadaku']);
+}
+const times=[['now','sekarang'],['today','hari ini'],['tonight','malam ini'],['tomorrow','besok'],['later','nanti'],
+ ['tomorrow morning','besok pagi'],['this evening','sore ini'],['after class','setelah kelas'],['this weekend','akhir pekan ini']];
+function normalize(s,lang){
+ s=s.toLowerCase().replaceAll('’',"'").replace(/\s+/g,' ').trim();
+ if(lang==='en')return s.replace(/^(hi|hey)\b/,'hello').replace(/^(?:i'm|im) /,'i am ').replace(/^u\b/,'you')
+  .replace(/^how r u\b/,'how are you').replace(/^thanks$/,'thank you').replace(/^ok$/,'okay')
+  .replace(/^what's your name$/,'what is your name').replace(/^where r u$/,'where are you')
+  .replace(/^what are you up to$/,'what are you doing').replace(/^how's your day$/,'how was your day');
+ if(lang==='id')return s.replace(/^(hai|hallo|hi)\b/,'halo').replace(/\bsaya\b/g,'aku').replace(/\banda\b/g,'kamu')
+  .replace(/\b(gak|nggak|ga)\b/g,'tidak').replace(/\bdimana\b/g,'di mana').replace(/^di mana kamu$/,'kamu di mana')
+  .replace(/^(makasih|terimakasih)$/,'terima kasih').replace(/^(lagi apa|kamu lagi apa|apa yang kamu lakukan)$/,'kamu sedang apa')
+  .replace(/^apa kabarmu$/,'apa kabar').replace(/^aku sayang kamu$/,'aku cinta kamu');
+ return s;
+}
+export function phraseEngine({from,to}){
+ const a=columns.indexOf(from),b=columns.indexOf(to);
+ if(a<0||b<0||a===b)return null;
+ const table=new Map(),pair=a<2&&b<2;
+ for(const row of pair?[...common,...chat,...times]:common){
+  const key=normalize(row[a],from);if(!table.has(key))table.set(key,row[b]);
+ }
+ function lookup(input){
+  const key=normalize(input,from);
+  let out=table.get(key);
+  if(pair&&!out){
+   for(const time of times){
+    if(!key.endsWith(' '+time[a]))continue;
+    const prefix=table.get(key.slice(0,-time[a].length-1));
+    if(prefix){out=prefix+' '+time[b];break}
+   }
+   if(from==='id'&&!out)out=table.get('apakah '+key);
+   if(!out){
+    const timed=key.match(from==='en'?/^(.*) at (\d{1,2})(?::(\d{2}))?(?: (am|pm))?$/:/^(.*) (?:jam|pukul) (\d{1,2})(?:[.:](\d{2}))?$/);
+    if(timed){
+     const prefix=table.get(timed[1]),minutes=timed[3]||'00',am=timed[4];
+     let hour=Number(timed[2]);
+     if(!prefix||hour>23||Number(minutes)>59||am&&(hour<1||hour>12))throw Error('Invalid time');
+     if(am)hour=hour%12+(am==='pm'?12:0);
+     out=prefix+(from==='en'?' pukul ':' at ')+String(hour).padStart(2,'0')+':'+minutes;
+    }
+   }
+  }
+  if(!out)throw Error('Unknown phrase');
+  return out[0].toUpperCase()+out.slice(1);
+ }
+ return {limited:true,translate(text){
+  if(/\d/.test(text)){
+   const plain=text.replace(/[?!.]+$/,'');
+   const out=lookup(plain);
+   return out+text.slice(plain.length);
+  }
+  return text.replace(/\p{L}[\p{L}\p{M}]*(?:[’'\- \t]+[\p{L}\p{M}]+)*/gu,lookup);
+ }};
+}

@@ -1,5 +1,10 @@
 // UI copy only. Never apply the catalogue to user messages or contact names.
 export const id={
+ "Delivery status":"Status pengiriman",
+ "Offline phrases only. For other messages, you can keep the draft or send the original.":"Hanya frasa luring. Untuk pesan lain, simpan draf atau kirim teks asli.",
+ "Offline phrases enabled":"Frasa luring aktif","Check and update":"Periksa dan perbarui",
+ "Android language packs":"Paket bahasa Android",
+ "Android has no language pack settings on this phone. Offline phrases are available.":"Ponsel ini tidak menyediakan pengaturan paket bahasa Android. Frasa luring tersedia.",
  "I saved my key":"Saya sudah menyimpan kunci","unverified":"belum diverifikasi","unread messages":"pesan belum dibaca",
  "Enter the eight-digit code sent to your email.":"Masukkan delapan digit kode dari email Anda.",
  "I understand":"Saya mengerti", "Accept request":"Terima permintaan", "Sign up":"Daftar", "My profile":"Profil saya",

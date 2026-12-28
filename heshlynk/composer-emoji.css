@@ -6,45 +6,61 @@ html:root #room #composer #composeEmoji{
 }
 html:root #room #composer #composeEmoji svg{width:23px;height:23px}
 html:root #room #composer #composeEmoji[aria-expanded=true]{color:var(--accent);background:var(--tint)}
-#room #composerEmojiPanel{
+:is(#room,#modal.groupView) :is(#composerEmojiPanel,#groupEmojiPanel){
  position:absolute;z-index:6;bottom:6px;right:max(8px,calc((100% - 790px)/2));
  width:min(372px,calc(100% - 16px));max-height:calc(100% - 10px);
  display:flex;flex-direction:column;gap:6px;overflow:auto;overscroll-behavior:contain;
  padding:9px;background:var(--card);border:1px solid var(--line);border-radius:20px;
  box-shadow:0 6px 32px #071c2424;transform-origin:85% 100%;
 }
-#composerEmojiPanel .emojiFind{display:flex;align-items:center;gap:5px}
-#room #composerEmojiPanel input{
+:is(#composerEmojiPanel,#groupEmojiPanel) .emojiFind{display:flex;align-items:center;gap:5px}
+:is(#room,#modal.groupView) :is(#composerEmojiPanel,#groupEmojiPanel) input{
  margin:0;min-width:0;min-height:40px;padding:8px 12px;line-height:1.3;font-size:1rem;
  color:var(--ink);background:var(--surface);border-radius:13px;border:1px solid transparent;
 }
-#composerEmojiPanel .emojiFind button{flex:none;white-space:nowrap;font-size:.92rem;color:var(--accent);padding:0 9px}
-#composerEmojiPanel .emojiCategories{
- display:flex;gap:3px;overflow-x:auto;overscroll-behavior-x:contain;flex:none;scrollbar-width:thin;
+:is(#composerEmojiPanel,#groupEmojiPanel) .emojiFind button{flex:none;white-space:nowrap;font-size:.92rem;color:var(--accent);padding:0 9px}
+:is(#composerEmojiPanel,#groupEmojiPanel) .emojiCategories{
+ display:flex;gap:3px;overflow-x:auto;overscroll-behavior-x:contain;flex:none;scrollbar-width:none;
 }
-#composerEmojiPanel .emojiCategories button{
+:is(#composerEmojiPanel,#groupEmojiPanel) .emojiCategories button{
  padding:4px 11px;min-height:36px;flex:none;font-size:.84rem;line-height:1.3;
  background:none;color:var(--mute);border-radius:12px;
 }
-#composerEmojiPanel .emojiCategories button[aria-pressed=true]{color:var(--accent);background:var(--tint)}
-#composerEmojiPanel .emojiChoices{
+:is(#composerEmojiPanel,#groupEmojiPanel) .emojiCategories button[aria-pressed=true]{color:var(--accent);background:var(--tint)}
+:is(#composerEmojiPanel,#groupEmojiPanel) .emojiChoices{
  display:grid;grid-template-columns:repeat(auto-fill,minmax(42px,1fr));grid-auto-rows:44px;min-height:44px;
- height:180px;align-content:start;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
+ height:auto;max-height:180px;align-content:start;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
 }
-#composerEmojiPanel .emojiChoices button{
+:is(#composerEmojiPanel,#groupEmojiPanel) .emojiChoices button{
  padding:0;min-height:44px;font:normal 24px/1 'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif;
  border-radius:12px;color:var(--ink);letter-spacing:normal;
 }
-#composerEmojiPanel p{padding:22px;text-align:center;font-size:.92rem}
-#room #composerEmojiPanel :is(button,input):focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-#room #composerEmojiPanel .emojiChoices button:active{background:var(--tint)}
+:is(#composerEmojiPanel,#groupEmojiPanel) p{padding:22px;text-align:center;font-size:.92rem}
+:is(#room,#modal.groupView) :is(#composerEmojiPanel,#groupEmojiPanel) :is(button,input):focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+:is(#room,#modal.groupView) :is(#composerEmojiPanel,#groupEmojiPanel) .emojiChoices button:active{background:var(--tint)}
 @media(hover:hover){
- #room #composerEmojiPanel .emojiChoices button:hover{background:var(--tint)}
+ :is(#room,#modal.groupView) :is(#composerEmojiPanel,#groupEmojiPanel) .emojiChoices button:hover{background:var(--tint)}
  html:root #room #composer #composeEmoji:hover{color:var(--accent)}
 }
-:root[data-mode=byte] #room #composerEmojiPanel,
-:root[data-mode=byte] #room #composerEmojiPanel :is(button,input){border-radius:4px}
+:root[data-mode=byte] :is(#room,#modal.groupView) :is(#composerEmojiPanel,#groupEmojiPanel),
+:root[data-mode=byte] :is(#room,#modal.groupView) :is(#composerEmojiPanel,#groupEmojiPanel) :is(button,input){border-radius:4px}
 @media(prefers-reduced-motion:no-preference){
- :root:not([data-still]) #room #composerEmojiPanel:not([hidden]){animation:emojiPanelIn 160ms ease-out}
+ :root:not([data-still]) :is(#room,#modal.groupView) :is(#composerEmojiPanel,#groupEmojiPanel):not([hidden]){animation:emojiPanelIn 160ms ease-out}
 }
 @keyframes emojiPanelIn{from{opacity:0;transform:translateY(6px) scale(.98)}}
+html:root #modal.groupView #content .groupForm{position:relative}
+html:root #modal.groupView #content .groupForm textarea{padding-inline-end:46px}
+html:root #modal.groupView #content .groupForm #groupEmoji{
+ min-width:42px;width:42px;margin:0 4px 0 -54px;height:46px;padding:0;position:relative;color:var(--mute);background:none
+}
+#groupEmoji svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+html:root #modal.groupView #content #groupEmojiPanel{
+ bottom:calc(70px + var(--page-bottom));max-height:calc(100% - 130px - var(--page-top) - var(--page-bottom));gap:6px;margin:0
+}
+html:root #modal.groupView #content #groupEmojiPanel button{margin:0;width:auto}
+html:root #modal.groupView #content #groupEmojiPanel .emojiChoices button{padding:0}
+html:root canvas.bytePixel{display:inline-block;vertical-align:middle;width:1.55em;height:1.55em;image-rendering:pixelated;pointer-events:none}
+html:root .body.pixelsOnly canvas.bytePixel{width:44px;height:44px}
+html:root .emojiChoices canvas.bytePixel{width:32px;height:32px}
+html:root :is(#composeEmoji,#groupEmoji) canvas.bytePixel{width:24px;height:24px}
+html:root .emojiCategories button[data-group=Byte]{font-family:monospace;font-weight:700;color:var(--accent)}

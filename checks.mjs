@@ -765,7 +765,7 @@ import {androidFiles,barHex} from './heshlynk/android.js';
 test('Android starts only the built-in WebView and never hands startup or errors to a browser',async()=>{
  const src=readFileSync('android/Launcher.java','utf8');
  const manifest=readFileSync('android/AndroidManifest.xml','utf8');
- assert.match(manifest,/android:versionCode="26"/);
+ assert.match(manifest,/android:versionCode="27"/);
  assert.match(manifest,/android.permission.INTERNET/);
  assert.match(manifest,/android:usesCleartextTraffic="false"/);
  assert.doesNotMatch(manifest,/CustomTabs|asset_statements|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE/);
@@ -1359,7 +1359,7 @@ test('Android release metadata matches the exact signed bytes and distinguishes 
  const get=path=>worker.fetch(new Request(origin+path),{DB});
  const {android}=await (await get('/release.json')).json();
  const apk=Buffer.from(await (await get('/Heshlynk.apk?v='+android.code)).arrayBuffer());
- assert.deepEqual(android,{code:26,version:'2.6',bytes:apk.length,sha256:createHash('sha256').update(apk).digest('hex')});
+ assert.deepEqual(android,{code:27,version:'2.7',bytes:apk.length,sha256:createHash('sha256').update(apk).digest('hex')});
  const ua='Mozilla/5.0 (Android) HeshlynkAndroid/2.1 HeshlynkBuild/21';
  assert.equal(androidUpdate('HeshlynkAndroid/1.8 HeshlynkBuild/18',android).inApp,true);
  assert.equal(androidUpdate(ua,android).available,true);
@@ -1367,7 +1367,8 @@ test('Android release metadata matches the exact signed bytes and distinguishes 
  assert.equal(androidUpdate('HeshlynkAndroid/2.3 HeshlynkBuild/23',android).available,true);
  assert.equal(androidUpdate('HeshlynkAndroid/2.4 HeshlynkBuild/24',android).available,true);
  assert.equal(androidUpdate('HeshlynkAndroid/2.5 HeshlynkBuild/25',android).available,true);
- assert.equal(androidUpdate('HeshlynkAndroid/2.6 HeshlynkBuild/26',android).available,false);
+ assert.equal(androidUpdate('HeshlynkAndroid/2.6 HeshlynkBuild/26',android).available,true);
+ assert.equal(androidUpdate('HeshlynkAndroid/2.7 HeshlynkBuild/27',android).available,false);
  assert.equal(androidUpdate(ua,{code:17,version:'1.7'}).available,false);
  const future=androidUpdate(ua,{code:22,version:'2.2'});
  assert.ok(future.available&&future.inApp);assert.equal(future.latest,'2.2');

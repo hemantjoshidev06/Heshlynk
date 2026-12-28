@@ -4,41 +4,60 @@ const probes={hi:'नमस्ते',en:'Hello',id:'Halo',de:'Hallo',es:'Hola',
 export function validPair(p){
  return !!p&&Object.hasOwn(languages,p.from)&&Object.hasOwn(languages,p.to)&&p.from!==p.to;
 }
-export function translator({native=()=>null,browser=()=>globalThis.Translator}={}){
+export function translator({native=()=>null,browser=()=>globalThis.Translator,fallback}={}){
  let session,pair;
  function close(){session?.destroy?.();session=null;pair=null}
- async function prepare(p){
+ async function prepare(p,skipNative=false){
   if(!validPair(p))throw Error('Choose two different languages.');
   const next=p.from+'-'+p.to;
   if(session&&pair===next)return session;
   close();
-  const run=native();
-  if(run){
-   session={translate:text=>run(p.from,p.to,text)};
-  }else{
+  const run=!skipNative&&native();
+  if(run)session={android:true,translate:text=>run(p.from,p.to,text)};
+  else{
    const api=browser();
    const options={sourceLanguage:p.from,targetLanguage:p.to};
-   if(!api||await api.availability(options)==='unavailable')throw Error('Unavailable');
-   session=await api.create(options);
+   try{
+    if(api&&await api.availability(options)!=='unavailable')session=await api.create(options);
+   }catch(e){if(!fallback)throw e}
+   if(!session)session=fallback?.(p);
+   if(!session)throw Error('Unavailable');
   }
   pair=next;return session;
  }
  async function check(p){
-  const engine=await prepare(p);
-  if(native()&&!(await engine.translate(probes[p.from]))?.trim())throw Error('Unavailable');
+  close();
+  let engine=await prepare(p);
+  if(engine.android){
+   try{
+    const translated=await engine.translate(probes[p.from]);
+    if(!translated?.trim())throw Error('Unavailable');
+   }catch{
+    close();engine=await prepare(p,true);
+   }
+  }
+  return {limited:!!engine.limited};
  }
  async function convert(value,p){
   const original=value.text;
   const {original:old,from,to,...base}=value;
   if(!validPair(p)||!original?.trim())return base;
-  const engine=await prepare(p);
+  let engine=await prepare(p);
   // Keep links, handles and line breaks byte-for-byte intact.
-  const parts=original.split(/(https?:\/\/[^\s]+|www\.[^\s]+|\S+@\S+|@[\w.]+|\r?\n)/gi);
+  const parts=original.split(/(https?:\/\/[^\s]+|www\.[^\s]+|\S+@\S+|@[\w.]+|\p{Extended_Pictographic}\u{E0100}|\r?\n)/giu);
   for(let i=0;i<parts.length;i+=2){
    const part=parts[i],input=part.trim();
    if(!/\p{L}/u.test(input))continue;
-   const out=await engine.translate(input);
-   if(typeof out!=='string'||!out.trim())throw Error('Unavailable');
+   let out;
+   try{
+    out=await engine.translate(input);
+    if(typeof out!=='string'||!out.trim())throw Error('Unavailable');
+   }catch(e){
+    if(!engine.android||!fallback)throw e;
+    close();engine=await prepare(p,true);
+    out=await engine.translate(input);
+    if(typeof out!=='string'||!out.trim())throw Error('Unavailable');
+   }
    parts[i]=part.replace(input,()=>out.trim());
   }
   const text=parts.join('');

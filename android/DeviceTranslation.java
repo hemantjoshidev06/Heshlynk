@@ -9,6 +9,14 @@ import org.json.JSONObject;
 
 // Loaded only on API 31+. No Intent, network fallback or persistence of text.
 final class DeviceTranslation {
+ static boolean settings(Context context){
+  try{
+   TranslationManager service=context.getSystemService(TranslationManager.class);
+   android.app.PendingIntent settings=service==null?null:service.getOnDeviceTranslationSettingsActivityIntent();
+   if(settings==null)return false;
+   settings.send();return true;
+  }catch(Exception unavailable){return false;}
+ }
  private final Handler main=new Handler(Looper.getMainLooper());
  private final CancellationSignal cancel=new CancellationSignal();
  private final Consumer<String> done;

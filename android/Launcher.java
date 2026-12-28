@@ -325,6 +325,14 @@ public final class Launcher extends Activity {
        if(!visible||!hasWindowFocus()){notifyPage(port,"alerts:busy");return;}
        Launcher.this.startActivityForResult(MessageService.soundSettings(Launcher.this,"alerts:ringtone".equals(text)),107);
        notifyPage(port,"alerts:ok");
+      }else if("alerts:delivery".equals(text)&&Build.VERSION.SDK_INT>=26){
+       if(!visible||!hasWindowFocus()){notifyPage(port,"alerts:busy");return;}
+       Launcher.this.startActivityForResult(MessageService.deliverySettings(Launcher.this),107);
+       notifyPage(port,"alerts:ok");
+      }else if("alerts:languages".equals(text)){
+       if(!visible||!hasWindowFocus()){notifyPage(port,"alerts:busy");return;}
+       boolean opened=Build.VERSION.SDK_INT>=31&&DeviceTranslation.settings(Launcher.this);
+       notifyPage(port,opened?"alerts:ok":"alerts:failed");
       }else if("alerts:settings".equals(text)){
        Intent settings=Build.VERSION.SDK_INT>=26
         ?new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName())
