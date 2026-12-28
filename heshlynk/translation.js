@@ -9,27 +9,32 @@ export function validPair(p){
 export function translator({native=()=>null,browser=()=>globalThis.Translator,installed,fallback,cancel}={}){
  let session,pair,generation=0;
  function close(){generation++;session?.destroy?.();session=null;pair=null}
- async function prepare(p,skipNative=false){
+ async function prepare(p,skipNative=false,retryBrowser=true){
   if(!validPair(p))throw Error('Choose two different languages.');
-  const next=p.from+'-'+p.to;
+  const next=p.from+'-'+p.to+(p.preferDevice?'/device':'');
   if(session&&pair===next)return session;
   close();
   const ticket=generation,run=!skipNative&&native();
-  if(installed&&!skipNative){
+  async function offline(){
    const model=await installed(p).catch(()=>null);
    if(ticket!==generation)throw Error('Cancelled');
-   if(model){session=model;pair=next;return session}
+   session=model;
   }
+  if(installed&&(!p.preferDevice||skipNative))await offline();
+  if(ticket!==generation)throw Error('Cancelled');
+  if(session){pair=next;return session}
   if(run)session={android:true,translate:text=>run(p.from,p.to,text)};
   else{
-   const api=browser();
+   const api=retryBrowser&&browser();
    const options={sourceLanguage:p.from,targetLanguage:p.to};
    try{
     if(api&&await api.availability(options)!=='unavailable'&&ticket===generation){
      const model=await api.create(options);
      if(ticket!==generation)model.destroy?.();else session=model;
     }
-   }catch(e){if(!fallback)throw e}
+   }catch(e){if(!fallback&&!installed)throw e}
+   if(ticket!==generation)throw Error('Cancelled');
+   if(!session&&installed&&p.preferDevice&&!skipNative)await offline();
    if(ticket!==generation)throw Error('Cancelled');
    if(!session)session=fallback?.(p);
    if(!session)throw Error('Unavailable');
@@ -61,6 +66,12 @@ export function translator({native=()=>null,browser=()=>globalThis.Translator,in
   async function translate(input){
    if(engine!==session)throw Error('Cancelled');
    const natural=conversational(input,p.from);
+   // Repeated greeting letters are common in chat and can be transliterated
+   // as unrelated words by a small model. Only match the whole greeting.
+   if(p.from==='en'&&/^(?:hi+|hey+|hello+)[!?.,…]*$/i.test(input)&&fallback){
+    const greeting=fallback(p)?.translate(input.replace(/^[a-z]+/i,'hello'));
+    if(greeting)return greeting;
+   }
    const exact=subjectPhrase(natural,p.from,p.to)??(casual&&everydayText(natural,p.from,p.to));
    if(exact)return exact;
    if(subjectPhrase(input,p.to,p.from)||everydayText(input,p.to,p.from))return input;
@@ -73,9 +84,11 @@ export function translator({native=()=>null,browser=()=>globalThis.Translator,in
     return keepMeaning(natural,out,p.from,p.to);
    }catch(e){
     if(engine.local&&fallback)return fallback(p).translate(input);
-    if(!engine.android||!fallback)throw e;
+    if(!fallback&&!installed)throw e;
+    if(!engine.android&&(!p.preferDevice||!installed||engine.limited))throw e;
     if(engine!==session)throw Error('Cancelled');
-    close();engine=await prepare(p,true);
+    const retryBrowser=!!engine.android;
+    close();engine=await prepare(p,true,retryBrowser);
     return keepMeaning(natural,await engine.translate(natural),p.from,p.to);
    }
   }
@@ -102,16 +115,17 @@ export function translator({native=()=>null,browser=()=>globalThis.Translator,in
 export function originalText(data){
  return validPair(data)&&typeof data.original==='string'&&data.original.length<=10000?data.original:'';
 }
-export function translationToggle(data,body,button,linked,t=x=>x){
+export function translationToggle(data,body,button,linked,t=x=>x,showing=false,changed){
  const original=originalText(data);
  if(!original)return;
- let showing=false;
  const action=button('',()=>{
   showing=!showing;body.textContent=showing?original:data.text;
-  linked?.(body);label();
+  linked?.(body);label();changed?.(showing);
  },'translationToggle');
  function label(){
-  action.textContent=t(showing?'Show translation':'Show original')+' · '+languages[showing?data.to:data.from];
+  action.textContent=showing?t('Original')+' ('+languages[data.from]+') · '+t('Show translation'):
+   t('Show original')+' · '+languages[data.from];
+  action.title=languages[showing?data.to:data.from];
   action.setAttribute('aria-pressed',String(showing));
  }
  label();body.after(action);

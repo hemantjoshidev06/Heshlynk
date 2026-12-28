@@ -10,7 +10,7 @@ import {androidFiles} from './android.js';
 import {portrait} from './portrait.js';
 import {phraseEngine} from './phrases.js';
 import {installed,install,downloadSize,stopModel,library} from './language-packs.js';
-import {savedTranslationPrefs,translationQueue,translationView,unavailableText} from './chat-translation.js';
+import {savedTranslationPrefs,translationQueue,translationView,readingKey,unavailableText} from './chat-translation.js';
 import {translator,languages,validPair,originalText} from './translation.js';
 import {t,language,languagePicker,localizePage} from './i18n.js';
 import {linked,player,stopVoice,photoType,originalPhoto,reactionPicker} from './media.js';
@@ -117,7 +117,7 @@ const preferences=()=>languageChoices;
 const directScope=id=>'chat/'+id;
 const activePair=scope=>preferences()?.active(scope);
 let directView;
-const makeView=(log,paint)=>translationView({log,queue:translations,button,t,notify:toast,paint});
+const makeView=(log,paint)=>translationView({log,queue:translations,button,t,notify:toast,paint,display:log.id==='log'?showReading:null});
 async function translated(data,max,scope,live){
  const pair=activePair(scope);
  const {original,from,to,...plain}=data;
@@ -133,6 +133,7 @@ async function translated(data,max,scope,live){
  }
 }
 function updateDirect(){
+ renderList();
  if(!peer)return;
  directView?.close();directView=makeView(log,linked);
  refreshPeer();
@@ -140,7 +141,7 @@ function updateDirect(){
  for(const b of log.querySelectorAll('article[data-letter]')){
   const m=byId.get(b.dataset.letter);
   const body=b.querySelector('.body');
-  if(body&&m?.data?.text&&!m.unreadable)directView.show(body,m.data,m.author===me.id,pair);
+  if(body&&m?.data?.text&&!m.unreadable)directView.show(body,m.data,m.author===me.id,pair,m);
  }
 }
 function translationPanel(scope,done,group=false,refresh){
@@ -156,11 +157,13 @@ function translationPanel(scope,done,group=false,refresh){
  const source=picker(scope?'My language':'I write in',languages,pair.from,v=>{pair.from=v;options()});
  const target=picker(scope?(group?'Group language':'Their language'):'Translate into',languages,pair.to,v=>{pair.to=v;options()});
  const style=picker('Translation style',{casual:'Casual',standard:'Standard'},pair.style==='standard'?'standard':'casual',v=>{pair.style=v});
- const selection=()=>({from:pair.from,to:pair.to,style:pair.style==='standard'?'standard':'casual'});
+ const prefer=toggle('Prefer device translator',!!pair.preferDevice,v=>{pair.preferDevice=v;return options()});
+ prefer.hidden=true;
+ const selection=()=>({from:pair.from,to:pair.to,style:pair.style==='standard'?'standard':'casual',preferDevice:!!pair.preferDevice});
  const status=el('p','detail'),progress=el('progress','packProgress');
  status.setAttribute('role','status');progress.max=100;progress.hidden=true;
  progress.setAttribute('aria-label',t('Downloading languages'));
- const save=button('',()=>enable(true),'primary wide');
+ const save=button('',()=>enable(prefer.hidden||!pair.preferDevice),'primary wide');
  const device=button('Use device translator',()=>enable(false),'plain wide');
  const remove=button('Remove downloaded languages',async()=>{
   if(!confirm(t('Remove offline language packs for all accounts on this device?')))return;
@@ -170,14 +173,16 @@ function translationPanel(scope,done,group=false,refresh){
  let revision=0,controller;
  async function options(){
   const id=++revision;
-  save.disabled=true;device.hidden=remove.hidden=true;
+  save.disabled=true;prefer.hidden=device.hidden=remove.hidden=true;
   const presetOnly=!scope&&!allChats;
   save.textContent=t(presetOnly?'Save languages':current?'Check and update':'Enable translation');
   device.textContent=t(presetOnly?'Save without downloading':'Use device translator');
   if(!validPair(pair)){status.textContent=t('Choose two different languages.');return}
   const size=await downloadSize(pair).catch(()=>null);
   if(id!==revision)return;
-  if(size){
+  prefer.hidden=size===null||!(saveOnPhone?.translate||globalThis.Translator);
+  if(!prefer.hidden&&pair.preferDevice)status.textContent=t('Device first. Installed packs are a backup.');
+  else if(size){
    save.textContent=t(presetOnly?'Download and save':'Download and enable')+' · '+Math.ceil(size/1e6)+' MB';
    status.textContent=t('One download for both directions. Works offline.');
    device.hidden=false;
@@ -191,11 +196,14 @@ function translationPanel(scope,done,group=false,refresh){
  }
  async function enable(download){
   if(!validPair(pair)||controller)return;
+  if(!download&&!prefer.hidden){
+   pair.preferDevice=true;prefer.querySelector('input').checked=true;
+  }
   controller=new AbortController();
   const signal=controller.signal;
   const watch=new MutationObserver(()=>{if(!panel.isConnected)controller?.abort()});
   watch.observe(content,{childList:true,subtree:true});
-  save.disabled=device.disabled=contextLabel.inert=source.inert=target.inert=style.inert=remove.disabled=true;
+  save.disabled=device.disabled=contextLabel.inert=source.inert=target.inert=style.inert=prefer.inert=remove.disabled=true;
   let downloading=false;
   try{
    // Commit the user's explicit choice before a download or slow device check.
@@ -221,7 +229,7 @@ function translationPanel(scope,done,group=false,refresh){
    status.textContent=t('Checking on-device translation…');
    const result=(!scope&&!allChats&&!download)?{}:await translations.request(async engine=>{
     const send=await engine.check(pair);
-    const receive=await engine.check({from:pair.to,to:pair.from});
+    const receive=await engine.check({...pair,from:pair.to,to:pair.from});
     return {limited:send.limited||receive.limited};
    },true,()=>panel.isConnected&&!signal.aborted);
    if(signal.aborted||!panel.isConnected||!ready||locking)return;
@@ -235,10 +243,10 @@ function translationPanel(scope,done,group=false,refresh){
    }
   }finally{
    watch.disconnect();controller=null;progress.hidden=true;
-   save.disabled=device.disabled=contextLabel.inert=source.inert=target.inert=style.inert=remove.disabled=false;
+   save.disabled=device.disabled=contextLabel.inert=source.inert=target.inert=style.inert=prefer.inert=remove.disabled=false;
   }
  }
- panel.append(contextLabel,source,target,style,status,progress,save,device,remove);options();
+ panel.append(contextLabel,source,target,style,prefer,status,progress,save,device,remove);options();
  if(!scope&&nativeChannels)panel.append(button('Android language packs',async()=>{
   try{await saveOnPhone.alerts('languages')}
   catch{status.textContent=t('Android has no language pack settings on this phone. Offline phrases are available.')}
@@ -971,7 +979,24 @@ function chatActivity(p){
  if(p.recentCall>(p.latest||0))return t('Call');
  if(p.preview?.expires&&p.preview.expires<=Date.now())return t('Message expired');
  if((bookError||book.hidePreviews)&&p.latest)return t('Message');
+ const pair=activePair(directScope(p.id));
+ if(p.reading?.key===readingKey(pair))return p.reading.snippet;
+ if(p.sourceSnippet&&p.sourceSnippet.lang===pair?.from)return p.sourceSnippet.snippet;
  return p.snippet||t(p.latest?'Message':'Start a conversation');
+}
+// Match the exact letter and ciphertext revision. A late result, an edit or a
+// toggle on an older bubble must never replace the latest message.
+function showReading(m,text,key){
+ if(!ready||!peer||!m?.body||bookError||book.hidePreviews)return;
+ const p=contacts.find(c=>c.id===peer.id);
+ if(!p?.snippet||isProtected(p)||isHidden(p)||p.preview?.once||
+  p.preview?.key!==m.id+'-'+m.body.slice(-24)||m.expires&&m.expires<=Date.now())return;
+ const was=chatActivity(p);
+ p.reading={key,snippet:chatSnippet({text},m.author===me.id)};
+ if(!page&&tab!=='groups'&&chatActivity(p)!==was)renderList();
+}
+function clearSnippet(p){
+ delete p.snippet;delete p.sourceSnippet;delete p.reading;
 }
 async function loadSnippets(list,cached){
  await Promise.all(list.map(async p=>{
@@ -980,11 +1005,15 @@ async function loadSnippets(list,cached){
   if(bookError||book.hidePreviews||isProtected(p)||m.expires&&m.expires<=Date.now()){delete m.body;return}
   if(m.once){p.snippet=t('View-once photo');return}
   const prior=cached.get(p.id);
-  if(prior?.preview.key===m.key&&prior.pub===p.pub){p.snippet=prior.snippet;return}
+  if(prior?.preview.key===m.key&&prior.pub===p.pub){
+   p.snippet=prior.snippet;p.sourceSnippet=prior.sourceSnippet;p.reading=prior.reading;return
+  }
   if(!m.body)return;
   try{
    const data=await pins.openLetter(p,'letter/'+m.author,m.body);
    p.snippet=chatSnippet(data,m.author===me.id);
+   if(m.author!==me.id&&originalText(data)&&!data.tasks&&!data.game)
+    p.sourceSnippet={lang:data.from,snippet:chatSnippet({text:data.original},false)};
   }catch{/* A damaged preview must never interrupt inbox sync. */}
   finally{delete m.body}
  }));
@@ -1325,7 +1354,7 @@ function poll(){
  pollTimer=setTimeout(async()=>{
   if(ready&&(!document.hidden||phone.active)&&!locking){
    let expired=false;
-   for(const p of contacts)if(p.snippet&&p.preview?.expires&&p.preview.expires<=Date.now()){delete p.snippet;expired=true}
+   for(const p of contacts)if(p.snippet&&p.preview?.expires&&p.preview.expires<=Date.now()){clearSnippet(p);expired=true}
    if(expired)renderList();
    if(Date.now()-lastPurge>=60000){lastPurge=Date.now();purgeMedia(me.id).catch(()=>{})}
    if(peer&&filter!=='planned'&&rows.some(m=>m.expires&&m.expires<=Date.now())){
@@ -1981,7 +2010,7 @@ function renderRows(older=false,fresh){
      button('Open match',()=>playMatch(d.game).catch(report),'outline wide','ink'));
    }else b.append(el('strong','','Ink Relay'),button(mine?'Return to drawing':'Guess the sketch',()=>playInk(d.game),'outline wide','ink'));
   }else if(d.text){
-   const body=linked(el('div','body',d.text));b.append(body);if(!m.unreadable)directView?.show(body,d,mine,translatePair);
+   const body=linked(el('div','body',d.text));b.append(body);if(!m.unreadable)directView?.show(body,d,mine,translatePair,m);
   }
   if(Array.isArray(d.tasks))d.tasks.slice(0,10).forEach((task,i)=>{
    const check=button(task,async()=>{await api('check',{id:m.id,peer:peer.id,bit:i});await reloadMessages()},'task');
@@ -2940,7 +2969,7 @@ function privacySettings(){
   const next={...book,hidePreviews:value};savingBook=true;
   try{
    await personal('inbox-lists',next);book=next;
-   if(value)for(const p of contacts)delete p.snippet;
+   if(value)for(const p of contacts)clearSnippet(p);
    noticeStamp='';syncStamp='';renderList();await updateNotices();sync();
   }finally{savingBook=false}
  }),togglePref('shield','Hide app when in background'),...Object.entries({last:'Last seen',online:'Online status',photo:'Profile photo',bio:'Bio'}).map(([k,l])=>selectPref(k,l,who,'contacts')),

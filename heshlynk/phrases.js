@@ -39,6 +39,22 @@ const common=[
  ['wait for me','tunggu aku','मेरा इंतज़ार करो','warte auf mich','espérame','मलाई पर्ख'],
  ['i will call you later','aku akan meneleponmu nanti','मैं बाद में फोन करूँगा','ich rufe dich später an','te llamaré más tarde','म पछि फोन गर्छु'],
  ['take care','jaga diri','अपना ख्याल रखना','pass auf dich auf','cuídate','आफ्नो ख्याल राख'],
+ ['are you at home','kamu di rumah','क्या तुम घर पर हो','bist du zu Hause','estás en casa','तिमी घरमा छौ'],
+ ['how was your day','gimana harimu','तुम्हारा दिन कैसा रहा','wie war dein Tag','cómo te fue hoy','तिम्रो दिन कस्तो भयो'],
+ ['where should we meet','kita ketemu di mana','हम कहाँ मिलें','wo treffen wir uns','dónde quedamos','हामी कहाँ भेटौँ'],
+ ['when are you free','kapan kamu senggang','तुम कब खाली हो','wann hast du Zeit','cuándo tienes tiempo','तिमी कहिले फुर्सदमा हुन्छौ'],
+ ['i need help','aku butuh bantuan','मुझे मदद चाहिए','ich brauche Hilfe','necesito ayuda','मलाई मद्दत चाहिन्छ'],
+ ['i am hungry','aku lapar','मुझे भूख लगी है','ich habe Hunger','tengo hambre','मलाई भोक लागेको छ'],
+ ['i am sleepy','aku ngantuk','मुझे नींद आ रही है','ich bin müde','tengo sueño','मलाई निद्रा लागेको छ'],
+ ['i am in class','aku di kelas','मैं क्लास में हूँ','ich bin im Unterricht','estoy en clase','म कक्षामा छु'],
+ ['i am on my way','aku lagi di jalan','मैं रास्ते में हूँ','ich bin unterwegs','estoy de camino','म बाटोमा छु'],
+ ['i am here','aku di sini','मैं यहाँ हूँ','ich bin hier','estoy aquí','म यहाँ छु'],
+ ['talk to you later','ngobrol lagi nanti','बाद में बात करते हैं','wir reden später','hablamos luego','पछि कुरा गरौँला'],
+ ['send me the photo','kirim fotonya ke aku','मुझे फोटो भेजो','schick mir das Foto','mándame la foto','मलाई फोटो पठाऊ'],
+ ['i have a question','aku punya pertanyaan','मेरा एक सवाल है','ich habe eine Frage','tengo una pregunta','मेरो एउटा प्रश्न छ'],
+ ['what happened','apa yang terjadi','क्या हुआ','was ist passiert','qué pasó','के भयो'],
+ ['are you okay','kamu baik-baik saja','तुम ठीक हो','geht es dir gut','estás bien','तिमी ठीक छौ'],
+ ["i don't know",'aku tidak tahu','मुझे नहीं पता','ich weiß es nicht','no sé','मलाई थाहा छैन'],
  ['good luck','semoga berhasil','शुभकामनाएँ','viel Glück','buena suerte','शुभकामना']
 ];
 const chat=[
@@ -135,11 +151,34 @@ const hindiChat=[
  [/^(?:mujhe )?(?:call|phone) karo$/,'मुझे कॉल करो'],
  [/^(?:shukriya|dhanyavaad|dhanyawad)$/,'धन्यवाद'],
  [/^(?:khana khaya|khaana khaaya)$/,'क्या तुमने खाना खाया'],
+ [/^(?:tum )?th(?:ee|i)k ho$/,'तुम ठीक हो'],
+ [/^kya (?:hua|huwa)$/,'क्या हुआ'],
+ [/^(?:mujhe|mujhey) (?:nahi|nhi|nahin) (?:pata|pta)$/,'मुझे नहीं पता'],
+ [/^mujhe (?:bhukh|bhookh) lagi (?:hai|h)$/,'मुझे भूख लगी है'],
+ [/^baad (?:mein|me) baat karte (?:hain|hai|h)$/,'बाद में बात करते हैं'],
+ [/^(?:hum )?(?:kahan|kaha) mile(?:n)?$/,'हम कहाँ मिलें'],
  [/^mera intezar karo$/,'मेरा इंतज़ार करो'],
  [/^apna (?:khayal|khyal) rakhna$/,'अपना ख्याल रखना'],
  [/^(?:mai|main) ghar (?:pe|par) (?:hu|hun|hoon)$/,'मैं घर पर हूँ']
 ];
+const nepaliChat=[
+ [/^(?:timi )?ka(?:ha|ta) (?:chhau|chau|chou|xau)$/,'तिमी कहाँ छौ'],
+ [/^(?:timi )?ke? gardai (?:chhau|chau|chou|xau)$/,'तिमी के गर्दै छौ'],
+ [/^(?:timi )?kasto (?:chhau|chau|chou|xau)$/,'तिमीलाई कस्तो छ'],
+ [/^ma (?:thik|theek|sanchai) (?:chu|chhu|xu)$/,'म ठीक छु'],
+ [/^ma gharma (?:chu|chhu|xu)$/,'म घरमा छु'],
+ [/^ma batoma (?:chu|chhu|xu)$/,'म बाटोमा छु'],
+ [/^khana khay(?:au|ou)$/,'खाना खायौ'],
+ [/^(?:ke|k) bhayo$/,'के भयो'],
+ [/^malai thaha (?:chaina|chhaina|xaina)$/,'मलाई थाहा छैन'],
+ [/^bholi bhet(?:aula|au|amla)$/,'भोलि भेटौँला'],
+ [/^pachhi kura garaula$/,'पछि कुरा गरौँला']
+];
 export function conversational(text,lang){
+ if(lang==='ne')return text.replace(/^([a-z]+(?:[ \t]+[a-z]+)*)(?=[.!?…]*$)/i,s=>{
+  const key=s.toLowerCase().replace(/\s+/g,' ');
+  return nepaliChat.find(([pattern])=>pattern.test(key))?.[1]||s;
+ });
  if(lang==='hi')return text.replace(/[a-z]+(?:[ \t]+[a-z]+)*/gi,s=>{
   const key=s.toLowerCase().replace(/\s+/g,' ');
   return hindiChat.find(([pattern])=>pattern.test(key))?.[1]||s;
@@ -159,7 +198,7 @@ export function conversational(text,lang){
 }
 function normalize(s,lang){
  s=s.toLowerCase().replaceAll('’',"'").replace(/\s+/g,' ').trim();
- if(lang==='en')return s.replace(/^(hi|hey)\b/,'hello').replace(/^(?:i'm|im) /,'i am ').replace(/^u\b/,'you')
+ if(lang==='en')return s.replace(/^i do not know$/,"i don't know").replace(/^(hi+|hey+|hello+)\b/,'hello').replace(/^(?:i'm|im) /,'i am ').replace(/^u\b/,'you')
   .replace(/^how r u\b/,'how are you').replace(/^thanks$/,'thank you').replace(/^ok$/,'okay')
   .replace(/^what's your name$/,'what is your name').replace(/^where r u$/,'where are you')
   .replace(/^what are you up to$/,'what are you doing').replace(/^how's your day$/,'how was your day');

@@ -65,7 +65,9 @@ export async function inLanguage(text,target,other,detect=localDetect){
  const sample=languageSample(text);
  if(!/\p{L}/u.test(sample))return true;
  const indic=lang=>lang==='ne'||lang==='hi';
- if((other==='hi'||target==='hi')&&conversational(sample,'hi')!==sample)return target==='hi';
+ for(const lang of ['hi','ne']){
+  if((other===lang||target===lang)&&conversational(sample,lang)!==sample)return target===lang;
+ }
  if(indic(target)!==indic(other))return indic(target)===/\p{Script=Devanagari}/u.test(sample);
  if(known(sample,target,other))return true;
  if(known(sample,other,target))return false;
@@ -83,7 +85,7 @@ export async function received(data,p,engine,detect){
  const text=source||data.text;
  const from=source?data.from:p.to;
  if(!source&&await inLanguage(text,p.from,from,detect))return data;
- return engine.convert({text},{from,to:p.from,style:p.style});
+ return engine.convert({text},{from,to:p.from,style:p.style,preferDevice:p.preferDevice});
 }
 
 // WebMessagePort supports one native job at a time. Start with visible rows,
@@ -127,9 +129,15 @@ export function translationQueue(create,timeout=20000){
  return {request,close};
 }
 
-export function translationView({log,queue,button,t,notify,paint}){
+// Keep both encrypted variants when the reader understands the original.
+// An inbox preview uses exactly the same initial choice as the bubble.
+export function originalFirst(data,mine,pair){
+ return !mine&&validPair(pair)&&data?.from===pair.from&&!!originalText(data);
+}
+export const readingKey=pair=>validPair(pair)?pair.from+'/'+pair.to+'/'+(pair.style||'casual')+(pair.preferDevice?'/device':''):'off';
+export function translationView({log,queue,button,t,notify,paint,display}){
  let active=true,lastNotice=-Infinity;
- const pending=new WeakMap(),cache=new WeakMap();
+ const pending=new WeakMap(),cache=new WeakMap(),choices=new WeakMap();
  const observer=globalThis.IntersectionObserver&&new IntersectionObserver(entries=>{
   for(const entry of entries)if(entry.isIntersecting){
    observer.unobserve(entry.target);pending.get(entry.target)?.();
@@ -144,27 +152,37 @@ export function translationView({log,queue,button,t,notify,paint}){
   }
  });
  removed?.observe(log,{childList:true});
- function show(body,data,mine,pair){
+ function show(body,data,mine,pair,message){
   const action=body.nextElementSibling;
   if(action?.classList.contains('translationToggle'))action.remove();
   observer?.unobserve(body);
   const token={};body.translationToken=token;
   const live=()=>active&&body.isConnected&&body.translationToken===token;
+  const key=readingKey(pair),hit=cache.get(data);
   function render(value){
    const near=log.scrollHeight-log.scrollTop-log.clientHeight<55;
-   if(body.textContent!==value.text){body.textContent=value.text;paint(body)}
-   translationToggle(value,body,button,paint,t);
+   const original=originalText(value);
+   const first=!!original&&(choices.get(data)??originalFirst(value,mine,pair));
+   const text=first?original:value.text;
+   if(body.textContent!==text){body.textContent=text;paint(body)}
+   if(original){
+    display?.(message,text,key);
+    translationToggle(value,body,button,paint,t,first,show=>{
+     if(!live())return;
+     choices.set(data,show);
+     display?.(message,show?original:value.text,key);
+    });
+   }
    if(near&&body.isConnected)log.scrollTop=log.scrollHeight;
   }
+  if(hit?.key===key){render(hit.value);return}
   render(data);
   if(!pair||mine||body.hidden||!data.text||data.tasks||data.game||data.file&&!data.file.caption)return;
-  if(originalText(data)&&data.to===pair.from)return;
-  const key=pair.from+'/'+pair.to+'/'+(pair.style||'casual');
+  if(originalText(data)&&(data.to===pair.from||data.from===pair.from))return;
   async function start(){
    if(!live())return;
    try{
-    const hit=cache.get(data);
-    const value=hit?.key===key?hit.value:await queue.request(engine=>received(data,pair,engine),false,live);
+    const value=await queue.request(engine=>received(data,pair,engine),false,live);
     if(!live()||value===data)return;
     cache.set(data,{key,value});
     if(body.nextElementSibling?.classList.contains('translationToggle'))body.nextElementSibling.remove();

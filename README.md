@@ -6,6 +6,12 @@ A messenger for the web and Android. Write a message offline, schedule a time ca
 
 [**Open the web app**](https://heshlynk.heshlynk.workers.dev/) · [Android build](android/README.md) · [Technical guide](GUIDE.md) · [Domain migration](MIGRATION.md)
 
+## v69 · Original messages and translator choice
+
+A translated message keeps both versions. When an incoming original already matches **My language**, the chat opens on that original and offers **Show translation**. Otherwise use **Show original**. The latest direct-chat preview follows the version you read. Reading a different version of an older message leaves the latest preview alone. A single version cannot recover a missing original.
+
+In **+ → Auto translate**, supported phones and browsers can use **Prefer device translator** for a chat or group. The downloaded offline pack remains available as a fallback. With the switch off, a downloaded pack takes priority. The choice stays on this device. The existing languages are English, Hindi, Indonesian, Spanish, German and Nepali. Nepali still needs a compatible system translator for unrestricted sentences. There are more offline chat phrases and whole-phrase Romanized Hindi and Nepali shortcuts.
+
 ## v68 · Photos and documents
 
 Photos open from the conversation at their original resolution. Direct and group chats share a compact document card with the filename, size when known, and a save button. Tap a file to open its preview or download the original.

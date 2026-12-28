@@ -3,6 +3,7 @@ export const id={
  "Auto-save to phone":"Simpan otomatis ke ponsel","Photos and videos":"Foto dan video","Documents":"Dokumen",
  "New downloads appear outside Heshlynk in Gallery or Downloads. Private and disappearing media stay in the app.":"Unduhan baru muncul di Galeri atau Unduhan. Media pribadi dan sementara tetap di aplikasi.",
  "Save to device":"Simpan ke perangkat","Open video":"Buka video",
+ "Prefer device translator":"Utamakan penerjemah perangkat","Device first. Installed packs are a backup.":"Utamakan perangkat. Paket terpasang digunakan sebagai cadangan.",
  "Translation style":"Gaya terjemahan","Casual":"Santai","Standard":"Standar",
  "On":"Aktif","This group":"Grup ini","This chat":"Obrolan ini","Auto translate all chats":"Terjemahkan semua obrolan otomatis",
  "Save languages":"Simpan bahasa","Save without downloading":"Simpan tanpa mengunduh","Download and save":"Unduh dan simpan",
