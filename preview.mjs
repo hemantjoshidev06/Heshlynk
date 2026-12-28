@@ -71,6 +71,12 @@ export function relay({env,loopbackOnly=false,bodyLimit=10*1024*1024,context}={}
     size+=chunk.length;if(size>bodyLimit)return reject(413,'Request too large');chunks.push(chunk);
    }
    if(size&&req.method!=='POST')return reject(400,'Unexpected request body');
+   if(req.method==='GET'&&/^\/languages\/(?:[a-f0-9]{64}\.bin|LICENSE\.txt)$/.test(req.url)){
+    let bytes;
+    try{bytes=readFileSync(new URL('./dist'+req.url,import.meta.url))}catch{return reject(404,'Run node prepare-languages.mjs')}
+    res.writeHead(200,{'Content-Type':req.url.endsWith('.txt')?'text/plain':'application/octet-stream','Content-Length':bytes.length,'X-Content-Type-Options':'nosniff'});
+    res.end(bytes);return;
+   }
    const request=new Request(base+req.url,{method:req.method,headers:req.headers,body:size?Buffer.concat(chunks,size):undefined});
    const out=await worker.fetch(request,env,context);
    const payload=await out.arrayBuffer();

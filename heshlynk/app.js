@@ -7,6 +7,7 @@ import {autoUpdates,androidUpdate} from './updates.js';
 import {androidFiles} from './android.js';
 import {portrait} from './portrait.js';
 import {phraseEngine} from './phrases.js';
+import {installed,install,downloadSize,stopModel,library} from './language-packs.js';
 import {translationPrefs,translationQueue,translationView,unavailableText} from './chat-translation.js';
 import {translator,languages,validPair,originalText} from './translation.js';
 import {t,language,languagePicker,localizePage} from './i18n.js';
@@ -104,7 +105,7 @@ const nativeTone=nativeAndroid&&Number(navigator.userAgent.match(/HeshlynkBuild\
 const nativeAlertsV2=nativeAndroid&&Number(navigator.userAgent.match(/HeshlynkBuild\/(\d+)/)?.[1])>=21;
 const nativeChannels=nativeAndroid&&Number(navigator.userAgent.match(/HeshlynkBuild\/(\d+)/)?.[1])>=27;
 const saveOnPhone=nativeAndroid?androidFiles(toast):null;
-const translations=translationQueue(()=>translator({native:()=>saveOnPhone?.translate,fallback:phraseEngine}));
+const translations=translationQueue(()=>translator({native:()=>saveOnPhone?.translate,installed,fallback:phraseEngine,cancel:stopModel}));
 const preferences=()=>translationPrefs(localStorage,me.id);
 const directScope=id=>'chat/'+id;
 const activePair=scope=>preferences().read(scope);
@@ -138,27 +139,75 @@ function updateDirect(){
 function translationPanel(scope,done,group=false){
  const prefs=preferences(),current=prefs.read(scope),pair={...(current||prefs.read()||{from:'en',to:'id'})};
  const panel=el('section','translationPanel');
- const source=picker(scope?'My language':'I write in',languages,pair.from,v=>pair.from=v);
- const target=picker(scope?(group?'Group language':'Their language'):'Translate into',languages,pair.to,v=>pair.to=v);
- const limited='Offline phrases only. For other messages, you can keep the draft or send the original.';
- const status=el('p','detail',current?.limited?t(limited):scope?t('Only for this conversation on this device.'):current?t('Default for chats without a custom choice.'):t('Your text stays on this device until encrypted. A language pack may need downloading.'));
- status.setAttribute('role','status');
- const save=button(current?'Check and update':'Enable translation',async()=>{
-  if(!validPair(pair))return toast('Choose two different languages.');
-  save.disabled=true;source.inert=target.inert=true;status.textContent=t('Checking on-device translation…');
+ const source=picker(scope?'My language':'I write in',languages,pair.from,v=>{pair.from=v;options()});
+ const target=picker(scope?(group?'Group language':'Their language'):'Translate into',languages,pair.to,v=>{pair.to=v;options()});
+ const status=el('p','detail'),progress=el('progress','packProgress');
+ status.setAttribute('role','status');progress.max=100;progress.hidden=true;
+ progress.setAttribute('aria-label',t('Downloading languages'));
+ const save=button('',()=>enable(true),'primary wide');
+ const device=button('Use device translator',()=>enable(false),'plain wide');
+ const remove=button('Remove downloaded languages',async()=>{
+  if(!confirm(t('Remove offline language packs for all accounts on this device?')))return;
+  try{translations.close();stopModel();await caches.delete(library);options();toast('Language packs removed')}
+  catch{toast(unavailableText)}
+ },'plain wide');
+ let revision=0,controller;
+ async function options(){
+  const id=++revision;
+  save.disabled=true;device.hidden=remove.hidden=true;
+  save.textContent=t(current?'Check and update':'Enable translation');
+  if(!validPair(pair)){status.textContent=t('Choose two different languages.');return}
+  const size=await downloadSize(pair).catch(()=>null);
+  if(id!==revision)return;
+  if(size){
+   save.textContent=t('Download and enable')+' · '+Math.ceil(size/1e6)+' MB';
+   status.textContent=t('One download for both directions. Works offline.');
+   device.hidden=false;
+  }else if(size===0)status.textContent=t('Downloaded · Ready offline');
+  else status.textContent=t('Uses your device translator. Without it, only common phrases are available.');
+  save.disabled=false;
+  if(!scope&&globalThis.caches){
+   try{const keys=await (await caches.open(library)).keys();if(id===revision)remove.hidden=!keys.length}catch{}
+  }
+ }
+ async function enable(download){
+  if(!validPair(pair)||controller)return;
+  controller=new AbortController();
+  const signal=controller.signal;
+  const watch=new MutationObserver(()=>{if(!panel.isConnected)controller?.abort()});
+  watch.observe(content,{childList:true,subtree:true});
+  save.disabled=device.disabled=source.inert=target.inert=remove.disabled=true;
+  let downloading=false;
   try{
+   if(download&&await downloadSize(pair).catch(()=>null)>0){
+    downloading=true;progress.hidden=false;progress.value=0;
+    status.textContent=t('Downloading languages');
+    await install(pair,percent=>{
+     progress.value=percent;status.textContent=t('Downloading languages')+' · '+percent+'%';
+    },signal);
+    downloading=false;
+   }
+   if(signal.aborted||!panel.isConnected)return;
+   status.textContent=t('Checking on-device translation…');
    const result=await translations.request(async engine=>{
     const send=await engine.check(pair);
     const receive=await engine.check({from:pair.to,to:pair.from});
     return {limited:send.limited||receive.limited};
-   },true,()=>panel.isConnected);
-   if(!panel.isConnected||!ready||locking)return;
+   },true,()=>panel.isConnected&&!signal.aborted);
+   if(signal.aborted||!panel.isConnected||!ready||locking)return;
    prefs.set(scope,{from:pair.from,to:pair.to,...result});
    done(true);toast(result.limited?'Offline phrases enabled':'Automatic translation enabled');
-  }catch{if(panel.isConnected)status.textContent=t(unavailableText)}
-  finally{save.disabled=source.inert=target.inert=false}
- },'primary wide');
- panel.append(source,target,status,save);
+  }catch(e){
+   if(panel.isConnected&&!signal.aborted){
+    await options();
+    status.textContent=t(e.name==='QuotaExceededError'?'Free some space on this device and retry.':downloading?'Language download interrupted. Tap to retry.':unavailableText);
+   }
+  }finally{
+   watch.disconnect();controller=null;progress.hidden=true;
+   save.disabled=device.disabled=source.inert=target.inert=remove.disabled=false;
+  }
+ }
+ panel.append(source,target,status,progress,save,device,remove);options();
  if(!scope&&nativeChannels)panel.append(button('Android language packs',async()=>{
   try{await saveOnPhone.alerts('languages')}
   catch{status.textContent=t('Android has no language pack settings on this phone. Offline phrases are available.')}
@@ -459,7 +508,7 @@ $('auth').onsubmit=async e=>{
  finally{$('submit').disabled=$('switch').disabled=false;$('submit').removeAttribute('aria-busy');$('submit').textContent=authMode?t('Create account'):t('Sign in')}
 };
 async function reset(){
- directView?.close();directView=null;translations.close();roomRows=[];
+ directView?.close();directView=null;translations.close();stopModel();roomRows=[];
  if(directAndroid)saveOnPhone.alerts('stop').catch(()=>{});
  ready=false;user=null;await local('delete','session');locks?.postMessage('logout');location.replace('/');
 }
@@ -608,7 +657,7 @@ document.addEventListener('visibilitychange',visibility);
 window.addEventListener('pageshow',e=>{if(e.persisted)visibility()});
 async function lock(){
  if(!user?.pin||locking)return;
- locking=true;cover(true);
+ locking=true;stopModel();cover(true);
  try{
   // The PIN-protected record is already stored. Avoid restoring a session revoked in another tab.
   await drafts.flush();const current=await local('get','session');

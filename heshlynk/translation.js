@@ -4,7 +4,7 @@ const probes={hi:'नमस्ते',en:'Hello',id:'Halo',de:'Hallo',es:'Hola',
 export function validPair(p){
  return !!p&&Object.hasOwn(languages,p.from)&&Object.hasOwn(languages,p.to)&&p.from!==p.to;
 }
-export function translator({native=()=>null,browser=()=>globalThis.Translator,fallback}={}){
+export function translator({native=()=>null,browser=()=>globalThis.Translator,installed,fallback,cancel}={}){
  let session,pair,generation=0;
  function close(){generation++;session?.destroy?.();session=null;pair=null}
  async function prepare(p,skipNative=false){
@@ -13,6 +13,11 @@ export function translator({native=()=>null,browser=()=>globalThis.Translator,fa
   if(session&&pair===next)return session;
   close();
   const ticket=generation,run=!skipNative&&native();
+  if(installed&&!skipNative){
+   const model=await installed(p).catch(()=>null);
+   if(ticket!==generation)throw Error('Cancelled');
+   if(model){session=model;pair=next;return session}
+  }
   if(run)session={android:true,translate:text=>run(p.from,p.to,text)};
   else{
    const api=browser();
@@ -32,11 +37,12 @@ export function translator({native=()=>null,browser=()=>globalThis.Translator,fa
  async function check(p){
   close();
   let engine=await prepare(p);
-  if(engine.android){
+  if(engine.android||engine.local){
    try{
     const translated=await engine.translate(probes[p.from]);
     if(!translated?.trim())throw Error('Unavailable');
    }catch{
+    if(engine.local)throw Error('Language pack unavailable');
     if(engine!==session)throw Error('Cancelled');
     close();engine=await prepare(p,true);
    }
@@ -48,13 +54,19 @@ export function translator({native=()=>null,browser=()=>globalThis.Translator,fa
   const {original:old,from,to,...base}=value;
   if(!validPair(p)||!original?.trim())return base;
   let engine=await prepare(p);
+  const common=engine.local&&fallback?.(p);
   const text=await sentences(original,async input=>{
    if(engine!==session)throw Error('Cancelled');
+   // Prefer curated short phrases over a neural guess for greetings and slang.
+   if(common&&input.length<=96&&!input.includes('⟦')){
+    try{const exact=common.translate(input);if(exact&&exact!==input)return exact}catch{}
+   }
    try{
     const out=await engine.translate(input);
     if(typeof out!=='string'||!out.trim())throw Error('Unavailable');
     return out;
    }catch(e){
+    if(engine.local&&fallback)return fallback(p).translate(input);
     if(!engine.android||!fallback)throw e;
     if(engine!==session)throw Error('Cancelled');
     close();engine=await prepare(p,true);
@@ -63,7 +75,7 @@ export function translator({native=()=>null,browser=()=>globalThis.Translator,fa
   });
   return text===original?base:{...base,text,original,from:p.from,to:p.to};
  }
- return {check,convert,close};
+ return {check,convert,close,cancel};
 }
 export function originalText(data){
  return validPair(data)&&typeof data.original==='string'&&data.original.length<=10000?data.original:'';
@@ -85,7 +97,7 @@ export function translationToggle(data,body,button,linked,t=x=>x){
 
 // Protect literal text inside a sentence with numbered slots. Ignore edge literals
 // when sending the sentence to the translator. Reject lost or duplicate slots.
-const literal=/(?:https?:\/\/|www\.)[^\s<>"']+|(?<![\w.+-])[\w.+-]+@[\w.-]+|@[\p{L}\p{M}\d_]+(?:\.[\p{L}\p{M}\d_]+)*|(?<![\w-])(?:[\w-]+\.)+[a-z]{2,24}\b(?:[/?#][^\s<>"']*)?|\p{Extended_Pictographic}\u{E0100}/giu;
+const literal=/(?:https?:\/\/|www\.)[^\s<>"']+|(?<![\w.+-])[\w.+-]+@[\w.-]+|@[\p{L}\p{M}\d_]+(?:\.[\p{L}\p{M}\d_]+)*|(?<![\w-])(?:[\w-]+\.)+[a-z]{2,24}\b(?:[/?#][^\s<>"']*)?|\p{Extended_Pictographic}(?:\u{E0100}|\uFE0F|\p{Emoji_Modifier}|\u200d\p{Extended_Pictographic})*/giu;
 export function languageSample(text){
  return text.replace(literal,' ').trim();
 }

@@ -1,0 +1,115 @@
+// Mozilla Firefox Translations tiny v1.0. See MODEL-LICENSE.txt and README.md.
+export const packages={
+ "hien": [
+  [
+   "c82fd6ed3794b79fb9dde0718a22324502a408a9eca73497b5d0a4b8024ec6de",
+   17141051
+  ],
+  [
+   "9cbc02094ac2ebd75211b3bb6789a9d6fa112ce3c08e897f1645f18b21fbab00",
+   925436
+  ],
+  [
+   "e789be33dfdb639e98f5cf9eb01aa945ec3c882f68f3c8860389cf846f0112d8",
+   4605984
+  ]
+ ],
+ "enhi": [
+  [
+   "18682fa6aa1c1b2f78a6fcbcb354755094d623e65436ef7821720c5213e11a49",
+   17141051
+  ],
+  [
+   "8017cbf812bae400794c424699b89de90db06ac7a4ca67a420013a9f68b270c1",
+   925360
+  ],
+  [
+   "b473f6fe41cdb7c1dbeeb714fc50314feab77b0af2b2da6f7830ee14492dd847",
+   3504820
+  ]
+ ],
+ "enid": [
+  [
+   "f81f13eef703a4e0650ffc3138a0f4bab7b6c8bfd173ef1b7bda68d16b8bc7e8",
+   17141051
+  ],
+  [
+   "61bc7db24d3b6de638a02a280580a273fe0c942ecbe8a8204b2f81978211db22",
+   773211
+  ],
+  [
+   "d37f72bcab6e7bc52fd223350f95521b5810bb2486a97275f86077988fced3f4",
+   3515428
+  ]
+ ],
+ "iden": [
+  [
+   "eeed3d8c2c78ec7011b31b2419e1d2dfdf2a7cc0ee0dbb1fcd164c934cb5d328",
+   17141051
+  ],
+  [
+   "a2dd1462abd17cccbbf3fefc562131f06b293f8ff6a5efad73ebb0176810d835",
+   772941
+  ],
+  [
+   "7a543087d4e9c1fe2f6b6f735b5e31aeadab80235e734c0388278722042ee3a2",
+   4050348
+  ]
+ ],
+ "ende": [
+  [
+   "b3e980d6602ab0bdfe8d9315cb5fc282a16bb1c8dccf38e70945c584551c4318",
+   17140835
+  ],
+  [
+   "417668f2ed297970febafb5b079a9d5ebc4ed0b3550ac8386d67a90473a09bd7",
+   784269
+  ],
+  [
+   "f03eb8245042feb7a5800815b8d0dc215d7a60691632405b65c461d250cedbe6",
+   3943644
+  ]
+ ],
+ "deen": [
+  [
+   "1980225d00dc5645491777accff5b3c9d20b92eff67a25135f1cf8fe2ed8fb8f",
+   17140837
+  ],
+  [
+   "417668f2ed297970febafb5b079a9d5ebc4ed0b3550ac8386d67a90473a09bd7",
+   784269
+  ],
+  [
+   "2f7c0f7bbce97ae5b52454074a892ba7b7610fb98e3c5d341e4ca79f0850c4de",
+   5047568
+  ]
+ ],
+ "enes": [
+  [
+   "fa7460037a3163e03fe1d23602f964bff2331da6ee813637e092ddf37156ef53",
+   17140755
+  ],
+  [
+   "909b1eea1face0d7f90a474fe29a8c0fef8d104b6e41e65616f864c964ba8845",
+   825463
+  ],
+  [
+   "3a113d713dec3cf1d12bba5b138ae616e28bba4bbc7fe7fd39ba145e26b86d7f",
+   3347104
+  ]
+ ],
+ "esen": [
+  [
+   "4b6b7f451094aaa447d012658af158ffc708fc8842dde2f871a58404f5457fe0",
+   17140755
+  ],
+  [
+   "909b1eea1face0d7f90a474fe29a8c0fef8d104b6e41e65616f864c964ba8845",
+   825463
+  ],
+  [
+   "f11a2c23ef85ab1fee1c412b908d69bc20d66fd59faa8f7da5a5f0347eddf969",
+   3860888
+  ]
+ ]
+};

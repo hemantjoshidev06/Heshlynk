@@ -6,6 +6,16 @@ A messenger for the web and Android. Write a message offline, schedule a time ca
 
 [**Open the web app**](https://heshlynk.heshlynk.workers.dev/) · [Android build](android/README.md) · [Technical guide](GUIDE.md) · [Domain migration](MIGRATION.md)
 
+## v60 · Downloadable on-device translation
+
+Open **+ → Auto translate** or **Settings → Automatic translation**, choose the two languages and tap **Download and enable**. Wait for the two local checks. Existing phrase-only users should do this once as well. An English pair takes about 44–46 MB. Pairs between Indonesian, German, Hindi and Spanish use English as an intermediate language and can require two packs. The download size accounts for files already on the device. Settings also lets you remove the shared packs. Clearing site data may remove them.
+
+Heshlynk hosts the pinned language files as static assets. The download requests reveal which packs are being installed. They carry no chat text. Inference runs in a local worker with no third-party runtime, translation API or change to the content security policy. The language files are separate from chat storage and the APK. Common greetings use the existing phrase list. Nepali still uses the device translator or a limited phrase list. Check the original for names, slang, numbers or important details. A translation can be inaccurate.
+
+**Self-hosting** — Run `node prepare-languages.mjs` once to populate `dist/languages` for `node preview.mjs`. To publish, run `node prepare-languages.mjs path/to/public` alongside the ordinary web export and serve the resulting `/languages/` files unchanged at the same origin. Assets stay out of the bundled Worker and service worker install list. Run `node --test model-checks.mjs` with packs present to exercise the actual weights.
+
+The unmodified [Mozilla Firefox Translations tiny models](https://github.com/mozilla/firefox-translations-models/tree/main/models/tiny) are distributed under the [Mozilla Public License 2.0](heshlynk/MODEL-LICENSE.txt). The pinned source URLs and file digests are in `model-sources.json` and `heshlynk/model-index.js`. The original JS inference implementation follows the tiny Marian Transformer/SSRU architecture described by [SLIMT](https://github.com/jerinphilip/slimt).
+
 ## v59 · Per-chat translation
 
 In a direct chat or group, tap **+ → Auto translate**. Choose your language and the other person's or group's language. **Translating** appears in the header. **Turn off** creates a local exception even if the Settings default is on. **Use Settings default** removes the exception. Choices are separate for each account, conversation and device.

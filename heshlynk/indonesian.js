@@ -1,5 +1,13 @@
 // UI copy only. Never apply the catalogue to user messages or contact names.
 export const id={
+ "Downloading languages":"Mengunduh bahasa","Download and enable":"Unduh dan aktifkan",
+ "Use device translator":"Gunakan penerjemah perangkat","Downloaded · Ready offline":"Sudah diunduh · Siap luring",
+ "Remove downloaded languages":"Hapus paket bahasa","Language packs removed":"Paket bahasa dihapus",
+ "Remove offline language packs for all accounts on this device?":"Hapus paket bahasa luring untuk semua akun di perangkat ini?",
+ "One download for both directions. Works offline.":"Sekali unduh untuk kedua arah. Bisa digunakan tanpa internet.",
+ "Uses your device translator. Without it, only common phrases are available.":"Menggunakan penerjemah perangkat. Tanpanya, hanya frasa umum yang tersedia.",
+ "Free some space on this device and retry.":"Kosongkan ruang penyimpanan perangkat dan coba lagi.",
+ "Language download interrupted. Tap to retry.":"Unduhan bahasa terputus. Ketuk untuk mencoba lagi.",
  "Auto translate":"Terjemahkan otomatis","Translating":"Menerjemahkan","My language":"Bahasa saya",
  "Their language":"Bahasa teman","Group language":"Bahasa grup","Send the original instead?":"Kirim pesan asli saja?",
  "Only for this conversation on this device.":"Hanya untuk percakapan ini di perangkat ini.",

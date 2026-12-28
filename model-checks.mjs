@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,existsSync} from 'node:fs';
+import {packages} from './heshlynk/model-index.js';
+import {directions,downloadSize,install,verify,readPack} from './heshlynk/language-packs.js';
+import {localModel,translateLine} from './heshlynk/local-model.js';
+import {translator} from './heshlynk/translation.js';
+import {phraseEngine} from './heshlynk/phrases.js';
+
+const pair={from:'en',to:'id'};
+test('offline directions cover five languages, no invented Nepali model, exact greetings take priority',async()=>{
+ assert.deepEqual(directions(pair),['enid']);
+ assert.deepEqual(directions({from:'de',to:'hi'}),['deen','enhi']);
+ assert.deepEqual(directions({from:'en',to:'ne'}),[]);
+ assert.deepEqual(directions({from:'en',to:'en'}),[]);
+ const calls=[];
+ const engine=translator({installed:async()=>({local:true,translate:text=>{calls.push(text);return 'Neural result'}}),
+  native:()=>async()=>assert.fail('Downloaded pack must take priority'),fallback:phraseEngine});
+ assert.equal((await engine.check(pair)).limited,false);
+ assert.equal((await engine.convert({text:'Hello'},pair)).text,'Halo');
+ assert.equal((await engine.convert({text:'We can visit the museum today.'},pair)).text,'Neural result');
+ assert.deepEqual(calls,['Hello','We can visit the museum today.']);
+ assert.equal((await engine.convert({text:'Saya sedang belajar bahasa Inggris.'},{from:'id',to:'en'})).text,'I am learning English.');
+ assert.equal(phraseEngine({from:'en',to:'ne'}).translate('Can we meet tomorrow?'),'के हामी भोलि भेट्न सक्छौँ?');
+});
+test('model output can reorder protected content but cannot lose or duplicate a slot',()=>{
+ const sample='Tell ⟦0⟧ to read ⟦1⟧ now';
+ assert.equal(translateLine(()=> 'ZXQ001 an ZXQ000 senden',sample,'ende'),'⟦1⟧ an ⟦0⟧ senden');
+ for(const out of ['lost','ZXQ000 twice ZXQ000','loop loop loop loop loop loop loop loop loop loop'])
+  assert.throws(()=>translateLine(()=>out,sample,'enid'));
+});
+test('a damaged download is never stored or executed, and requests only contain fixed filenames',async t=>{
+ const map=new Map(),urls=[];
+ const cache={match:async x=>map.get(x)?.clone(),keys:async()=>[],put:async(k,v)=>map.set(k,v),delete:async k=>map.delete(k)};
+ for(const [name,value] of Object.entries({Worker:class{},caches:{open:async()=>cache},fetch:async(url,options)=>{
+  urls.push(url);assert.equal(options.credentials,'omit');assert.equal(options.referrerPolicy,'no-referrer');
+  return new Response(new Uint8Array(17));
+ }})){
+  const old=Object.getOwnPropertyDescriptor(globalThis,name);
+  Object.defineProperty(globalThis,name,{value,configurable:true});
+  t.after(()=>{if(old)Object.defineProperty(globalThis,name,old);else delete globalThis[name]});
+ }
+ const size=await downloadSize(pair);assert.ok(size>43000000&&size<45000000);
+ await assert.rejects(install({...pair,text:'my private text'},()=>{},new AbortController().signal));
+ assert.equal(map.size,0);assert.equal(urls.length,1);assert.match(urls[0],/^\/languages\/[a-f0-9]{64}\.bin$/);
+ const [hash]=packages.enid[0],key='/languages/'+hash+'.bin';
+ map.set(key,new Response('bad'));await assert.rejects(readPack('enid'));assert.equal(map.has(key),false);
+});
+const disk=hash=>'dist/languages/'+hash+'.bin';
+const available=existsSync(disk(packages.enid[0][0]));
+test('real tiny models translate all 20 directions offline with readable source, mentions and links',
+ {skip:available?false:'Run node prepare-languages.mjs to install models'},async()=>{
+ const inputs={en:'Can you help me with my homework tomorrow?',id:'Bisakah kamu membantuku dengan pekerjaan rumah besok?',
+  de:'Kannst du mir morgen bei meinen Hausaufgaben helfen?',es:'¿Puedes ayudarme con mis tareas mañana?',hi:'क्या आप कल मेरे होमवर्क में मेरी मदद कर सकते हैं?'};
+ const expected={en:/homework/i,id:/pekerjaan rumah/i,de:/Hausaufgaben/i,es:/tarea/i,hi:/होमवर्क|गृहकार्य/};
+ const models={};
+ for(const [id,description] of Object.entries(packages)){
+  const values=[];
+  for(const [hash,size] of description){
+   const bytes=new Uint8Array(readFileSync(disk(hash))).buffer;
+   assert.equal(await verify(bytes,hash,size),true);values.push(bytes);
+  }
+  models[id]=localModel(...values);
+ }
+ const engine=translator({installed:async pair=>({local:true,translate:input=>directions(pair).reduce((s,id)=>translateLine(models[id],s,id),input)})});
+ for(const from in inputs)for(const to in inputs)if(from!==to){
+  const result=await engine.convert({text:inputs[from]},{from,to});
+  assert.match(result.text,expected[to]);assert.equal(result.original,inputs[from]);
+ }
+ const text='Please tell @fern to check the link https://example.org/quiz before class.';
+ const result=await engine.convert({text},pair);
+ assert.match(result.text,/@fern.*https:\/\/example.org\/quiz.*kelas/);assert.equal(result.original,text);
+});

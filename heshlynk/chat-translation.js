@@ -97,7 +97,7 @@ export function translationQueue(create,timeout=20000){
   return new Promise((resolve,reject)=>{
    const job={run,resolve,reject,live};
    job.timer=setTimeout(()=>{
-    if(job===running){engine.close();engine=create()}
+    if(job===running){engine.cancel?.();engine.close();engine=create()}
     finish(job,Error(unavailableText));
    },timeout);
    if(priority)jobs.unshift(job);else jobs.push(job);

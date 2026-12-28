@@ -49,6 +49,7 @@ html:root #room #person .grow .translating{display:block;grid-column:1/-1;margin
 html:root #modal .groupName small{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 html:root #modal .groupAttachments{flex-wrap:wrap}
 html:root #modal .groupAttachments .groupTranslate{justify-content:center;flex:1 0 100%;color:var(--accent);background:var(--tint);border-radius:14px}
+html:root #modal .packProgress{width:100%;height:7px;accent-color:var(--accent)}
 html:root #modal #content .translationPanel{display:grid;gap:8px;width:100%;min-width:0}
 html:root #modal #content .translationPanel .detail{margin:6px 0;line-height:1.4}
 html:root #modal #content .translationPanel .setting{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0}
