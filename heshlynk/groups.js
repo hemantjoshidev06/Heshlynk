@@ -9,7 +9,7 @@ import {fileLimit} from './transfers.js';
 import {classBoard,groupFiles,roomReactions,sealGroupUpload} from './classroom.js';
 import {arrive,revealThread,reveal,watchThread} from './motion.js';
 import {validRef,legacyQuote,paintQuote,quoteLoader,quoteText,unavailable} from './quotes.js';
-import {installSwipe} from './gestures.js';
+import {installSwipe,selectMany,runBatch} from './gestures.js';
 import {b64,un64,seal,read} from './crypto.js';
 const importKey=raw=>crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);
 const context=(room,user)=>'group/'+room+'/'+user;
@@ -196,7 +196,7 @@ export function groupSearch({log,top,el,button,older,now}){
  bar.hidden=true;bar.setAttribute('role','search');bar.append(close,input,previous,next,controls);top.append(launch);
  return {bar,refresh,get engaged(){return !bar.hidden&&!!input.value.trim()}};
 }
-export function groups({activePair,translationPanel,makeView,translated=async data=>data,avatar,mediaNode,showAttachment,reportAbuse,encryptionMark,messageSheet,confirmRemoval,clearSelection,me,contacts,crypt,api,el,open,button,toast,cleanup,showGroups,rotationIssues,reviewKey},start='list'){
+export function groups({prepareText,clearDraftTranslation,activePair,translationPanel,makeView,translated=async data=>data,avatar,mediaNode,showAttachment,reportAbuse,encryptionMark,messageSheet,confirmRemoval,clearSelection,me,contacts,crypt,api,el,open,button,toast,cleanup,showGroups,rotationIssues,reviewKey},start='list'){
  let dirty=false;
  const hint=text=>el('p','detail',text);
  function create(){
@@ -370,6 +370,7 @@ export function groups({activePair,translationPanel,makeView,translated=async da
   const back=button('',()=>list(),'plain','back');back.setAttribute('aria-label','Groups');
   const title=button('',()=>details(room,members),'plain groupName');
   const scope='group/'+room.id,subtitle=el('small');
+  draft.addEventListener('input',()=>prepareText?.(scope,draft));
   let pair=activePair(scope),translatedView=makeView(log,paintPixels);
   function subtitleText(){
    subtitle.textContent=room.total+(language==='id'?' anggota':' members');
@@ -412,6 +413,27 @@ export function groups({activePair,translationPanel,makeView,translated=async da
    contextBar.append(el('strong','',edit?t('Editing'):t('Reply')),quoteBlock(quote),button('Cancel',cancelMode,'plain'));
    draft.focus({preventScroll:true});
   }
+  function selectGroup(node){
+   const mutate=op=>async nodes=>{
+    const count=await runBatch(nodes,async b=>{
+     if(!b.isConnected||b.post.expires&&b.post.expires<=Date.now())throw Error('Message unavailable.');
+     await api(op,{room:room.id,seq:b.post.seq});
+     if(closed)return;
+     if(mode?.post.seq===b.post.seq)cancelMode();
+     b.dispose?.();if(b.post.media)files.forget(b.post.seq);b.remove();
+    },()=>!closed);
+    if(closed)return;
+    if(count!==nodes.length)toast('Some messages could not be updated.');
+    syncDates();search.refresh();dirty=true;load();
+   };
+   selectMany({log,head:top,node,el,button,t,toast,messageSheet,actions:[
+    ['Copy text','copy',b=>!!b.content?.text&&!b.post.media,async nodes=>{
+     await navigator.clipboard.writeText(nodes.map(b=>b.querySelector('.body').innerText||b.content.text).join('\n'));toast('Copied')
+    }],
+    ['Delete for me','trash',()=>true,mutate('circleHide'),'Delete for me? Others will still see it.'],
+    ['Delete for everyone','trash',b=>b.post.author===me.id,mutate('circleDelete'),'Delete for everyone? Saved files, quotes and forwarded copies may remain.']
+   ]});
+  }
   function menu(node){
    if(!node)return;
    const {content,post}=node,mine=post.author===me.id;
@@ -421,7 +443,9 @@ export function groups({activePair,translationPanel,makeView,translated=async da
     node.dispose?.();if(post.media)files.forget(post.seq);
     node.remove();syncDates();search.refresh();dirty=true;load();
    };
-   const items=[];
+   const items=[['multiple','Select multiple','multiple',()=>selectGroup(node)]];
+   const attachment=node.querySelector('.mediaFrame,.fileTile');
+   if(attachment?.saveFile)items.push(['download','Save to device','saveMedia',attachment.saveFile]);
    if(content){
     items.push(['copy','Copy text','copy',async()=>{
      try{await navigator.clipboard.writeText(content.text);toast('Copied')}
@@ -646,7 +670,7 @@ export function groups({activePair,translationPanel,makeView,translated=async da
   };
   draft.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&innerWidth>740){e.preventDefault();form.requestSubmit()}};
   const interval=setInterval(()=>{if(!document.hidden&&navigator.onLine&&log.isConnected)load()},2000);
-  cleanup(()=>{closed=true;dirty=true;stopWatching();emojis.close();translatedView.close();files.close();clearInterval(interval);resetLog()});load();
+  cleanup(()=>{clearDraftTranslation?.();closed=true;dirty=true;stopWatching();emojis.close();translatedView.close();files.close();clearInterval(interval);resetLog()});load();
  }
  if(start?.room){
   return currentRoom(start.room,{me,crypt,api}).then(room=>{

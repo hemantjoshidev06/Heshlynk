@@ -46,6 +46,30 @@ public final class Launcher extends Activity {
   int top=(int)Math.ceil(topInset/scale),bottom=(int)Math.ceil(bottomInset/scale);
   web.evaluateJavascript("(()=>{const d=document.documentElement;d.style.setProperty('--phone-top','"+top+"px');d.style.setProperty('--phone-bottom','"+bottom+"px');d.setAttribute('data-phone-edges','')})()",null);
  }
+ private boolean relayFull;
+ private void relayBars(boolean hide){
+  Window w=getWindow();
+  if(Build.VERSION.SDK_INT>=30){
+   WindowInsetsController bars=w.getInsetsController();
+   if(bars==null)return;
+   if(hide){
+    bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+    bars.hide(WindowInsets.Type.systemBars());
+   }else{
+    bars.show(WindowInsets.Type.systemBars());
+    bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_DEFAULT);
+   }
+  }else{
+   View decor=w.getDecorView();
+   int flags=View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION;
+   int current=decor.getSystemUiVisibility();
+   decor.setSystemUiVisibility(hide?current|flags:current&~flags);
+  }
+ }
+ @Override public void onWindowFocusChanged(boolean focused){
+  super.onWindowFocusChanged(focused);
+  if(focused&&visible&&relayFull&&channel!=null&&inside())relayBars(true);
+ }
  private void edgeColors(int upper,int lower){
   Window w=getWindow();
   boolean lightTop=Color.luminance(upper)>.42f,lightBottom=Color.luminance(lower)>.42f;
@@ -276,6 +300,10 @@ public final class Launcher extends Activity {
     if(port!=channel||!inside())return;
     String text=message.getData();
     if(text==null)return;
+    if("relay:full".equals(text)||"relay:exit".equals(text)){
+     relayFull="relay:full".equals(text);
+     relayBars(relayFull&&visible);return;
+    }
     if("call:voice".equals(text)||"call:video".equals(text)){beginCall(text.endsWith("video"));return;}
     if("call:connected".equals(text)){if(live&&videoCall)autoPip(true);else if("video".equals(waitingCall))waitingVideoConnected=true;return;}
     if("call:end".equals(text)){endCall();return;}
@@ -573,6 +601,7 @@ public final class Launcher extends Activity {
   notifyPage(port,prefix+"error");
  }
  private void disconnect(){
+  if(relayFull){relayFull=false;relayBars(false);}
   if(cancelTranslation!=null)cancelTranslation.run();
   endCall();
   stopTone();
@@ -590,8 +619,8 @@ public final class Launcher extends Activity {
   });
  }
  @Override public void onBackPressed(){back();}
- @Override protected void onPause(){if(foreground==this)foreground=null;visible=false;stopTone();if(web!=null&&!live)web.onPause();super.onPause();}
- @Override protected void onResume(){super.onResume();foreground=this;visible=true;MessageService.clearMessages(this);MessageService.resume(this);if(web!=null)web.onResume();
+ @Override protected void onPause(){if(relayFull)relayBars(false);if(foreground==this)foreground=null;visible=false;stopTone();if(web!=null&&!live)web.onPause();super.onPause();}
+ @Override protected void onResume(){super.onResume();foreground=this;visible=true;if(relayFull&&channel!=null&&inside())relayBars(true);MessageService.clearMessages(this);MessageService.resume(this);if(web!=null)web.onResume();
   if(waitingCall!=null){boolean video="video".equals(waitingCall);waitingCall=null;beginCall(video);
    if(waitingVideoConnected&&live&&videoCall)autoPip(true);
    waitingVideoConnected=false;}

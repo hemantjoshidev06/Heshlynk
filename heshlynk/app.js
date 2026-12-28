@@ -10,7 +10,7 @@ import {androidFiles} from './android.js';
 import {portrait} from './portrait.js';
 import {phraseEngine} from './phrases.js';
 import {installed,install,downloadSize,stopModel,library} from './language-packs.js';
-import {savedTranslationPrefs,translationQueue,translationView,readingKey,unavailableText} from './chat-translation.js';
+import {savedTranslationPrefs,translationQueue,translationView,readingKey,draftTranslations,fastPhrase,unavailableText} from './chat-translation.js';
 import {translator,languages,validPair,originalText} from './translation.js';
 import {t,language,languagePicker,localizePage} from './i18n.js';
 import {linked,player,stopVoice,photoType,originalPhoto,reactionPicker} from './media.js';
@@ -21,11 +21,12 @@ import {reconcile,watchThread,rowStamp,unchanged,activeLook,saveLook,reveal,scro
 import {storeMedia,deviceStorage,protectStorage,purgeMedia,finishDelivery,privateRecord,local,credentials,createKeys,seal,read,contactPins,securityCode,fingerprint,un64,b64,sealNotice} from './crypto.js';
 import {calling,callDetails,importTone,loopTone} from './calls.js';
 import {applyByte,byteBanner,decorateEmpty,byteSwitch,byteSend} from './byte.js';
-import {installSwipe,keepComposerFocus} from './gestures.js';
+import {installSwipe,keepComposerFocus,endSelection,selectMany,runBatch} from './gestures.js';
 const byteColors={jade:'Ember',blue:'Tide',plum:'Bloom',rust:'Moss'};
 const $=id=>document.getElementById(id),main=document.querySelector('main'),modal=$('modal'),content=$('content');
 localizePage();
 const icons={
+ multiple:'M3 4h12v12H3zM6 10l2 2 4-5M19 8h2v13H8v-2',
  saveMedia:'M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
  savedMedia:'M4 12l5 5L20 6',
  translate:'M3 5h11M8 2v3M5 8c1 4 3 6 7 8M12 5c-1 6-4 10-9 12m9 4 5-12 5 12m-8-4h6',
@@ -112,6 +113,12 @@ const saveOnPhone=nativeAndroid?androidFiles(toast):null;
 const copyToPhone=autoExports(local);
 let deviceExports={};
 const translations=translationQueue(()=>translator({native:()=>saveOnPhone?.translate,installed,fallback:phraseEngine,cancel:stopModel}));
+const draftTranslation=draftTranslations({queue:translations,installed,translator});
+function prepareText(scope,input){
+ const text=input.value.trim(),owner=user?.id;
+ draftTranslation.prepare(scope,text,activePair(scope),()=>ready&&!locking&&!document.hidden&&
+  user?.id===owner&&input.isConnected&&input.value.trim()===text);
+}
 let languageChoices;
 const preferences=()=>languageChoices;
 const directScope=id=>'chat/'+id;
@@ -123,7 +130,11 @@ async function translated(data,max,scope,live){
  const {original,from,to,...plain}=data;
  if(!pair)return plain;
  try{
-  const content=await translations.request(engine=>engine.convert(plain,pair),true,live);
+  const quick=await fastPhrase(plain.text,pair,translator);
+  if(quick)draftTranslation.clear();
+  const prepared=quick||await draftTranslation.take(scope,plain.text,pair);
+  if(!live()||locking||!ready)return null;
+  const content=prepared?{...plain,...prepared}:await translations.request(engine=>engine.convert(plain,pair),true,live);
   if(content.original&&new TextEncoder().encode(JSON.stringify(content)).length>max)throw Error('Too large');
   return content;
  }catch{
@@ -284,6 +295,7 @@ scrollEdge($('list'),document.querySelector('aside'));
 let returning=false;
 function releaseVoice(node){for(const voice of node.querySelectorAll('.voiceStrip'))voice.dispose?.()}
 function open(title,...children){
+ endSelection();
  clearSelection();
  releaseVoice(content);
  modal.classList.toggle('assistantPanel',children.some(c=>c?.classList?.contains('assist')));
@@ -558,6 +570,7 @@ $('auth').onsubmit=async e=>{
  finally{$('submit').disabled=$('switch').disabled=false;$('submit').removeAttribute('aria-busy');$('submit').textContent=authMode?t('Create account'):t('Sign in')}
 };
 async function reset(){
+ draftTranslation.clear();
  directView?.close();directView=null;languageChoices=null;translations.close();stopModel();roomRows=[];
  if(directAndroid)saveOnPhone.alerts('stop').catch(()=>{});
  ready=false;user=null;await local('delete','session');locks?.postMessage('logout');location.replace('/');
@@ -646,7 +659,14 @@ async function enter(){
  const owner=user.id,privateKey=pins.self.key;
  let legacyOptions;
  try{legacyOptions=localStorage}catch{}
- const choices=await savedTranslationPrefs(legacyOptions,owner,await local('getAllKeys'),(id,value)=>privateRecord(privateKey,id,value));
+ const [keys,locksState,lists,tone,exportsOnDevice,cached]=await Promise.all([
+  local('getAllKeys'),user.pin?personal('chat-locks').catch(()=>{lockUnknown=true;return []}):null,
+  personal('inbox-lists').catch(()=>{bookError=true;return null}),
+  nativeAlertsV2?null:personal('call-tone').catch(()=>null),personal('auto-save').catch(()=>null),
+  personal('directory').catch(()=>null)
+ ]);
+ if(user?.id!==owner||pins?.self.key!==privateKey)return;
+ const choices=await savedTranslationPrefs(legacyOptions,owner,keys,(id,value)=>privateRecord(privateKey,id,value));
  if(user?.id!==owner||pins?.self.key!==privateKey)return;
  languageChoices=choices;
  $('gate').hidden=true;main.hidden=false;
@@ -662,20 +682,18 @@ async function enter(){
    const preview=await sealNotice(pinned,me.id,request,chatSnippet(data,false)).catch(()=>undefined);
    return api('send',{...request,preview});
   },online:()=>ready&&!offline&&navigator.onLine});
- if(user.pin)try{protectedChats=new Set(await personal('chat-locks')||[])}catch{lockUnknown=true}
- try{book=await personal('inbox-lists')||{lists:[],later:[]}}catch{bookError=true;toast('Saved lists could not be opened. Reopen the app to try again.')}
- deviceTone=nativeAlertsV2?null:await personal('call-tone').catch(()=>null);
- deviceExports=await personal('auto-save').catch(()=>null)||{};
- const cached=await personal('directory').catch(()=>null);
+ if(user.pin)try{protectedChats=new Set(locksState||[])}catch{lockUnknown=true}
+ book=lists||{lists:[],later:[]};
+ if(bookError)toast('Saved lists could not be opened. Reopen the app to try again.');
+ deviceTone=tone;deviceExports=exportsOnDevice||{};
  if(cached){
   me=cached.me;contacts=cached.contacts;await pinContacts(contacts);appearance();renderList();loadingLook=loadLook();
  }
- await purgeMedia(me.id).catch(()=>{});
  const prefix=me.id+'/draft/';
- const draftIds=(await local('getAllKeys')).filter(k=>k.startsWith(prefix)).map(k=>k.slice(prefix.length));
- await drafts.restore(draftIds).catch(()=>toast('Some local drafts were unavailable.'));
- if(cached)renderList();
- await deliveries.restore();
+ const draftIds=keys.filter(k=>k.startsWith(prefix)).map(k=>k.slice(prefix.length));
+ await Promise.all([purgeMedia(me.id).catch(()=>{}),deliveries.restore(keys),
+  drafts.restore(draftIds).catch(()=>toast('Some local drafts were unavailable.'))]);
+ if(cached&&draftIds.length)renderList();
  for(const {request:r} of deliveries.ordered()){
   const person=contacts.find(c=>c.id===r.peer);
   if(r.moment){optimistic.set(r.nonce,'Moment');continue}
@@ -727,6 +745,7 @@ document.addEventListener('visibilitychange',refreshChatDates);
 refreshChatDates();
 window.addEventListener('pageshow',e=>{if(e.persisted)visibility()});
 async function lock(){
+ draftTranslation.clear();endSelection();
  if(!user?.pin||locking)return;
  locking=true;stopModel();cover(true);
  try{
@@ -1433,7 +1452,7 @@ let protectedChats=new Set(),lockUnknown=false;
 const access=p=>chatAccess(p.id,!!user?.pin,lockUnknown,protectedChats);
 const isHidden=p=>access(p).hidden;
 const isProtected=p=>access(p).locked;
-const toolContext=()=>({translated,activePair,translationPanel,makeView,avatar,mediaNode,showAttachment,reportAbuse,el,button,encryptionMark,messageSheet,confirmRemoval,clearSelection,api,crypt,me,reviewKey,rotationIssues,contacts:contacts.filter(p=>!isHidden(p)),toast,open,cleanup:fn=>overlayCleanup=fn});
+const toolContext=()=>({prepareText,clearDraftTranslation:draftTranslation.clear,translated,activePair,translationPanel,makeView,avatar,mediaNode,showAttachment,reportAbuse,el,button,encryptionMark,messageSheet,confirmRemoval,clearSelection,api,crypt,me,reviewKey,rotationIssues,contacts:contacts.filter(p=>!isHidden(p)),toast,open,cleanup:fn=>overlayCleanup=fn});
 const nearbyTools=async()=> (await import('./nearby.js')).nearby({...toolContext(),me:{...me,pub:user.pub}});
 async function scanFriend(){
  (await nearbyTools()).scanContact((handle,fp,camera)=>findHandle(handle,fp,camera));
@@ -1769,7 +1788,7 @@ function choose(p,verified=false){
  unreadCount=p?.unread||0;unreadStart=undefined;$('searchStrip').hidden=true;searchRunning=false;
  threadLoaded=false;unseen=0;$('latest').hidden=true;confirmed.clear();outgoingMotion.clear();
  if(peer&&!editing)drafts.set(peer.id,$('draft').value);
- directView?.close();directView=p?makeView(log,linked):null;
+ draftTranslation.clear();directView?.close();directView=p?makeView(log,linked):null;
  cancelRecording();ticket++;rows=[];peer=p;filter='';signature='';more=true;
  log.replaceChildren();$('bar').hidden=true;$('query').value='';
  $('room').hidden=!p;$('welcome').hidden=!!p;main.classList.toggle('focus',!!p);
@@ -1988,7 +2007,7 @@ function renderRows(older=false,fresh){
   const mine=m.author===me.id,stampKey=rowStamp(m,peer,mine,filter,now),old=existing.get(String(m.id));
   if(old&&unchanged(old.renderStamp,stampKey)){voices.delete(String(m.id));frag.push(old);continue}
   const b=el('article','bubble'+(mine?' mine':''));b.renderStamp=stampKey;
-  b.dataset.letter=m.id;
+  b.dataset.letter=m.id;b.letter=m;
   const d=m.data;
   if(mine&&outgoingMotion.has(m.nonce)){
    queueArrival(b,m.nonce);outgoingMotion.delete(m.nonce);
@@ -2094,6 +2113,7 @@ $('query').oninput=()=>{searchLimit=60;renderRows()};$('done').onclick=()=>view(
 let selected=null;
 const sheet=$('messageSheet'),tools=$('messageTools');
 function clearSelection(restore=false){
+ endSelection();
  if(!selected)return;
  const {node}=selected;selected=null;
  node.classList.remove('messagePicked');
@@ -2188,7 +2208,7 @@ async function perform(name,m){
  }
 }
 function forwardPicker(m,source){
- if(!forwardable(m)||m.at>Date.now())return toast('This message cannot be forwarded.');
+ if(!(Array.isArray(m)?m:[m]).every(item=>forwardable(item)&&item.at<=Date.now()))return toast('This message cannot be forwarded.');
  const search=el('input'),list=el('div','forwardPeople');
  search.type='search';search.placeholder='Search contacts';search.setAttribute('aria-label','Search contacts');
  function draw(){
@@ -2217,33 +2237,62 @@ async function forwardFile(m,source){
  return file;
 }
 function forwardConfirm(m,source,to){
+ const batch=Array.isArray(m)?m:[m];
  const send=button('Forward',async()=>{
   if(send.disabled)return;
   send.disabled=true;
   try{
    const p=contacts.find(c=>c.id===to.id&&c.state==='friend'&&!isHidden(c));
-   const fresh=()=>peer?.id===source.id&&currentMessage(m.id)?.body===m.body;
+   const fresh=()=>peer?.id===source.id&&batch.every(item=>currentMessage(item.id)?.body===item.body&&forwardable(item));
    if(!p||!fresh())throw Error('The message or contact changed. Please try again.');
    const {key}=await crypt(p);
-   const file=m.media?await forwardFile(m,source):null;
-   const request=await forwardPacket(m,me.id,p.id,key,Number(me.prefs.ttl||0),file);
-   if(!send.isConnected||!modal.open||!fresh())return;
-   await deliveries.add(request);
-   deliveries.flush();
+   for(const item of batch){
+    if(!send.isConnected||!modal.open||!fresh())return;
+    const file=item.media?await forwardFile(item,source):null;
+    const request=await forwardPacket(item,me.id,p.id,key,Number(me.prefs.ttl||0),file);
+    if(!send.isConnected||!modal.open||!fresh())return;
+    await deliveries.add(request);deliveries.flush();
+   }
    if(send.isConnected)close();
    toast('Queued for '+p.name);
   }catch(e){toast(e.message)}finally{send.disabled=false}
  },'primary wide','forward');
- open('Forward message',el('h3','',to.name+' · @'+to.handle),el('blockquote','forwardPreview',summary(m).slice(0,200)),
+ open('Forward message',el('h3','',to.name+' · @'+to.handle),el('blockquote','forwardPreview',batch.map(item=>summary(item).slice(0,110)).join('\n').slice(0,400)),
   el('p','detail',t('Only the content is shared. The original sender and quoted messages stay private.')),
   send,button('Back to contacts',()=>forwardPicker(m,source),'plain wide'));
+}
+function selectDirect(node,p){
+ const mutate=op=>async nodes=>{
+  const owner=me.id,valid=()=>ready&&!locking&&me?.id===owner&&peer?.id===p.id;
+  const done=await runBatch(nodes,async b=>{
+   const m=b.letter;
+   if(currentMessage(m.id)?.body!==m.body)throw Error('Message unavailable.');
+   await api(op,{id:m.id,peer:p.id,value:true});
+   if(op!=='save'&&m.media&&valid())await local('delete',mediaId(p,m.id)).catch(()=>{});
+   if(op!=='save'&&reply?.id===m.id&&valid())cancelReply();
+  },valid);
+  if(!valid())return;
+  if(done!==nodes.length)toast('Some messages could not be updated.');
+  syncStamp='';await reloadMessages();sync();
+ };
+ selectMany({log,head:$('room').querySelector('header'),node,el,button,t,toast,messageSheet,actions:[
+  ['Copy text','copy',b=>!!copyText(b.letter),async nodes=>{
+   await navigator.clipboard.writeText(nodes.map(b=>b.querySelector('.body')?.innerText||copyText(b.letter)).join('\n'));toast('Copied')
+  }],
+  ['Forward','forward',b=>forwardable(b.letter)&&b.letter.at<=Date.now(),nodes=>forwardPicker(nodes.map(b=>b.letter),p)],
+  ['Save message','saved',()=>true,mutate('save')],
+  ['Delete for me','trash',b=>b.letter.at<=Date.now(),mutate('hide'),'Delete for me? Others will still see it.'],
+  ['Delete for everyone','trash',b=>b.letter.author===me.id&&b.letter.at<=Date.now(),mutate('delete'),'Delete for everyone? Saved files, quotes and forwarded copies may remain.']
+ ]});
 }
 function messageActions(m){
  const mine=m.author===me.id,p=peer,planned=m.at>Date.now();
  const node=log.querySelector('[data-letter="'+m.id+'"]');
  const run=(op,value)=>{clearSelection();return changeMessage(m,p,op,value)};
  const react=reactionPicker(el,button,m[me.id<p.id?'ra':'rb'],value=>run('react',value).catch(report));
- const items=[];
+ const items=[['multiple','Select multiple','multiple',()=>selectDirect(node,p)]];
+ const attachment=node.querySelector('.mediaFrame,.fileTile');
+ if(!m.onceonly&&attachment?.saveFile)items.push(['download','Save to device','saveMedia',attachment.saveFile]);
  for(const [name,label,ico] of [['reply','Reply','quote'],['pin',m.pinned?'Unpin':'Pin for both','pin'],['forward','Forward','forward'],['copy','Copy text','copy'],['info','Message info','info']]){
   if(m.unreadable&&['copy','reply','forward'].includes(name))continue;
   if(name==='copy'&&!copyText(m)||name==='forward'&&(!forwardable(m)||planned))continue;
@@ -2284,6 +2333,7 @@ const emojis=composerEmoji({el,button,toast});
 let typingAt=0;
 $('draft').oninput=()=>{
  compose();
+ if(peer)prepareText(directScope(peer.id),$('draft'));
  if(!editing&&peer)drafts.set(peer.id,$('draft').value);
  if(!offline&&!pins.issue(peer?.id)&&me.prefs.typing!==false&&Date.now()-typingAt>2800){side('typing').catch(()=>{});typingAt=Date.now()}
 };
@@ -2367,7 +2417,23 @@ async function playMatch(game,options,root){
  try{
   const [{match},{key}]=await Promise.all([import('./match.js'),crypt(current)]);
   if(!valid()||busy||editing)return;
-  await match({el,button,open,send:transmit,api,read,seal,key,peer:current.id,id:me.id,name:current.name,
+  if(filter&&game)await view('');
+  if(!valid())return;
+  const chat={
+   log,read:matchId=>valid()?rows.filter(m=>m.data?.relayChat===matchId&&!m.unreadable&&!m.onceonly&&!m.media&&
+    (!m.expires||m.expires>Date.now())&&typeof m.data.text==='string').slice(0,40).reverse()
+    .map(m=>({id:m.id,nonce:m.nonce,mine:m.author===me.id,text:m.data.text.slice(0,400)})):[],
+   async post(matchId,text){
+    const available=()=>valid()&&ready&&!locking&&modal.open&&modal.classList.contains('relayShell');
+    if(!available()||!text.trim()||text.length>400)throw Error('Message unavailable.');
+    const nonce=crypto.randomUUID(),pinned=await crypt(current);
+    const body=await seal(pinned.key,'letter/'+me.id,{text,relayChat:matchId});
+    if(!available())throw Error('Message unavailable.');
+    await deliveries.add({peer:current.id,body,nonce,ttl:Number(me.prefs.ttl||0)});
+    deliveries.flush();return nonce;
+   }
+  };
+  await match({el,button,open,send:transmit,api,read,seal,key,chat,immersive:saveOnPhone?.fullscreen,peer:current.id,id:me.id,name:current.name,
    game,options,root,valid,modal,another:offerGame,cleanup:fn=>overlayCleanup=fn});
  }finally{joiningMatch=false}
 }
@@ -2413,7 +2479,8 @@ function mediaNode(file,name,src,once=false,meta={}){
   const film=el('video');film.controls=true;film.playsInline=true;film.preload='metadata';film.src=src;box.append(film);
  }
  if(voice){box.append(player(el('div'),async()=>file,meta,report));return box}
- if(!once){
+ if(!once&&meta.composing&&!photo)box.append(el('strong','fileTitle',name));
+ if(!once&&!meta.composing){
   const a=el('a','plain attachmentSave',t('Save to device'));icon(a,'saveMedia');a.href=src;a.download=name;a.rel='noopener';
   if(!photo)box.append(el('strong','fileTitle',name));
   if(saveOnPhone)a.onclick=e=>{e.preventDefault();saveOnPhone(name,file)};
@@ -2425,7 +2492,7 @@ function review(file,once=false,seconds,original=false){
  if(file.size>fileLimit||!file.size)return toast('Choose a file up to 500 MiB.');
  if(once&&!photoType(file.type))return toast('Choose a JPEG, PNG or WebP.');
  const src=URL.createObjectURL(file),name=(file.name||'Voice message').slice(0,125);
- open(once?'View once':file.type.startsWith('audio/')?'Voice message':photoType(file.type)?'Send photo':'Send attachment',mediaNode(file,name,src,once),
+ open(once?'View once':file.type.startsWith('audio/')?'Voice message':photoType(file.type)?'Send photo':'Send attachment',mediaNode(file,name,src,once,{composing:true}),
  el('small','',(original?t('Original quality · May include location data. '):'')+(once?t('The first open removes the server copy. Screenshots are possible.'):t('The receiver has three days to download. Save a copy outside this browser to keep it.'))),
  button('Send',()=>transmit({name,size:file.size,seconds,type:file.type.slice(0,80),ref:crypto.randomUUID()},{once},file),'primary wide'));
  if(photoType(file.type)){
@@ -3412,6 +3479,7 @@ function stepBack(){
 }
 function goBack(){
  if(phone.expanded)return phone.minimize();
+ if(endSelection())return;
  if(selected)return clearSelection(true);
  if(shortcuts.open){shortcuts.close();return}
  const studio=document.querySelector('.portrait[open],.studio[open]');
@@ -3470,4 +3538,4 @@ const releases=autoUpdates({
  announce:()=>{if(ready&&!document.querySelector('dialog[open]'))toast('Update ready. It will apply when the chat list is idle.')}
 });
 init().catch(report);poll();
-requestAnimationFrame(()=>setTimeout(()=>$('launch')?.remove(),650));
+requestAnimationFrame(()=>setTimeout(()=>$('launch')?.remove(),350));

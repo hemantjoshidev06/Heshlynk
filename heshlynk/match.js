@@ -97,6 +97,27 @@ export function configure({el,button,open,start,name,report}){
   el('small','detail',uiText('The timer starts when you pick a word. A new match replaces any game already in this chat.')));
  refresh();open('Ink Relay',root);
 }
+// Repaint just the new path segments. Replayed boards from the other device
+// have new array identities, so clear once on a snapshot, undo or reset.
+export function boardPainter(c){
+ let last=null,count=0,end=0;
+ return lines=>{
+  let start=count-1;
+  if(!last||count>lines.length||lines[start]!==last||last.length<end){
+   c.fillStyle=colors[5];c.fillRect(0,0,640,400);start=0;last=null;
+  }
+  for(let n=start;n<lines.length;n++){
+   const s=lines[n],offset=s===last?end:3;
+   if(s===last&&s.length===end)continue;
+   c.strokeStyle=colors[s[0]];c.lineWidth=s[0]===5?28:5;
+   c.beginPath();c.moveTo(s[offset-2],s[offset-1]);
+   if(s.length===3)c.lineTo(s[1]+.01,s[2]);
+   for(let i=offset;i<s.length;i+=2)c.lineTo(s[i],s[i+1]);
+   c.stroke();
+  }
+  count=lines.length;last=lines.at(-1);end=last?.length||0;
+ };
+}
 export function sketchBook(){
  let lines=[],cleared=null,points=0;
  const count=()=>{points=lines.reduce((n,s)=>n+s.length,0)};
@@ -114,11 +135,72 @@ export function sketchBook(){
   undo(){if(lines.length)lines.pop();else if(cleared){lines=cleared;cleared=null}count()}
  };
 }
-function sizeMode(modal,toggle){
+// Match conversation uses the same encrypted outbox as the personal chat.
+// Guesses stay on the separate scoring channel and never enter the chat log.
+export function relayFeed(history,queued){
+ const known=new Set(history.map(m=>m.nonce));
+ for(const key of queued.keys())if(known.has(key))queued.delete(key);
+ return [...history,...queued.values()].slice(-40);
+}
+function matchChat({card,info,game,chat,name,button,el}){
+ const pane=el('section','matchChat'),stream=el('div','matchStream'),compose=el('form','matchComposer');
+ const input=el('input'),send=button('Send',null,'primary','send'),queued=new Map();
+ const badge=button('Chat',toggle,'relayChatButton','chat');
+ const hint=el('small','',uiText('Also appears in your chat'));
+ const title=el('strong','',uiText('Match chat'));
+ const back=button('Back',toggle,'plain','back'),heading=el('div','matchHeader');
+ heading.append(title,back);
+ stream.setAttribute('role','log');stream.setAttribute('aria-live','polite');
+ input.placeholder=uiText('Message your teammate');input.maxLength=400;input.autocomplete='off';
+ input.setAttribute('aria-label',uiText('Match chat'));input.enterKeyHint='send';
+ send.type='submit';send.setAttribute('aria-label',uiText('Send'));
+ send.onpointerdown=e=>{if(document.activeElement===input)e.preventDefault()};
+ compose.append(input,send);pane.append(heading,stream,hint,compose);
+ pane.hidden=true;card.append(pane);info.append(badge);
+ let last,closed=false;
+ function toggle(){
+  pane.hidden=!pane.hidden;card.classList.toggle('chatting',!pane.hidden);
+  badge.setAttribute('aria-expanded',String(!pane.hidden));badge.classList.remove('news');
+  if(!pane.hidden){stream.scrollTop=stream.scrollHeight;input.focus({preventScroll:true})}
+  else{input.blur();badge.focus({preventScroll:true})}
+ }
+ function refresh(){
+  if(closed)return;
+  const messages=relayFeed(chat.read(game),queued),latest=messages.at(-1);
+  if(pane.hidden&&last!==undefined&&latest&&!latest.mine&&latest.id!==last)badge.classList.add('news');
+  last=latest?.id??0;
+  const near=stream.scrollHeight-stream.scrollTop-stream.clientHeight<45;
+  const nodes=messages.map(item=>{
+   const line=el('p',item.mine?'myLine':'');
+   line.append(el('b','',item.mine?uiText('You'):name),el('span','',item.text));
+   if(!item.id)line.append(el('small','','…'));
+   return line;
+  });
+  stream.replaceChildren(...nodes);
+  if(near||latest?.mine)stream.scrollTop=stream.scrollHeight;
+ }
+ compose.onsubmit=async e=>{
+  e.preventDefault();
+  const text=input.value.trim();if(!text||send.disabled||closed)return;
+  send.disabled=true;input.focus({preventScroll:true});
+  try{
+   const nonce=await chat.post(game,text);
+   if(closed)return;
+   if(input.value.trim()===text)input.value='';
+   if(queued.size>=40)queued.delete(queued.keys().next().value);
+   queued.set(nonce,{mine:true,text,nonce});hint.textContent=uiText('Also appears in your chat');refresh();
+  }catch{hint.textContent=uiText('Message unavailable.')}
+  finally{send.disabled=false}
+ };
+ const observer=new MutationObserver(refresh);
+ observer.observe(chat.log,{childList:true});refresh();
+ return {back(){if(pane.hidden)return false;toggle();return true},close(){closed=true;observer.disconnect();queued.clear()}};
+}
+function sizeMode(modal,toggle,immersive){
  let wide=false,native=false,disposed=false;
  const root=document.documentElement;
  function set(value){
-  wide=value;modal.classList.toggle('relayWide',value);
+  wide=value;modal.classList.toggle('relayWide',value);immersive?.(value);
   toggle.textContent=value?uiText('Exit full screen'):uiText('Full screen');
   toggle.setAttribute('aria-pressed',value);
  }
@@ -133,18 +215,19 @@ function sizeMode(modal,toggle){
   if(leave())return;
   // WebView and browsers without the Fullscreen API fill the app viewport.
   set(true);
-  if(!root.requestFullscreen||document.fullscreenElement)return;
+  if(immersive||!root.requestFullscreen||document.fullscreenElement)return;
   try{
    await root.requestFullscreen();
    if(disposed||!wide){if(document.fullscreenElement===root)await document.exitFullscreen();return}
    native=true;
   }catch{/* Keep the viewport-filling layout. */}
  };
+ if(immersive)set(true);
  modal.exitRelay=leave;document.addEventListener('fullscreenchange',change);
  return ()=>{disposed=true;leave();delete modal.exitRelay;document.removeEventListener('fullscreenchange',change)};
 }
 
-export async function match({el,button,open,send,api,read,seal,key,peer,id,name,game,options,valid,cleanup,modal,another,root}){
+export async function match({el,button,open,send,api,read,seal,key,chat,immersive,peer,id,name,game,options,valid,cleanup,modal,another,root}){
  const creating=!game;
  game||=crypto.randomUUID();
  const request=args=>api('inkMatch',{peer,game,...args},AbortSignal.timeout(10000));
@@ -182,16 +265,8 @@ export async function match({el,button,open,send,api,read,seal,key,peer,id,name,
  const drawing=()=>frame.artist===id;
  const live=()=>!stopped&&!failed&&phase(frame,now())==='live';
  const show=(node,value)=>{if(node.textContent!==value)node.textContent=value};
- function redraw(){
-  raf=0;c.fillStyle=colors[5];c.fillRect(0,0,640,400);
-  for(const s of book.lines){
-   c.strokeStyle=colors[s[0]];c.lineWidth=s[0]===5?28:5;
-   c.beginPath();c.moveTo(s[1],s[2]);
-   if(s.length===3)c.lineTo(s[1]+.01,s[2]);
-   for(let i=3;i<s.length;i+=2)c.lineTo(s[i],s[i+1]);
-   c.stroke();
-  }
- }
+ const draw=boardPainter(c);
+ function redraw(){raf=0;draw(book.lines)}
  function repaint(){if(!raf)raf=requestAnimationFrame(redraw)}
  function update(){
   const time=now(),p=failed?'failed':phase(frame,time),active=p==='live',mine=drawing();
@@ -221,7 +296,7 @@ export async function match({el,button,open,send,api,read,seal,key,peer,id,name,
    (mine&&book.full?uiText('Board full · Undo or clear to keep drawing'):hint?uiText('Last guess · ')+hint:mine?uiText('Draw here for ')+name:uiText('Watch the drawing and guess the word')):'');
  }
  function change(){
-  dirty=true;next=Math.min(next,performance.now()+145);repaint();
+  dirty=true;next=Math.min(next,performance.now()+100);repaint();
   undo.disabled=!book.canUndo;clear.disabled=!book.lines.length;
  }
  function lift(){stroke=null;pointer=null}
@@ -238,8 +313,7 @@ export async function match({el,button,open,send,api,read,seal,key,peer,id,name,
   undo=button('Undo',()=>{if(live()&&drawing()){lift();book.undo();change()}},'plain'),
   clear=button('Clear',()=>{if(live()&&drawing()){lift();book.clear();change()}},'plain');
  const actions=el('div','relayActions');actions.append(erase,undo,clear);tools.append(pens,actions);choose(0);
- function xy(e){
-  const r=canvas.getBoundingClientRect();
+ function xy(e,r=canvas.getBoundingClientRect()){
   return [clamp(Math.round(640*(e.clientX-r.left)/r.width),640),clamp(Math.round(400*(e.clientY-r.top)/r.height),400)];
  }
  canvas.onpointerdown=e=>{
@@ -247,10 +321,16 @@ export async function match({el,button,open,send,api,read,seal,key,peer,id,name,
   stroke=book.begin(color,...xy(e));if(!stroke)return;
   pointer=e.pointerId;canvas.setPointerCapture(pointer);change();
  };
- canvas.onpointermove=e=>{
-  if(stroke&&pointer===e.pointerId&&live()&&book.move(stroke,...xy(e)))change();
- };
- canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{if(e.pointerId===pointer)lift()};
+ function sample(e){
+  if(!stroke||pointer!==e.pointerId||!live())return;
+  const rect=canvas.getBoundingClientRect();
+  let moved=false;
+  for(const point of e.getCoalescedEvents?.()||[])if(book.move(stroke,...xy(point,rect)))moved=true;
+  if(book.move(stroke,...xy(e,rect))||moved)change();
+ }
+ canvas.onpointermove=sample;
+ canvas.onpointerup=e=>{if(e.pointerId===pointer){sample(e);lift();next=0;pump()}};
+ canvas.onpointercancel=canvas.onlostpointercapture=e=>{if(e.pointerId===pointer)lift()};
  form.onsubmit=e=>{
   e.preventDefault();
   if(!live()||drawing()||pending||!input.value.trim())return;
@@ -297,7 +377,7 @@ export async function match({el,button,open,send,api,read,seal,key,peer,id,name,
    await accept(f,performance.now()-started);
    if(guess)pending='';
    retry=0;
-   next=performance.now()+(pending||pick!==null?0:dirty?150:!frame.start?1100:600);
+   next=performance.now()+(pending||pick!==null?0:dirty?95:!frame.start?1050:live()&&!drawing()?310:600);
   }catch(e){
    if(stopped)return;
    if(draw)dirty=true;
@@ -308,7 +388,10 @@ export async function match({el,button,open,send,api,read,seal,key,peer,id,name,
  await accept(initial);
  if(!valid()||modal.open){stopped=true;cancelAnimationFrame(raf);return}
  open('Ink Relay',card);modal.classList.add('relayShell');
- const cleanSize=sizeMode(modal,expand);
+ const cleanSize=sizeMode(modal,expand,immersive);
+ const discussion=chat&&matchChat({card,info,game,chat,name,button,el});
+ const leaveWide=modal.exitRelay;
+ modal.exitRelay=()=>discussion?.back()||leaveWide();
  function fit(){
   const w=Math.min(stage.clientWidth,stage.clientHeight*1.6);
   canvas.style.width=w+'px';canvas.style.height=w/1.6+'px';
@@ -330,10 +413,10 @@ export async function match({el,button,open,send,api,read,seal,key,peer,id,name,
   const time=now(),label=phase(frame,time)+'/'+Math.ceil((frame.start>time?frame.start-time:frame.until-time)/1000)+'/'+navigator.onLine;
   if(label!==tick){tick=label;update()}
   pump();
- },150);
+ },85);
  function dispose(){
   if(stopped)return;
-  stopped=true;clearInterval(timer);cancelAnimationFrame(raf);observer.disconnect();cleanSize();
+  stopped=true;clearInterval(timer);cancelAnimationFrame(raf);observer.disconnect();discussion?.close();cleanSize();
   document.removeEventListener('visibilitychange',resume);window.removeEventListener('online',resume);
   viewport?.removeEventListener('resize',sizeForKeyboard);modal.style.removeProperty('--relay-height');
   modal.classList.remove('relayShell','relayKeyboard');

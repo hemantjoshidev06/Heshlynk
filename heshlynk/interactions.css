@@ -1,5 +1,5 @@
-#launch{position:fixed;inset:0;display:grid;place-content:center;z-index:9999;background:var(--card);pointer-events:none;animation:fadeLaunch .55s .05s both}
-#launch img{height:52px;width:52px;animation:stampMark .44s cubic-bezier(.18,.84,.22,1.12) both}
+#launch{position:fixed;inset:0;display:grid;place-content:center;z-index:9999;background:var(--card);pointer-events:none;animation:fadeLaunch .3s .02s both}
+#launch img{height:52px;width:52px;animation:stampMark .22s cubic-bezier(.18,.84,.22,1.12) both}
 @keyframes fadeLaunch{0%,63%{opacity:1}100%{opacity:0;visibility:hidden}}
 @keyframes stampMark{0%{opacity:0;transform:translateY(7px) scale(.72) rotate(-7deg)}70%{transform:scale(1.05)}100%{opacity:1;transform:none}}
 #gate #forgot{display:block;margin:8px auto 0;font-size:.88rem;color:var(--accent)}

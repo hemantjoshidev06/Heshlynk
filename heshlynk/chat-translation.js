@@ -254,3 +254,46 @@ export async function savedTranslationPrefs(storage,account,keys,record){
  }
  return {...prefs,set};
 }
+
+// One volatile draft at a time. Only an already downloaded local model can
+// process unfinished text. Typing, leaving a chat or locking invalidates it.
+export function draftTranslations({queue,installed,translator,delay=480}){
+ let draft,timer;
+ function clear(){clearTimeout(timer);draft=null}
+ function prepare(scope,text,pair,live){
+  clear();
+  if(!validPair(pair)||pair.preferDevice||text.length<5||text.length>650||!/\p{L}/u.test(text))return;
+  const current=draft={scope,text,key:readingKey(pair)};
+  const valid=()=>draft===current&&live();
+  timer=setTimeout(async()=>{
+   if(!valid())return;
+   try{
+    const model=await installed(pair);
+    if(!model||!valid())return;
+    current.result=queue.request(async()=>{
+     current.started=true;
+     const local=translator({installed:async()=>model,browser:()=>null,fallback:phraseEngine});
+     try{return await local.convert({text},pair)}finally{local.close()}
+    },false,valid).catch(error=>{current.error=error;return null});
+   }catch{/* Send will try the regular path. */}
+  },delay);
+ }
+ async function take(scope,text,pair){
+  const current=draft;
+  if(!current||current.scope!==scope||current.text!==text||current.key!==readingKey(pair))return null;
+  if(!current.started){clear();return null}
+  const value=await current.result;
+  if(draft!==current)return null;
+  clear();if(current.error?.message===unavailableText)throw current.error;
+  return value;
+ }
+ return {clear,prepare,take};
+}
+// Avoid a cold model start for complete, known chat phrases. Anything with
+// slots, digits or mixed content follows the regular protected-text path.
+export async function fastPhrase(text,pair,translator){
+ if(!validPair(pair)||pair.style==='standard'||!text||text.length>96||
+    !/^[\p{L}\p{M} ’'¿¡!?।.…-]+$/u.test(text)||!known(text,pair.from,pair.to))return null;
+ const engine=translator({browser:()=>null,fallback:phraseEngine});
+ try{return await engine.convert({text},pair)}catch{return null}finally{engine.close()}
+}

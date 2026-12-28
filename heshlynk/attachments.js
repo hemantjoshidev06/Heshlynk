@@ -48,7 +48,8 @@ export function attachmentCard({slot,meta,id,load,view,save,auto,exportCopy,el,b
  let busy=false,dead=false,url,blob,manual=false;
  const shell=el('div',visual?'mediaFrame':'fileTile');
  const main=button('',()=>activate(false),visual?'openMedia':'openFile');
- const action=button('',()=>activate(true),'saveMedia');
+ const status=el('span','transferState');
+ status.setAttribute('role','status');
  const title=el('strong','fileName',name),size=el('span','fileStats');
  title.dir='auto';title.title=name;
  const badge=el('span','fileBadge',format.slice(0,4).toUpperCase()||'FILE');
@@ -60,12 +61,8 @@ export function attachmentCard({slot,meta,id,load,view,save,auto,exportCopy,el,b
   main.append(el('span','mediaHint',[t(photo?'Photo':'Video'),fileSize(meta.size)].filter(Boolean).join(' · ')));
   main.setAttribute('aria-label',t(photo?'Open photo':'Open video'));
  }else main.append(badge,labels);
- function state(kind,label){
-  action.replaceChildren();icon(action,kind);
-  action.title=t(label);action.setAttribute('aria-label',t(label));
- }
- state('saveMedia','Save to device');
- shell.append(main,action);slot.replaceChildren(shell);
+ shell.saveFile=()=>activate(true);
+ shell.append(main,status);slot.replaceChildren(shell);
  const live=()=>!dead&&slot.isConnected;
  function nearBottom(){return log.scrollHeight-log.scrollTop-log.clientHeight<90}
  function display(){
@@ -101,21 +98,21 @@ export function attachmentCard({slot,meta,id,load,view,save,auto,exportCopy,el,b
    display();
    if(auto(info)&&!manual){
     const saved=await exportCopy(info,blob).catch(()=>'error');
-    if(live()&&saved==='done')state('savedMedia','Saved to your device');
-    if(live()&&saved==='error')state('saveMedia','Save to device');
+    if(live()&&saved==='done')status.setAttribute('aria-label',t('Saved to your device'));
+    if(live()&&saved==='error')status.setAttribute('aria-label',t('Could not save this file.'));
    }
   }catch(error){
    if(!live())return;
    const message=error.status===410?'File expired':error.message==='Available on sending device'?'On sending device':'Retry attachment';
    if(visual)main.textContent=t(message);else size.textContent=t(message);
-   state('restore','Retry attachment');
+   status.setAttribute('aria-label',t('Retry attachment'));
   }finally{busy=false;shell.classList.remove('transferring');shell.removeAttribute('aria-busy')}
  }
  async function activate(download){
   if(!blob){
-   if(busy)return;
-   manual=download;
-   await fetchFile();
+   if(download)manual=true;
+   if(busy)await pending.get(id)?.catch(()=>{});
+   else await fetchFile();
    if(!blob||!live())return;
   }
   if(download)save(name,blob);else view(blob);

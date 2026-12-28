@@ -1,5 +1,7 @@
 // UI copy only. Never apply the catalogue to user messages or contact names.
 export const id={
+ "Select multiple":"Pilih beberapa","Select up to 20 messages":"Pilih hingga 20 pesan","Some messages could not be updated.":"Beberapa pesan tidak dapat diperbarui.",
+ "Match chat":"Obrolan permainan","Also appears in your chat":"Juga muncul di obrolan Anda","Message your teammate":"Kirim pesan ke teman bermain",
  "Auto-save to phone":"Simpan otomatis ke ponsel","Photos and videos":"Foto dan video","Documents":"Dokumen",
  "New downloads appear outside Heshlynk in Gallery or Downloads. Private and disappearing media stay in the app.":"Unduhan baru muncul di Galeri atau Unduhan. Media pribadi dan sementara tetap di aplikasi.",
  "Save to device":"Simpan ke perangkat","Open video":"Buka video",

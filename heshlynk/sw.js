@@ -6,8 +6,17 @@ self.addEventListener('fetch',e=>{
  const u=new URL(e.request.url);
  if(u.pathname.startsWith('/languages/'))return;
  if(e.request.method==='GET'&&u.origin===self.location.origin&&!u.search&&u.pathname!=='/release.json'&&u.pathname!=='/Heshlynk.apk'&&u.pathname!=='/google'&&u.pathname!=='/callback')
-  e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));
+  e.respondWith(shellResponse(e.request,u.pathname));
 });
+async function shellResponse(request,path){
+ // Only installed, build-specific client assets are eligible. The document,
+ // release check and API always retain their online update path.
+ if(request.cache!=='no-store'&&request.cache!=='reload'&&/\.(?:js|css|png|svg|woff2)$/.test(path)&&path!=='/sw.js'){
+  const hit=await caches.match(request,{cacheName:v}).catch(()=>null);
+  if(hit)return hit;
+ }
+ return fetch(request).catch(()=>caches.match(request,{cacheName:v}));
+}
 async function noticeRequest(op,proof,ids){
  const r=await fetch('/api',{method:'POST',redirect:'error',credentials:'omit',cache:'no-store',
   headers:{'Content-Type':'application/json'},body:JSON.stringify({op,proof,ids,ringState:true}),signal:AbortSignal.timeout(6500)});

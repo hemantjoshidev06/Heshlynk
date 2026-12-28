@@ -6,6 +6,13 @@ A messenger for the web and Android. Write a message offline, schedule a time ca
 
 [**Open the web app**](https://heshlynk.heshlynk.workers.dev/) · [Android build](android/README.md) · [Technical guide](GUIDE.md) · [Domain migration](MIGRATION.md)
 
+## v70 · Message selection, faster chat and Ink Relay
+
+- Hold a message or right-click it and choose **Select multiple**. Tap up to 20 messages. Copy text or delete selected messages in direct and group chats. In direct chats you can also save and forward eligible messages. The delete menu offers deletion for everyone only for your own sent messages. Back or Escape ends selection. Batch actions use the existing checks for each message and can partially complete if connectivity drops.
+- Open an attachment or hold its bubble and choose **Save to device**. The same controls apply to senders and recipients. View-once restrictions and the two Android auto-save switches still apply.
+- Ink Relay opens across the viewport. Android 2.9 starts in immersive mode. Use **Exit full screen** to restore system navigation. **Chat** sends encrypted messages to the same conversation and shows recent messages for this match. Use **Guess** to score. Stroke updates now reuse the painted board.
+- The service worker reuses installed scripts and styles. Startup reads independent local settings together. Known short phrases translate immediately. After a typing pause, Heshlynk can prepare a translation with an already installed offline pack. It keeps one temporary draft result in memory and reuses it only when the text, conversation and language settings still match. This adds no server endpoint or database migration.
+
 ## v69 · Original messages and translator choice
 
 A translated message keeps both versions. When an incoming original already matches **My language**, the chat opens on that original and offers **Show translation**. Otherwise use **Show original**. The latest direct-chat preview follows the version you read. Reading a different version of an older message leaves the latest preview alone. A single version cannot recover a missing original.
@@ -14,7 +21,7 @@ In **+ → Auto translate**, supported phones and browsers can use **Prefer devi
 
 ## v68 · Photos and documents
 
-Photos open from the conversation at their original resolution. Direct and group chats share a compact document card with the filename, size when known, and a save button. Tap a file to open its preview or download the original.
+Photos open from the conversation at their original resolution. Direct and group chats share a compact document card with the filename, size when known, and a save action in the message menu. Tap a file to open its preview or download the original.
 
 On Android 10+ with Heshlynk 2.8, open **Settings → Storage → Auto-save to phone**. Photos and videos and Documents are separate switches, both off initially. As you browse, new incoming attachments can be saved to the phone. Opening an old thread does not export its earlier history. Locked and hidden chats, disappearing messages and view-once photos are excluded. Copies outside the app remain after a message or account is deleted. Use the save button for individual files.
 

@@ -33,7 +33,7 @@ export function installSwipe(reply,select,log=document.getElementById('log')){
   if(armed&&enabled()&&e.type==='pointerup'&&target.isConnected)reply(Number(target.dataset.letter));
  }
  function choose(target,keyboard=false){
-  if(!enabled()||!target.isConnected)return;
+  if(stopSelection||!enabled()||!target.isConnected)return;
   if(drag&&!keyboard)guardRelease(document);
   if(drag)release({pointerId:drag.id});
   if(!keyboard)suppress={target,until:Date.now()+900};
@@ -42,7 +42,7 @@ export function installSwipe(reply,select,log=document.getElementById('log')){
  log.addEventListener('pointerdown',e=>{
   if(drag)release({pointerId:drag.id});
   suppress=null;
-  if(!enabled()||!e.isPrimary||e.button>0||e.target.closest('input,select,textarea,audio,video'))return;
+  if(stopSelection||!enabled()||!e.isPrimary||e.button>0||e.target.closest('input,select,textarea,audio,video'))return;
   const target=e.target.closest('.bubble[data-letter]');if(!target)return;
   interrupt(target);
   drag={target,id:e.pointerId,x:e.clientX,y:e.clientY,direction:target.classList.contains('mine')?-1:1,
@@ -94,4 +94,110 @@ export function keepComposerFocus(button,draft){
  const hold=e=>{if(e.button===0&&draft.ownerDocument.activeElement===draft)e.preventDefault()};
  button.addEventListener('pointerdown',hold);
  button.addEventListener('mousedown',hold);
+}
+
+// Track the message revision rather than the element. A receipt can repaint
+// an entire bubble. An edit or a deletion must invalidate the selection.
+let stopSelection;
+export function endSelection(){
+ if(!stopSelection)return false;
+ stopSelection();return true;
+}
+export function selectionRows(nodes,picked,now=Date.now()){
+ return Array.from(nodes).filter(node=>{
+  const item=node.post||node.letter;
+  return item&&picked.has(node.dataset.letter)&&picked.get(node.dataset.letter)===item.body&&
+   (!item.expires||item.expires>now)&&!node.hidden;
+ });
+}
+export async function runBatch(items,run,valid){
+ const queue=items.slice();let done=0;
+ async function next(){
+  while(queue.length&&valid()){
+   const item=queue.shift();
+   try{await run(item);done++}catch{queue.length=0}
+  }
+ }
+ await Promise.all([next(),next(),next()]);
+ return done;
+}
+export function selectMany({log,head,node,el,button,t,toast,messageSheet,actions}){
+ endSelection();
+ const picked=new Map(),bar=el('div','multiBar'),count=el('strong');
+ const all=()=>log.querySelectorAll('article.bubble[data-letter]');
+ const events=new AbortController(),options={capture:true,signal:events.signal};
+ const observer=new MutationObserver(()=>{if(!log.isConnected)stop();else paint()});
+ function stop(){
+  if(stopSelection!==stop)return;
+  stopSelection=null;observer.disconnect();events.abort();bar.remove();
+  head.classList.remove('multiHead');log.classList.remove('multiLog');
+  for(const b of all()){b.classList.remove('multiPicked');b.removeAttribute('aria-pressed');b.removeAttribute('tabindex')}
+ }
+ stopSelection=stop;
+ function control(label,icon,run){
+  const b=button('',run,'plain',icon);
+  b.title=t(label);b.setAttribute('aria-label',b.title);return b;
+ }
+ const cancel=control('Cancel','back',stop);
+ count.setAttribute('aria-live','polite');
+ bar.append(cancel,count);
+ const remove=actions.filter(a=>a[1]==='trash');
+ const controls=actions.filter(a=>a[1]!=='trash').map(([label,icon,allowed,run])=>{
+  const b=control(label,icon,async()=>{
+   const items=selectionRows(all(),picked);
+   if(items.length!==picked.size||!items.every(allowed))return paint();
+   stop();
+   try{await run(items)}catch(e){toast(e.message)}
+  });
+  bar.append(b);return [b,allowed];
+ });
+ const trash=control('Delete','trash',()=>{
+  const items=selectionRows(all(),picked);
+  if(!items.length||items.length!==picked.size)return paint();
+  const choices=remove.filter(a=>items.every(a[2])).map(([label,icon,allowed,run,question],i)=>
+   [i?'delete':'hide',label,icon,async()=>{
+    if(!confirm(t(question)+' ('+items.length+')'))return;
+    if(selectionRows(all(),picked).length!==items.length)return toast('Message unavailable.');
+    await run(items);
+   }]);
+  stop();messageSheet(items[0],t('Delete')+' · '+items.length,choices);
+ });
+ bar.append(trash);
+ function paint(){
+  const nodes=all(),items=selectionRows(nodes,picked);
+  if(!items.length)return stop();
+  const chosen=new Set(items);
+  for(const b of nodes){
+   const active=chosen.has(b);
+   if(!active)picked.delete(b.dataset.letter);
+   b.classList.toggle('multiPicked',active);b.tabIndex=0;
+   b.setAttribute('aria-pressed',String(active));
+  }
+  for(const id of picked.keys())if(!items.some(b=>b.dataset.letter===id))picked.delete(id);
+  trash.hidden=!remove.some(a=>items.every(a[2]));
+  count.textContent=String(items.length);
+  for(const [b,allowed] of controls)b.hidden=!items.every(allowed);
+ }
+ function toggle(b){
+  const id=b.dataset.letter;
+  if(!picked.delete(id)){
+   if(picked.size>=20)return toast('Select up to 20 messages');
+   picked.set(id,(b.post||b.letter).body);
+  }
+  paint();
+ }
+ function tap(e){
+  const target=e.target.closest('article.bubble[data-letter]');
+  if(!target||!log.contains(target))return;
+  e.preventDefault();e.stopImmediatePropagation();toggle(target);
+ }
+ log.addEventListener('click',tap,options);
+ log.addEventListener('contextmenu',e=>e.preventDefault(),options);
+ document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();stop()}
+  else if(e.key==='Enter'||e.key===' ')tap(e);
+ },options);
+ head.classList.add('multiHead');head.append(bar);log.classList.add('multiLog');
+ observer.observe(log,{childList:true});
+ toggle(node);cancel.focus({preventScroll:true});
 }

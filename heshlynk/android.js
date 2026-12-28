@@ -76,6 +76,7 @@ export function androidFiles(notice){
      catch(e){clearTimeout(timer);translation=null;reject(e)}
     });
    }
+   if(build>=29)save.fullscreen=active=>{if(trusted())port.postMessage(active?'relay:full':'relay:exit')};
    save.call=state=>{if(trusted())port.postMessage('call:'+state)};
   }
   if(typeof document!=='undefined'&&parseFloat(navigator.userAgent.match(/HeshlynkAndroid\/([\d.]+)/)?.[1])>=1.5)watchBars(port);

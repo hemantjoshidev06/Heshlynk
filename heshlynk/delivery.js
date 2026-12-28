@@ -42,8 +42,8 @@ export function outbox({owner,store,finish,post,changed,online,now=Date.now}){
  const prefix=owner+'/outbox/',items=new Map();
  let running=false,stamp=0;
  const ordered=()=>[...items.values()].sort((a,b)=>a.id.localeCompare(b.id));
- async function restore(){
-  for(const id of (await store('getAllKeys')).filter(k=>k.startsWith(prefix))){
+ async function restore(keys){
+  for(const id of (keys||await store('getAllKeys')).filter(k=>k.startsWith(prefix))){
    const request=await store('get',id);
    if(request){items.set(id,{id,request});stamp=Math.max(stamp,Number(id.slice(prefix.length,prefix.length+13)))}
   }
