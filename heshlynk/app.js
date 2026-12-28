@@ -108,7 +108,7 @@ const saveOnPhone=nativeAndroid?androidFiles(toast):null;
 const translations=translationQueue(()=>translator({native:()=>saveOnPhone?.translate,installed,fallback:phraseEngine,cancel:stopModel}));
 const preferences=()=>translationPrefs(localStorage,me.id);
 const directScope=id=>'chat/'+id;
-const activePair=scope=>preferences().read(scope);
+const activePair=scope=>preferences().active(scope);
 let directView;
 const makeView=(log,paint)=>translationView({log,queue:translations,button,t,notify:toast,paint});
 async function translated(data,max,scope,live){
@@ -137,8 +137,15 @@ function updateDirect(){
  }
 }
 function translationPanel(scope,done,group=false){
- const prefs=preferences(),current=prefs.read(scope),pair={...(current||prefs.read()||{from:'en',to:'id'})};
+ const prefs=preferences(),preset=prefs.read(),current=scope?prefs.active(scope):preset;
+ const pair={...(current||preset||{from:'en',to:'id'})};
+ let allChats=!scope&&preset?.allChats===true;
  const panel=el('section','translationPanel');
+ const contextLabel=scope?el('div','translateScope',t(group?'This group':'This chat')):toggle('Auto translate all chats',allChats,value=>{allChats=value;options()});
+ if(scope){
+  const state=el('strong',current?'enabled':'',t(current?'On':'Off'));
+  contextLabel.append(state);
+ }
  const source=picker(scope?'My language':'I write in',languages,pair.from,v=>{pair.from=v;options()});
  const target=picker(scope?(group?'Group language':'Their language'):'Translate into',languages,pair.to,v=>{pair.to=v;options()});
  const status=el('p','detail'),progress=el('progress','packProgress');
@@ -155,16 +162,19 @@ function translationPanel(scope,done,group=false){
  async function options(){
   const id=++revision;
   save.disabled=true;device.hidden=remove.hidden=true;
-  save.textContent=t(current?'Check and update':'Enable translation');
+  const presetOnly=!scope&&!allChats;
+  save.textContent=t(presetOnly?'Save languages':current?'Check and update':'Enable translation');
+  device.textContent=t(presetOnly?'Save without downloading':'Use device translator');
   if(!validPair(pair)){status.textContent=t('Choose two different languages.');return}
   const size=await downloadSize(pair).catch(()=>null);
   if(id!==revision)return;
   if(size){
-   save.textContent=t('Download and enable')+' · '+Math.ceil(size/1e6)+' MB';
+   save.textContent=t(presetOnly?'Download and save':'Download and enable')+' · '+Math.ceil(size/1e6)+' MB';
    status.textContent=t('One download for both directions. Works offline.');
    device.hidden=false;
   }else if(size===0)status.textContent=t('Downloaded · Ready offline');
   else status.textContent=t('Uses your device translator. Without it, only common phrases are available.');
+  if(!scope)status.textContent=t(allChats?'Applies to chats without a separate choice.':'Suggests these languages when you enable a chat.')+' '+status.textContent;
   save.disabled=false;
   if(!scope&&globalThis.caches){
    try{const keys=await (await caches.open(library)).keys();if(id===revision)remove.hidden=!keys.length}catch{}
@@ -176,7 +186,7 @@ function translationPanel(scope,done,group=false){
   const signal=controller.signal;
   const watch=new MutationObserver(()=>{if(!panel.isConnected)controller?.abort()});
   watch.observe(content,{childList:true,subtree:true});
-  save.disabled=device.disabled=source.inert=target.inert=remove.disabled=true;
+  save.disabled=device.disabled=contextLabel.inert=source.inert=target.inert=remove.disabled=true;
   let downloading=false;
   try{
    if(download&&await downloadSize(pair).catch(()=>null)>0){
@@ -189,14 +199,14 @@ function translationPanel(scope,done,group=false){
    }
    if(signal.aborted||!panel.isConnected)return;
    status.textContent=t('Checking on-device translation…');
-   const result=await translations.request(async engine=>{
+   const result=(!scope&&!allChats&&!download)?{}:await translations.request(async engine=>{
     const send=await engine.check(pair);
     const receive=await engine.check({from:pair.to,to:pair.from});
     return {limited:send.limited||receive.limited};
    },true,()=>panel.isConnected&&!signal.aborted);
    if(signal.aborted||!panel.isConnected||!ready||locking)return;
-   prefs.set(scope,{from:pair.from,to:pair.to,...result});
-   done(true);toast(result.limited?'Offline phrases enabled':'Automatic translation enabled');
+   prefs.set(scope,{from:pair.from,to:pair.to,...result,...(scope?{}:{allChats})});
+   done(true);toast(!scope&&!allChats?'Languages saved':result.limited?'Offline phrases enabled':'Automatic translation enabled');
   }catch(e){
    if(panel.isConnected&&!signal.aborted){
     await options();
@@ -204,18 +214,18 @@ function translationPanel(scope,done,group=false){
    }
   }finally{
    watch.disconnect();controller=null;progress.hidden=true;
-   save.disabled=device.disabled=source.inert=target.inert=remove.disabled=false;
+   save.disabled=device.disabled=contextLabel.inert=source.inert=target.inert=remove.disabled=false;
   }
  }
- panel.append(source,target,status,progress,save,device,remove);options();
+ panel.append(contextLabel,source,target,status,progress,save,device,remove);options();
  if(!scope&&nativeChannels)panel.append(button('Android language packs',async()=>{
   try{await saveOnPhone.alerts('languages')}
   catch{status.textContent=t('Android has no language pack settings on this phone. Offline phrases are available.')}
  },'plain wide'));
- if(current)panel.append(button('Turn off',()=>{
+ if(current)panel.append(button(!scope&&!preset.allChats?'Clear saved languages':'Turn off',()=>{
   prefs.set(scope,scope?null:undefined);done(true);toast('Automatic translation off');
  },'plain wide'));
- if(scope&&prefs.custom(scope))panel.append(button('Use Settings default',()=>{
+ if(scope&&preset?.allChats&&prefs.custom(scope))panel.append(button('Use Settings default',()=>{
   prefs.set(scope,undefined);done(true);
  },'plain wide'));
  if(scope)panel.append(button('Cancel',()=>done(false),'plain wide'));

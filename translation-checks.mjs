@@ -106,3 +106,64 @@ test('the display keeps originals on failure, shows the exact status and toggles
  assert.deepEqual(messages,[unavailableText]);
  view.close();queue.close();
 });
+
+test('old settings only suggest languages, activation is isolated across contacts, groups, accounts and reloads',()=>{
+ const records=new Map([['heshlynk-translate/me',JSON.stringify({...pair,limited:true})]]);
+ const storage={getItem:k=>records.get(k)??null,setItem:(k,v)=>records.set(k,v),removeItem:k=>records.delete(k)};
+ const prefs=translationPrefs(storage,'me');
+ assert.equal(prefs.active('chat/friend'),null);
+ assert.equal(prefs.read().from,'en');
+ prefs.set('chat/friend',reverse);
+ assert.equal(prefs.active('chat/second'),null);
+ assert.equal(prefs.active('group/friend'),null);
+ assert.equal(translationPrefs(storage,'another').active('chat/friend'),null);
+ const reloaded=translationPrefs(storage,'me');
+ assert.deepEqual(reloaded.active('chat/friend'),reverse);
+ assert.equal(reloaded.active('chat/second'),null);
+ reloaded.set('group/friend',{from:'de',to:'es'});
+ reloaded.set('chat/second',null);
+ reloaded.set(null,{...pair,allChats:true});
+ assert.equal(reloaded.active('chat/second'),null);
+ assert.equal(reloaded.active('chat/third').to,'id');
+ assert.equal(reloaded.active('group/friend').from,'de');
+ assert.equal(reloaded.active('chat/friend').to,'en');
+ reloaded.set(null,{...pair,allChats:false});
+ assert.equal(reloaded.active('chat/third'),null);
+ assert.equal(reloaded.active('chat/friend').to,'en');
+ assert.equal(reloaded.active('group/friend').from,'de');
+ assert.equal(reloaded.active(undefined),null);
+ assert.throws(()=>reloaded.set('',reverse));
+});
+test('a shared downloaded language pair does not activate another chat',async()=>{
+ let calls=0;
+ const engine=translator({installed:async()=>({local:true,translate:s=>{calls++;return 'New '+s}})});
+ const records=new Map(),prefs=translationPrefs({getItem:k=>records.get(k)??null,setItem:(k,v)=>records.set(k,v)},'me');
+ prefs.set('chat/first',pair);
+ const data={text:'See you at school tomorrow.'};
+ await engine.convert(data,prefs.active('chat/first'));
+ assert.deepEqual(await engine.convert(data,prefs.active('chat/second')),data);
+ assert.equal(await received(data,prefs.active('group/first'),engine),data);
+ assert.equal(calls,1);
+});
+test('numeric details and codes stay intact across translation, with no ambiguous substitutions',async()=>{
+ const before='Send ₹1,250.50 by 5 pm, ref AB-0094. Meet at 07:30 on 02/08/2026. Call +91 98765 43210 or message @fern_12.';
+ const translated=await sentences(before,async input=>{
+  for(const s of ['1,250','5 pm','AB-0094','07:30','02/08','98765','fern'])assert.ok(!input.includes(s));
+  return input.replace('Send','Kirim');
+ });
+ assert.equal(translated,before.replace('Send','Kirim'));
+ await assert.rejects(sentences('Room 402, then room 403.',async()=> 'Room ⟦0⟧, then room ⟦0⟧.'));
+});
+test('casual chat shortcuts and romanized Hindi are handled without modifying the saved original',async()=>{
+ const engine=translator({browser:()=>null,fallback:phraseEngine});
+ for(const [text,from,to,out] of [
+  ['kamu lagi ngapain?','id','en','What are you doing?'],
+  ['aku gk tau','id','en',"I don't know"],
+  ['kya kar rahe ho?','hi','en','What are you doing?'],
+  ['kal milte hain','hi','en','See you tomorrow'],
+  ['Can u call me when ur free?','en','id','Bisa telepon aku saat kamu senggang?']
+ ]){
+  const data=await received({text},{from:to,to:from},engine);
+  assert.equal(data.text,out);assert.equal(data.original,text);
+ }
+});

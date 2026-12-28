@@ -1,3 +1,4 @@
+import {conversational} from './phrases.js';
 // Text is translated before sealing. This module has no transport to a server.
 export const languages=Object.freeze({hi:'हिन्दी',en:'English',id:'Bahasa Indonesia',de:'Deutsch',es:'Español',ne:'नेपाली'});
 const probes={hi:'नमस्ते',en:'Hello',id:'Halo',de:'Hallo',es:'Hola',ne:'नमस्ते'};
@@ -57,12 +58,13 @@ export function translator({native=()=>null,browser=()=>globalThis.Translator,in
   const common=engine.local&&fallback?.(p);
   const text=await sentences(original,async input=>{
    if(engine!==session)throw Error('Cancelled');
+   const natural=conversational(input,p.from);
    // Prefer curated short phrases over a neural guess for greetings and slang.
    if(common&&input.length<=96&&!input.includes('⟦')){
-    try{const exact=common.translate(input);if(exact&&exact!==input)return exact}catch{}
+    try{const exact=common.translate(natural);if(exact&&exact!==input)return exact}catch{}
    }
    try{
-    const out=await engine.translate(input);
+    const out=await engine.translate(natural);
     if(typeof out!=='string'||!out.trim())throw Error('Unavailable');
     return out;
    }catch(e){
@@ -70,9 +72,9 @@ export function translator({native=()=>null,browser=()=>globalThis.Translator,in
     if(!engine.android||!fallback)throw e;
     if(engine!==session)throw Error('Cancelled');
     close();engine=await prepare(p,true);
-    return engine.translate(input);
+    return engine.translate(natural);
    }
-  });
+  },!engine.limited);
   return text===original?base:{...base,text,original,from:p.from,to:p.to};
  }
  return {check,convert,close,cancel};
@@ -98,16 +100,19 @@ export function translationToggle(data,body,button,linked,t=x=>x){
 // Protect literal text inside a sentence with numbered slots. Ignore edge literals
 // when sending the sentence to the translator. Reject lost or duplicate slots.
 const literal=/(?:https?:\/\/|www\.)[^\s<>"']+|(?<![\w.+-])[\w.+-]+@[\w.-]+|@[\p{L}\p{M}\d_]+(?:\.[\p{L}\p{M}\d_]+)*|(?<![\w-])(?:[\w-]+\.)+[a-z]{2,24}\b(?:[/?#][^\s<>"']*)?|\p{Extended_Pictographic}(?:\u{E0100}|\uFE0F|\p{Emoji_Modifier}|\u200d\p{Extended_Pictographic})*/giu;
+// Keep dates, amounts, phone numbers, times and leading zeros byte-for-byte.
+const numeric=/(?<![\w-])(?=[a-z\d_-]*[a-z])(?=[a-z\d_-]*\d)[a-z\d]+(?:[_-][a-z\d]+)*(?![\w-])|\+\d{1,3}(?:[ -]\d{2,6}){2,5}|(?:\p{Sc}[ \t]?)?\p{Nd}+(?:[.,:/-]\p{Nd}+)*(?:[ \t]?(?:am|pm|km|kg|cm|ml|mm|GB|MB)\b|[%‰])?/iu;
+const protectedText=new RegExp(literal.source+'|'+numeric.source,'giu');
 export function languageSample(text){
- return text.replace(literal,' ').trim();
+ return text.replace(protectedText,' ').trim();
 }
-export async function sentences(text,translate){
+export async function sentences(text,translate,protectNumbers=true){
  const lines=text.split(/(\r\n?|\n)/);
  for(let n=0;n<lines.length;n+=2){
   const line=lines[n],saved=[];
   if(!/\p{L}/u.test(languageSample(line)))continue;
   if(/[⟦⟧]/u.test(line))throw Error('Reserved marker');
-  const masked=line.replace(literal,s=>'⟦'+(saved.push(s)-1)+'⟧');
+  const masked=line.replace(protectNumbers?protectedText:literal,s=>'⟦'+(saved.push(s)-1)+'⟧');
   const before=masked.match(/^(?:\s|⟦\d+⟧)*/u)[0],after=masked.match(/(?:\s|⟦\d+⟧)*$/u)[0];
   const input=masked.slice(before.length,masked.length-after.length);
   const result=await translate(input);

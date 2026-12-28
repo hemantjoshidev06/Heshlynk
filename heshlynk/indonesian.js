@@ -1,5 +1,10 @@
 // UI copy only. Never apply the catalogue to user messages or contact names.
 export const id={
+ "On":"Aktif","This group":"Grup ini","This chat":"Obrolan ini","Auto translate all chats":"Terjemahkan semua obrolan otomatis",
+ "Save languages":"Simpan bahasa","Save without downloading":"Simpan tanpa mengunduh","Download and save":"Unduh dan simpan",
+ "Languages saved":"Bahasa disimpan","Clear saved languages":"Hapus pilihan bahasa",
+ "Applies to chats without a separate choice.":"Berlaku untuk obrolan tanpa pilihan sendiri.",
+ "Suggests these languages when you enable a chat.":"Menyarankan bahasa ini saat terjemahan diaktifkan di obrolan.",
  "Downloading languages":"Mengunduh bahasa","Download and enable":"Unduh dan aktifkan",
  "Use device translator":"Gunakan penerjemah perangkat","Downloaded · Ready offline":"Sudah diunduh · Siap luring",
  "Remove downloaded languages":"Hapus paket bahasa","Language packs removed":"Paket bahasa dihapus",

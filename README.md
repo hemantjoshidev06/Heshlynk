@@ -6,6 +6,12 @@ A messenger for the web and Android. Write a message offline, schedule a time ca
 
 [**Open the web app**](https://heshlynk.heshlynk.workers.dev/) · [Android build](android/README.md) · [Technical guide](GUIDE.md) · [Domain migration](MIGRATION.md)
 
+## v61 · Translation is off by default in each chat
+
+Use **+ → Auto translate** to check the On/Off label and pick languages for this conversation. Each direct chat and group keeps a separate choice per account on this device. Downloaded language packs are shared to save space. Previously saved Settings languages remain available as suggestions. To opt in across conversations, switch on **Settings → Automatic translation → Auto translate all chats** and save. Individual choices, including Off, take priority.
+
+The translator protects dates, times, phone numbers, amounts and reference codes. It also recognizes common chat abbreviations in English and Indonesian and a limited set of Hindi phrases typed using Latin letters. Check **Show original** when the wording matters.
+
 ## v60 · Downloadable on-device translation
 
 Open **+ → Auto translate** or **Settings → Automatic translation**, choose the two languages and tap **Download and enable**. Wait for the two local checks. Existing phrase-only users should do this once as well. An English pair takes about 44–46 MB. Pairs between Indonesian, German, Hindi and Spanish use English as an intermediate language and can require two packs. The download size accounts for files already on the device. Settings also lets you remove the shared packs. Clearing site data may remove them.

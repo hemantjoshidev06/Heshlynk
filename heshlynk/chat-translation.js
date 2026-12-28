@@ -1,5 +1,5 @@
 import {validPair,originalText,languageSample,translationToggle} from './translation.js';
-import {phraseEngine} from './phrases.js';
+import {phraseEngine,conversational} from './phrases.js';
 
 export const unavailableText="Translation isn't available on this device";
 export function translationPrefs(storage,account){
@@ -12,12 +12,25 @@ export function translationPrefs(storage,account){
    const p=JSON.parse(raw);return validPair(p)?p:null;
   }catch{return null}
  }
+ // The legacy pair is a language suggestion. Only an explicit device-wide
+ // opt-in or an exact conversation record may activate translation.
+ const scoped=scope=>typeof scope==='string'&&/^(?:chat|group)\/(?!undefined$|null$)[^/]+$/.test(scope);
+ function active(scope){
+  if(!scoped(scope))return null;
+  try{
+   const raw=storage.getItem(key(scope));
+   if(raw!==null){const p=JSON.parse(raw);return validPair(p)?p:null}
+   const preset=read();
+   return preset?.allChats===true?preset:null;
+  }catch{return null}
+ }
  function set(scope,p){
+  if(scope!==null&&!scoped(scope))throw Error('Select a conversation.');
   if(p===undefined)storage.removeItem(key(scope));
   else if(p===null||validPair(p))storage.setItem(key(scope),JSON.stringify(p));
   else throw Error('Invalid language pair');
  }
- return {read,set,custom:scope=>storage.getItem(key(scope))!==null};
+ return {read,active,set,custom:scope=>storage.getItem(key(scope))!==null};
 }
 
 // Only use a detector already installed locally. For short chats, compare known
@@ -52,6 +65,7 @@ export async function inLanguage(text,target,other,detect=localDetect){
  const sample=languageSample(text);
  if(!/\p{L}/u.test(sample))return true;
  const indic=lang=>lang==='ne'||lang==='hi';
+ if((other==='hi'||target==='hi')&&conversational(sample,'hi')!==sample)return target==='hi';
  if(indic(target)!==indic(other))return indic(target)===/\p{Script=Devanagari}/u.test(sample);
  if(known(sample,target,other))return true;
  if(known(sample,other,target))return false;

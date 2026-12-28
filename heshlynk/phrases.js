@@ -49,7 +49,10 @@ const chat=[
  ['do you speak English','apakah kamu bisa berbahasa Inggris'],['do you speak Indonesian','apakah kamu bisa berbahasa Indonesia'],
  ['i am learning Indonesian','aku sedang belajar bahasa Indonesia'],['i am learning English','aku sedang belajar bahasa Inggris'],
  ['can we meet','bisakah kita bertemu'],['i am good','aku baik-baik saja'],['i am fine thank you','aku baik-baik saja terima kasih'],
- ['how are you today','apa kabarmu hari ini'],['how about you','bagaimana denganmu'],
+ ['how are you today','apa kabarmu hari ini'],['where are you right now','kamu di mana sekarang'],
+ ['can you call me when you are free','bisakah kamu meneleponku saat kamu senggang'],
+ ["can you call me when you're free",'bisa telepon aku saat kamu senggang'],
+ ['let\'s study together tomorrow','besok kita belajar bareng yuk'],['how about you','bagaimana denganmu'],
  ["what's up",'ada apa'],['what are you doing','kamu sedang apa'],['what happened','apa yang terjadi'],
  ['what is your name','siapa namamu'],['where are you from','kamu berasal dari mana'],
  ['how old are you','berapa umurmu'],['nice to meet you','senang bertemu denganmu'],
@@ -97,6 +100,38 @@ for(const [en,id] of [['notes','catatan'],['the link','tautan'],['the file','ber
 }
 const times=[['now','sekarang'],['today','hari ini'],['tonight','malam ini'],['tomorrow','besok'],['later','nanti'],
  ['tomorrow morning','besok pagi'],['this evening','sore ini'],['after class','setelah kelas'],['this weekend','akhir pekan ini']];
+// Match whole conversational phrases, avoiding guesses about individual names.
+const hindiChat=[
+ [/^(?:tum |aap )?kaise ho$/,'कैसे हो'],
+ [/^(?:tum )?kya (?:kar|kr) (?:rahe|rahi|rhe|rhi) ho$/,'तुम क्या कर रहे हो'],
+ [/^(?:tum )?(?:kahan|kaha|kha) ho$/,'तुम कहाँ हो'],
+ [/^(?:main |mai )?(?:theek|thik) (?:hu|hun|hoon)$/,'मैं ठीक हूँ'],
+ [/^kal milte (?:hai|hain|h)$/,'कल मिलते हैं'],
+ [/^(?:mujhe )?(?:call|phone) karo$/,'मुझे कॉल करो'],
+ [/^(?:shukriya|dhanyavaad|dhanyawad)$/,'धन्यवाद'],
+ [/^(?:khana khaya|khaana khaaya)$/,'क्या तुमने खाना खाया'],
+ [/^mera intezar karo$/,'मेरा इंतज़ार करो'],
+ [/^apna (?:khayal|khyal) rakhna$/,'अपना ख्याल रखना'],
+ [/^(?:mai|main) ghar (?:pe|par) (?:hu|hun|hoon)$/,'मैं घर पर हूँ']
+];
+export function conversational(text,lang){
+ if(lang==='hi')return text.replace(/[a-z]+(?:[ \t]+[a-z]+)*/gi,s=>{
+  const key=s.toLowerCase().replace(/\s+/g,' ');
+  return hindiChat.find(([pattern])=>pattern.test(key))?.[1]||s;
+ });
+ if(lang==='en')return text.replace(/\bhow r u\b/gi,'how are you').replace(/\bwru\b/gi,'where are you')
+  .replace(/\bwyd\b/gi,'what are you doing').replace(/\bidk\b/gi,"I don't know")
+  .replace(/\b(?:pls|plz)\b/gi,'please').replace(/\b(?:thx|tysm)\b/gi,s=>s.length===3?'thanks':'thank you so much')
+  .replace(/\bur\b(?= (?:free|coming|going|doing|ready|here)\b)/gi,"you're")
+  .replace(/\bu\b(?=\s|[?!.]|$)/g,'you').replace(/\brn\b/g,'right now');
+ if(lang==='id')return text.replace(/\b(?:kamu |km |kmu )?(?:lagi |lg )?ngapain\b/gi,'kamu sedang apa')
+  .replace(/\bkmu\b|\bkm\b(?=\s+(?:dmn|dmna|di|dimana|lagi|lg|mau|udah|sudah|bisa|apa|sedang)\b)/gi,'kamu')
+  .replace(/\b(?:dmn|dimana|dmna)\b/gi,'di mana').replace(/\b(?:gk|ga|gak|ngga|nggak)\b/gi,'tidak')
+  .replace(/\btau\b/g,'tahu').replace(/\blg\b/g,'sedang').replace(/\b(?:udh|udah|sdh)\b/gi,'sudah').replace(/\bblm\b/gi,'belum')
+  .replace(/\botw\b/gi,'sedang dalam perjalanan').replace(/\bgimana\b/gi,'bagaimana')
+  .replace(/\bmakasih(?: banyak)? ya\b/gi,s=>/banyak/i.test(s)?'terima kasih banyak':'terima kasih');
+ return text;
+}
 function normalize(s,lang){
  s=s.toLowerCase().replaceAll('’',"'").replace(/\s+/g,' ').trim();
  if(lang==='en')return s.replace(/^(hi|hey)\b/,'hello').replace(/^(?:i'm|im) /,'i am ').replace(/^u\b/,'you')
@@ -106,7 +141,7 @@ function normalize(s,lang){
  if(lang==='id')return s.replace(/^(hai|hallo|hi)\b/,'halo').replace(/\bsaya\b/g,'aku').replace(/\banda\b/g,'kamu')
   .replace(/\b(gak|nggak|ga)\b/g,'tidak').replace(/\bdimana\b/g,'di mana').replace(/^di mana kamu$/,'kamu di mana')
   .replace(/^(makasih|terimakasih)$/,'terima kasih').replace(/^(lagi apa|kamu lagi apa|apa yang kamu lakukan)$/,'kamu sedang apa')
-  .replace(/^apa kabarmu$/,'apa kabar').replace(/^aku sayang kamu$/,'aku cinta kamu');
+  .replace(/^(?:apa kabarmu|bagaimana kabarnya)$/,'apa kabar').replace(/^aku sayang kamu$/,'aku cinta kamu');
  return s;
 }
 export function phraseEngine({from,to}){
@@ -117,7 +152,7 @@ export function phraseEngine({from,to}){
   const key=normalize(row[a],from);if(!table.has(key))table.set(key,row[b]);
  }
  function lookup(input){
-  const key=normalize(input,from);
+  const key=normalize(conversational(input,from),from);
   let out=table.get(key);
   if(pair&&!out){
    for(const time of times){
