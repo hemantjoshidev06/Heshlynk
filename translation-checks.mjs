@@ -227,3 +227,16 @@ test('a faulty device cannot swap the subject, change another person or silently
   assert.equal(draft.text,text);
  }
 });
+
+test('everyday wording stays friendly and keeps the source, mentions, links and times',async()=>{
+ const engine=translator({native:()=>async()=> 'Harap beri tahu ⟦0⟧ untuk mengirimkan tautan ⟦1⟧ sebelum ⟦2⟧.'});
+ for(const [text,from,to,out] of [
+  ['Can we talk?','en','id','Bisa ngobrol?'],["I'm tired.",'en','id','Aku capek.'],
+  ['Can I call you?','en','hi','कॉल करूँ?'],['Aku lagi di jalan.','id','en',"I'm on my way."],
+  ['Let me know!','en','de','Sag mir Bescheid!'],['Can you help me?','en','es','¿Me ayudas?'],
+  ['Please tell @fern to send the link https://example.org before 5 pm.','en','id','Tolong beri tahu @fern untuk kirim link https://example.org sebelum 5 pm.']
+ ]){
+  const value=await engine.convert({text},{from,to});
+  assert.equal(value.text,out);assert.equal(value.original,text);
+ }
+});

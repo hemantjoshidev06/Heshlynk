@@ -1,5 +1,5 @@
 import {subjectPhrase,keepMeaning} from './agreement.js';
-import {conversational} from './phrases.js';
+import {conversational,everydayText,chatWording} from './phrases.js';
 // Text is translated before sealing. This module has no transport to a server.
 export const languages=Object.freeze({hi:'हिन्दी',en:'English',id:'Bahasa Indonesia',de:'Deutsch',es:'Español',ne:'नेपाली'});
 const probes={hi:'नमस्ते',en:'Hello',id:'Halo',de:'Hallo',es:'Hola',ne:'नमस्ते'};
@@ -60,9 +60,9 @@ export function translator({native=()=>null,browser=()=>globalThis.Translator,in
   async function translate(input){
    if(engine!==session)throw Error('Cancelled');
    const natural=conversational(input,p.from);
-   const exact=subjectPhrase(natural,p.from,p.to);
+   const exact=subjectPhrase(natural,p.from,p.to)??everydayText(natural,p.from,p.to);
    if(exact)return exact;
-   if(subjectPhrase(input,p.to,p.from))return input;
+   if(subjectPhrase(input,p.to,p.from)||everydayText(input,p.to,p.from))return input;
    // Prefer curated short phrases over a neural guess for greetings and slang.
    if(common&&input.length<=96&&!input.includes('⟦')){
     try{const phrase=common.translate(natural);if(phrase&&phrase!==input)return phrase}catch{}
@@ -78,14 +78,18 @@ export function translator({native=()=>null,browser=()=>globalThis.Translator,in
     return keepMeaning(natural,await engine.translate(natural),p.from,p.to);
    }
   }
+  async function friendly(input){
+   const result=await translate(input);
+   return result===input?input:chatWording(result,p.to);
+  }
   const text=await sentences(original,async input=>{
    // Resolve subjects per sentence, including on native engines. Keep whitespace
    // and literal slots in their original line for the integrity check below.
-   if(!/[.!?।]\s+\S/u.test(input)||!globalThis.Intl?.Segmenter)return translate(input);
+   if(!/[.!?।]\s+\S/u.test(input)||!globalThis.Intl?.Segmenter)return friendly(input);
    const parts=[];
    for(const {segment} of new Intl.Segmenter(p.from,{granularity:'sentence'}).segment(input)){
     const part=segment.trim();
-    const value=/\p{L}/u.test(part.replace(/⟦\d+⟧/g,''))?await translate(part):part;
+    const value=/\p{L}/u.test(part.replace(/⟦\d+⟧/g,''))?await friendly(part):part;
     parts.push(segment.replace(part,()=>value));
    }
    return parts.join('');

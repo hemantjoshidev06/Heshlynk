@@ -212,3 +212,64 @@ export function phraseEngine({from,to}){
   return text.replace(/\p{L}[\p{L}\p{M}]*(?:[’'\- \t]+[\p{L}\p{M}]+)*/gu,lookup);
  }};
 }
+
+// Prefer everyday wording for complete chat phrases. Keep earlier forms as
+// input aliases, so older clients and people typing formally still work.
+const everyday=[
+ ['Can we talk','Bisa ngobrol','बात करें','Können wir reden','¿Podemos hablar','कुरा गरौँ'],
+ ['Can you help me','Bisa bantu aku','मेरी मदद कर सकते हो','Kannst du mir helfen','¿Me ayudas','मलाई मद्दत गर्न सक्छौ'],
+ ['Can I call you','Aku boleh telepon kamu','कॉल करूँ','Kann ich dich anrufen','¿Te puedo llamar','फोन गरूँ'],
+ ['Can you call me','Bisa telepon aku','मुझे कॉल कर सकते हो','Kannst du mich anrufen','¿Me llamas','मलाई फोन गर्न सक्छौ'],
+ ['Can we meet','Bisa ketemu','मिल सकते हैं','Können wir uns treffen','¿Nos vemos','भेट्न सक्छौँ'],
+ ['Let me know','Kasih tahu aku','मुझे बता देना','Sag mir Bescheid','Avísame','मलाई भन है'],
+ ['Text me','Chat aku','मुझे मैसेज करना','Schreib mir','Escríbeme','मलाई मेसेज गर'],
+ ['Wait a sec','Tunggu sebentar','एक सेकंड रुको','Warte kurz','Un segundo','एकछिन पर्ख'],
+ ['No worries','Nggak apa-apa','कोई बात नहीं','Kein Problem','No pasa nada','केही छैन'],
+ ['See you soon','Sampai ketemu lagi','जल्द मिलते हैं','Bis bald','Nos vemos pronto','छिट्टै भेटौँला'],
+ ['Get well soon','Cepat sembuh ya','जल्दी ठीक हो जाओ','Gute Besserung','Que te mejores','छिट्टै निको होऊ'],
+ ['Thanks a lot','Makasih banyak','बहुत शुक्रिया','Vielen Dank','Muchas gracias','धेरै धन्यवाद']
+];
+const informal=[
+ ["I'm on my way",'Aku lagi di jalan'],["I'll be late",'Aku bakal telat'],
+ ["I'll text you",'Nanti aku chat kamu'],["I'll call you",'Nanti aku telepon kamu'],
+ ["I'm tired",'Aku capek'],["I'm sleepy",'Aku ngantuk'],["I'm busy",'Aku lagi sibuk'],
+ ["I'm studying",'Aku lagi belajar'],["I'm working",'Aku lagi kerja'],
+ ["What's up",'Ada apa'],["How about you",'Kalau kamu gimana'],
+ ['Really','Serius'],['I need you','Aku butuh kamu'],['I get it','Aku paham'],
+ ['Call me back','Telepon aku balik'],['Nice to meet you','Senang kenal kamu'],
+ ['Thanks','Makasih'],['No problem','Nggak masalah'],["Don't worry",'Jangan khawatir'],
+ ['My phone is about to die','Baterai HP-ku hampir habis']
+];
+const casualTables=new Map();
+function casualKey(text,lang){
+ return normalize(text.replace(/^¿/,''),lang).replace(/^i will /,"i'll ").replace(/^i am /,"i'm ");
+}
+export function everydayText(text,from,to){
+ const a=columns.indexOf(from),b=columns.indexOf(to);
+ const pair=from+to;
+ if(!casualTables.has(pair)){
+  const table=new Map();
+  for(const row of [...everyday,...informal]){
+   if(!row[a]||!row[b])continue;
+   table.set(casualKey(row[a],from),row[b]);
+  }
+  casualTables.set(pair,table);
+ }
+ const marks=text.match(/[?!.।…]+$/u)?.[0]||'';
+ const value=casualTables.get(pair).get(casualKey(text.slice(0,text.length-marks.length),from));
+ if(!value)return;
+ return (marks.includes('?')?value:value.replace(/^¿/,''))+
+  (to==='hi'||to==='ne'?marks.replace(/^\.$/,'।'):marks.replaceAll('।','.'));
+}
+export function chatWording(text,lang){
+ if(lang==='en')return text.replace(/^I would like to /,"I'd like to ").replace(/^I will /,"I'll ")
+  .replace(/^I am going to /,"I'm going to ").replace(/^I do not /,"I don't ")
+  .replace(/^I cannot /,"I can't ").replace(/^Let us (?=meet|go|talk|start|try|play|study)/,"Let's ");
+ if(lang!=='id')return text;
+ return text.replace(/^Bisakah (?:Anda|kamu) /,'Bisa ').replace(/^Apakah Anda /,'Apa kamu ')
+  .replace(/^Harap /,'Tolong ').replace(/^Saya /,'Aku ').replace(/^Anda /,'Kamu ')
+  .replace(/\bAnda\b/g,'kamu').replace(/\bsaya\b/g,'aku')
+  .replace(/\bkepadaku\b/g,'ke aku').replace(/\btautan\b/g,'link')
+  .replace(/\bberkas\b/g,'file').replace(/\bmengirimkan\b/g,'kirim')
+  .replace(/\bmembantuku\b/g,'bantu aku').replace(/\bmeneleponku\b/g,'telepon aku');
+}
