@@ -166,7 +166,7 @@ export async function readAttachment(room,post,box,meta){
  const type=photoType(meta.type)||/^audio\/(webm|ogg|mp4|mpeg|wav)(;|$)/i.test(meta.type)?meta.type:'application/octet-stream';
  return new Blob([data],{type});
 }
-export function groupFiles({room,me,api,el,button,mediaNode,messageSheet,toast,sendFile,isReady}){
+export function groupFiles({room,me,api,el,button,mediaNode,messageSheet,toast,sendFile,isReady,translateRoom}){
  const panel=el('section','groupAttachments'),file=el('input'),photo=el('input');
  const cache=seq=>me.id+'/'+room.id+'/'+seq;
  let stopped=false,rec,clock,requesting=false;
@@ -176,7 +176,8 @@ export function groupFiles({room,me,api,el,button,mediaNode,messageSheet,toast,s
  };
  const options=()=>{
   panel.replaceChildren(button('Photo',()=>photo.click(),'plain','photo'),button('File',()=>file.click(),'plain','file'),
-   button('Voice',record,'plain','mic'));
+   button('Voice',record,'plain','mic'),
+   button('Auto translate',()=>panel.replaceChildren(translateRoom()),'plain groupTranslate','translate'));
  };
  const choose=blob=>{
   if(!blob||stopped)return;
@@ -193,7 +194,7 @@ export function groupFiles({room,me,api,el,button,mediaNode,messageSheet,toast,s
   if(!isReady())return;
   options();panel.hidden=false;
  },'plain groupAttach','plus');
- attach.setAttribute('aria-label','Attach photo, file or voice message');
+ attach.setAttribute('aria-label',t('Attachments and auto translate'));
  for(const input of [file,photo]){
   input.type='file';input.hidden=true;
   input.onchange=()=>{const blob=input.files[0];input.value='';choose(blob)};

@@ -1,5 +1,11 @@
 // UI copy only. Never apply the catalogue to user messages or contact names.
 export const id={
+ "Auto translate":"Terjemahkan otomatis","Translating":"Menerjemahkan","My language":"Bahasa saya",
+ "Their language":"Bahasa teman","Group language":"Bahasa grup","Send the original instead?":"Kirim pesan asli saja?",
+ "Only for this conversation on this device.":"Hanya untuk percakapan ini di perangkat ini.",
+ "Default for chats without a custom choice.":"Berlaku untuk obrolan tanpa pilihan khusus.",
+ "Use Settings default":"Ikuti pengaturan umum","Translation isn't available on this device":"Terjemahan tidak tersedia di perangkat ini",
+ "Attachments and auto translate":"Lampiran dan terjemahan otomatis",
  "Delivery status":"Status pengiriman",
  "Offline phrases only. For other messages, you can keep the draft or send the original.":"Hanya frasa luring. Untuk pesan lain, simpan draf atau kirim teks asli.",
  "Offline phrases enabled":"Frasa luring aktif","Check and update":"Periksa dan perbarui",

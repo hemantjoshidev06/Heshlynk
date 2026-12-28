@@ -5,21 +5,25 @@ export function validPair(p){
  return !!p&&Object.hasOwn(languages,p.from)&&Object.hasOwn(languages,p.to)&&p.from!==p.to;
 }
 export function translator({native=()=>null,browser=()=>globalThis.Translator,fallback}={}){
- let session,pair;
- function close(){session?.destroy?.();session=null;pair=null}
+ let session,pair,generation=0;
+ function close(){generation++;session?.destroy?.();session=null;pair=null}
  async function prepare(p,skipNative=false){
   if(!validPair(p))throw Error('Choose two different languages.');
   const next=p.from+'-'+p.to;
   if(session&&pair===next)return session;
   close();
-  const run=!skipNative&&native();
+  const ticket=generation,run=!skipNative&&native();
   if(run)session={android:true,translate:text=>run(p.from,p.to,text)};
   else{
    const api=browser();
    const options={sourceLanguage:p.from,targetLanguage:p.to};
    try{
-    if(api&&await api.availability(options)!=='unavailable')session=await api.create(options);
+    if(api&&await api.availability(options)!=='unavailable'&&ticket===generation){
+     const model=await api.create(options);
+     if(ticket!==generation)model.destroy?.();else session=model;
+    }
    }catch(e){if(!fallback)throw e}
+   if(ticket!==generation)throw Error('Cancelled');
    if(!session)session=fallback?.(p);
    if(!session)throw Error('Unavailable');
   }
@@ -33,6 +37,7 @@ export function translator({native=()=>null,browser=()=>globalThis.Translator,fa
     const translated=await engine.translate(probes[p.from]);
     if(!translated?.trim())throw Error('Unavailable');
    }catch{
+    if(engine!==session)throw Error('Cancelled');
     close();engine=await prepare(p,true);
    }
   }
@@ -43,24 +48,19 @@ export function translator({native=()=>null,browser=()=>globalThis.Translator,fa
   const {original:old,from,to,...base}=value;
   if(!validPair(p)||!original?.trim())return base;
   let engine=await prepare(p);
-  // Keep links, handles and line breaks byte-for-byte intact.
-  const parts=original.split(/(https?:\/\/[^\s]+|www\.[^\s]+|\S+@\S+|@[\w.]+|\p{Extended_Pictographic}\u{E0100}|\r?\n)/giu);
-  for(let i=0;i<parts.length;i+=2){
-   const part=parts[i],input=part.trim();
-   if(!/\p{L}/u.test(input))continue;
-   let out;
+  const text=await sentences(original,async input=>{
+   if(engine!==session)throw Error('Cancelled');
    try{
-    out=await engine.translate(input);
+    const out=await engine.translate(input);
     if(typeof out!=='string'||!out.trim())throw Error('Unavailable');
+    return out;
    }catch(e){
     if(!engine.android||!fallback)throw e;
+    if(engine!==session)throw Error('Cancelled');
     close();engine=await prepare(p,true);
-    out=await engine.translate(input);
-    if(typeof out!=='string'||!out.trim())throw Error('Unavailable');
+    return engine.translate(input);
    }
-   parts[i]=part.replace(input,()=>out.trim());
-  }
-  const text=parts.join('');
+  });
   return text===original?base:{...base,text,original,from:p.from,to:p.to};
  }
  return {check,convert,close};
@@ -81,4 +81,32 @@ export function translationToggle(data,body,button,linked,t=x=>x){
   action.setAttribute('aria-pressed',String(showing));
  }
  label();body.after(action);
+}
+
+// Protect literal text inside a sentence with numbered slots. Ignore edge literals
+// when sending the sentence to the translator. Reject lost or duplicate slots.
+const literal=/(?:https?:\/\/|www\.)[^\s<>"']+|(?<![\w.+-])[\w.+-]+@[\w.-]+|@[\p{L}\p{M}\d_]+(?:\.[\p{L}\p{M}\d_]+)*|(?<![\w-])(?:[\w-]+\.)+[a-z]{2,24}\b(?:[/?#][^\s<>"']*)?|\p{Extended_Pictographic}\u{E0100}/giu;
+export function languageSample(text){
+ return text.replace(literal,' ').trim();
+}
+export async function sentences(text,translate){
+ const lines=text.split(/(\r\n?|\n)/);
+ for(let n=0;n<lines.length;n+=2){
+  const line=lines[n],saved=[];
+  if(!/\p{L}/u.test(languageSample(line)))continue;
+  if(/[⟦⟧]/u.test(line))throw Error('Reserved marker');
+  const masked=line.replace(literal,s=>'⟦'+(saved.push(s)-1)+'⟧');
+  const before=masked.match(/^(?:\s|⟦\d+⟧)*/u)[0],after=masked.match(/(?:\s|⟦\d+⟧)*$/u)[0];
+  const input=masked.slice(before.length,masked.length-after.length);
+  const result=await translate(input);
+  if(typeof result!=='string'||!result.trim())throw Error('Unavailable');
+  const seen=new Set();
+  const restored=(before+result.trim()+after).replace(/⟦(\d+)⟧/g,(_,id)=>{
+   if(!Object.hasOwn(saved,id)||seen.has(id))throw Error('Invalid slot');
+   seen.add(id);return saved[id];
+  });
+  if(seen.size!==saved.length||/[⟦⟧]/u.test(restored))throw Error('Missing slot');
+  lines[n]=restored;
+ }
+ return lines.join('');
 }

@@ -7,7 +7,8 @@ import {autoUpdates,androidUpdate} from './updates.js';
 import {androidFiles} from './android.js';
 import {portrait} from './portrait.js';
 import {phraseEngine} from './phrases.js';
-import {translator,languages,validPair,translationToggle,originalText} from './translation.js';
+import {translationPrefs,translationQueue,translationView,unavailableText} from './chat-translation.js';
+import {translator,languages,validPair,originalText} from './translation.js';
 import {t,language,languagePicker,localizePage} from './i18n.js';
 import {linked,player,stopVoice,photoType,originalPhoto,reactionPicker} from './media.js';
 import {forwardPacket,forwardable,copyText,messageStatus,outbox,capsuleDate,anniversaries,draftBook} from './delivery.js';
@@ -103,49 +104,82 @@ const nativeTone=nativeAndroid&&Number(navigator.userAgent.match(/HeshlynkBuild\
 const nativeAlertsV2=nativeAndroid&&Number(navigator.userAgent.match(/HeshlynkBuild\/(\d+)/)?.[1])>=21;
 const nativeChannels=nativeAndroid&&Number(navigator.userAgent.match(/HeshlynkBuild\/(\d+)/)?.[1])>=27;
 const saveOnPhone=nativeAndroid?androidFiles(toast):null;
-const engine=translator({native:()=>saveOnPhone?.translate,fallback:phraseEngine});
-const translationKey=()=>'heshlynk-translate/'+me.id;
-function activePair(){
- try{const p=JSON.parse(localStorage.getItem(translationKey()));return validPair(p)?p:null}catch{return null}
-}
-async function translated(data,max){
- const pair=activePair();
+const translations=translationQueue(()=>translator({native:()=>saveOnPhone?.translate,fallback:phraseEngine}));
+const preferences=()=>translationPrefs(localStorage,me.id);
+const directScope=id=>'chat/'+id;
+const activePair=scope=>preferences().read(scope);
+let directView;
+const makeView=(log,paint)=>translationView({log,queue:translations,button,t,notify:toast,paint});
+async function translated(data,max,scope,live){
+ const pair=activePair(scope);
+ const {original,from,to,...plain}=data;
+ if(!pair)return plain;
  try{
-  const content=await engine.convert(data,pair);
+  const content=await translations.request(engine=>engine.convert(plain,pair),true,live);
   if(content.original&&new TextEncoder().encode(JSON.stringify(content)).length>max)throw Error('Too large');
   return content;
  }catch{
-  if(confirm(t('Translation unavailable for this message. Send the original instead?')))return engine.convert(data,null);
+  if(!live()||locking||!ready)return null;
+  if(confirm(t(unavailableText)+'\n'+t('Send the original instead?')))return plain;
   return null;
  }
 }
-function translationSettings(){
- const current=activePair(),pair=current||{from:'en',to:'id'};
- const source=picker('I write in',languages,pair.from,v=>pair.from=v);
- const target=picker('Translate into',languages,pair.to,v=>pair.to=v);
+function updateDirect(){
+ if(!peer)return;
+ directView?.close();directView=makeView(log,linked);
+ refreshPeer();
+ const byId=new Map(rows.map(m=>[String(m.id),m])),pair=activePair(directScope(peer.id));
+ for(const b of log.querySelectorAll('article[data-letter]')){
+  const m=byId.get(b.dataset.letter);
+  const body=b.querySelector('.body');
+  if(body&&m?.data?.text&&!m.unreadable)directView.show(body,m.data,m.author===me.id,pair);
+ }
+}
+function translationPanel(scope,done,group=false){
+ const prefs=preferences(),current=prefs.read(scope),pair={...(current||prefs.read()||{from:'en',to:'id'})};
+ const panel=el('section','translationPanel');
+ const source=picker(scope?'My language':'I write in',languages,pair.from,v=>pair.from=v);
+ const target=picker(scope?(group?'Group language':'Their language'):'Translate into',languages,pair.to,v=>pair.to=v);
  const limited='Offline phrases only. For other messages, you can keep the draft or send the original.';
- const status=el('p','detail',current?t(current.limited?limited:'Active for direct and group messages on this device.'):t('Your text stays on this device until encrypted. A language pack may need downloading.'));
+ const status=el('p','detail',current?.limited?t(limited):scope?t('Only for this conversation on this device.'):current?t('Default for chats without a custom choice.'):t('Your text stays on this device until encrypted. A language pack may need downloading.'));
  status.setAttribute('role','status');
- const save=button('Enable translation',async()=>{
+ const save=button(current?'Check and update':'Enable translation',async()=>{
   if(!validPair(pair))return toast('Choose two different languages.');
   save.disabled=true;source.inert=target.inert=true;status.textContent=t('Checking on-device translation…');
   try{
-   const result=await engine.check(pair);
-   if(!save.isConnected||!ready)return;
-   localStorage.setItem(translationKey(),JSON.stringify({...pair,...result}));
-   if(result.limited){translationSettings();toast('Offline phrases enabled')}
-   else{close();toast('Automatic translation enabled')}
-  }catch{status.textContent=t('This device cannot translate this pair. Check installed languages or choose another pair.')}
+   const result=await translations.request(async engine=>{
+    const send=await engine.check(pair);
+    const receive=await engine.check({from:pair.to,to:pair.from});
+    return {limited:send.limited||receive.limited};
+   },true,()=>panel.isConnected);
+   if(!panel.isConnected||!ready||locking)return;
+   prefs.set(scope,{from:pair.from,to:pair.to,...result});
+   done(true);toast(result.limited?'Offline phrases enabled':'Automatic translation enabled');
+  }catch{if(panel.isConnected)status.textContent=t(unavailableText)}
   finally{save.disabled=source.inert=target.inert=false}
  },'primary wide');
- const packs=nativeChannels?[button('Android language packs',async()=>{
+ panel.append(source,target,status,save);
+ if(!scope&&nativeChannels)panel.append(button('Android language packs',async()=>{
   try{await saveOnPhone.alerts('languages')}
   catch{status.textContent=t('Android has no language pack settings on this phone. Offline phrases are available.')}
- },'plain wide')]:[];
- if(current)save.textContent=t('Check and update');
- open('Automatic translation',source,target,status,save,...packs,...(current?[button('Turn off',()=>{
-  localStorage.removeItem(translationKey());engine.close();close();toast('Automatic translation off');
- },'plain wide')]:[]),backSettings());
+ },'plain wide'));
+ if(current)panel.append(button('Turn off',()=>{
+  prefs.set(scope,scope?null:undefined);done(true);toast('Automatic translation off');
+ },'plain wide'));
+ if(scope&&prefs.custom(scope))panel.append(button('Use Settings default',()=>{
+  prefs.set(scope,undefined);done(true);
+ },'plain wide'));
+ if(scope)panel.append(button('Cancel',()=>done(false),'plain wide'));
+ return panel;
+}
+function translationSettings(){
+ open('Automatic translation',translationPanel(null,()=>{close();updateDirect()}),backSettings());
+}
+function chatTranslation(){
+ const id=peer.id;
+ open('Auto translate',translationPanel(directScope(id),changed=>{
+  close();if(changed&&peer?.id===id)updateDirect();
+ }));
 }
 if(nativeAndroid)$('install').hidden=true;
 const report=e=>toast(e.message||String(e));
@@ -425,7 +459,7 @@ $('auth').onsubmit=async e=>{
  finally{$('submit').disabled=$('switch').disabled=false;$('submit').removeAttribute('aria-busy');$('submit').textContent=authMode?t('Create account'):t('Sign in')}
 };
 async function reset(){
- engine.close();roomRows=[];
+ directView?.close();directView=null;translations.close();roomRows=[];
  if(directAndroid)saveOnPhone.alerts('stop').catch(()=>{});
  ready=false;user=null;await local('delete','session');locks?.postMessage('logout');location.replace('/');
 }
@@ -1018,11 +1052,13 @@ function refreshPeer(){
  if(!peer)return;
  keyBanner();
  const verified=peer.verified&&!pins.issue(peer.id);
- const header=$('person'),stamp=[peer.id,peer.name,peer.photo,verified];
+ const translating=!!activePair(directScope(peer.id));
+ const header=$('person'),stamp=[peer.id,peer.name,peer.photo,verified,translating];
  if(!unchanged(header.lastContact,stamp)){
   header.lastContact=stamp;const photo=avatar(peer);const image=photo.querySelector('img');if(image)image.onclick=null;header.replaceChildren(photo,nameBox(peer));
   if(verified)header.querySelector('.grow').append(verifiedBadge());
-  header.setAttribute('aria-label',peer.name+(verified?' · Verified':'')+' · Contact details');
+  if(translating)header.querySelector('.grow').append(el('small','translating',t('Translating')));
+  header.setAttribute('aria-label',peer.name+(verified?' · Verified':'')+(translating?' · '+t('Translating'):'')+' · Contact details');
  }
  const line=$('typing'),message=peer.typing?t('Typing'):'';
  if(line.textContent!==message){
@@ -1246,7 +1282,7 @@ let protectedChats=new Set(),lockUnknown=false;
 const access=p=>chatAccess(p.id,!!user?.pin,lockUnknown,protectedChats);
 const isHidden=p=>access(p).hidden;
 const isProtected=p=>access(p).locked;
-const toolContext=()=>({translated,avatar,mediaNode,reportAbuse,el,button,encryptionMark,messageSheet,confirmRemoval,clearSelection,api,crypt,me,reviewKey,rotationIssues,contacts:contacts.filter(p=>!isHidden(p)),toast,open,cleanup:fn=>overlayCleanup=fn});
+const toolContext=()=>({translated,activePair,translationPanel,makeView,avatar,mediaNode,reportAbuse,el,button,encryptionMark,messageSheet,confirmRemoval,clearSelection,api,crypt,me,reviewKey,rotationIssues,contacts:contacts.filter(p=>!isHidden(p)),toast,open,cleanup:fn=>overlayCleanup=fn});
 const nearbyTools=async()=> (await import('./nearby.js')).nearby({...toolContext(),me:{...me,pub:user.pub}});
 async function scanFriend(){
  (await nearbyTools()).scanContact((handle,fp,camera)=>findHandle(handle,fp,camera));
@@ -1582,6 +1618,7 @@ function choose(p,verified=false){
  unreadCount=p?.unread||0;unreadStart=undefined;$('searchStrip').hidden=true;searchRunning=false;
  threadLoaded=false;unseen=0;$('latest').hidden=true;confirmed.clear();outgoingMotion.clear();
  if(peer&&!editing)drafts.set(peer.id,$('draft').value);
+ directView?.close();directView=p?makeView(log,linked):null;
  cancelRecording();ticket++;rows=[];peer=p;filter='';signature='';more=true;
  log.replaceChildren();$('bar').hidden=true;$('query').value='';
  $('room').hidden=!p;$('welcome').hidden=!!p;main.classList.toggle('focus',!!p);
@@ -1773,6 +1810,7 @@ function renderQuotes(){
  }
 }
 function renderRows(older=false,fresh){
+ const translatePair=peer&&activePair(directScope(peer.id));
  const dist=log.scrollHeight-log.scrollTop,near=dist-log.clientHeight<110;
  const frag=[],existing=new Map([...log.querySelectorAll('article[data-letter]')].map(node=>[node.dataset.letter,node]));
  const now=Date.now(),query=$('query').value.toLowerCase();
@@ -1821,7 +1859,7 @@ function renderRows(older=false,fresh){
      button('Open match',()=>playMatch(d.game).catch(report),'outline wide','ink'));
    }else b.append(el('strong','','Ink Relay'),button(mine?'Return to drawing':'Guess the sketch',()=>playInk(d.game),'outline wide','ink'));
   }else if(d.text){
-   const body=linked(el('div','body',d.text));b.append(body);translationToggle(d,body,button,linked,t);
+   const body=linked(el('div','body',d.text));b.append(body);if(!m.unreadable)directView?.show(body,d,mine,translatePair);
   }
   if(Array.isArray(d.tasks))d.tasks.slice(0,10).forEach((task,i)=>{
    const check=button(task,async()=>{await api('check',{id:m.id,peer:peer.id,bit:i});await reloadMessages()},'task');
@@ -2111,7 +2149,7 @@ async function transmit(data,extra={},file){
   const {key}=await crypt(p);
   if(peer?.id!==p.id||target!==ticket)return;
   if(data.text&&!data.tasks&&!data.game&&!file){
-   data=await translated(data,18500);
+   data=await translated(data,18500,directScope(p.id),()=>peer?.id===p.id&&target===ticket);
    if(!data||peer?.id!==p.id||target!==ticket||!ready||locking)return;
   }
   if(quote)Object.assign(data,directRef(quote));
@@ -2213,7 +2251,7 @@ $('attach').onclick=()=>{
    const a=field('One item per line, up to 10','','textarea');
    open('Shared checklist',a,button('Send checklist',()=>{const tasks=a.controlEl.value.split('\n').map(t=>t.trim().slice(0,120)).filter(Boolean).slice(0,10);if(tasks.length)transmit({text:'Checklist',tasks})},'primary wide'));
   }),tool('Offline exchange','qr',async()=>{const p=peer;(await nearbyTools()).exchange(p)}),tool('Quiet send','quiet',()=>sendText({silent:true})),tool('Ink Relay','ink',offerGame));
- open('Chat tools',tiles,button('Search messages',()=>view('search'),'line','search'),button('Saved messages',()=>view('saved'),'line','saved'));
+ open('Chat tools',tiles,button('Auto translate',chatTranslation,'line','translate'),button('Search messages',()=>view('search'),'line','search'),button('Saved messages',()=>view('saved'),'line','saved'));
 };
 function mediaNode(file,name,src,once=false,meta={}){
  const type=file.type,photo=photoType(type),voice=/^audio\/(webm|ogg|mp4|mpeg|wav)/.test(type);
@@ -3242,6 +3280,7 @@ function goBack(){
  const studio=document.querySelector('.portrait[open],.studio[open]');
  if(studio)studio.close();
  else if(modal.open){
+  if(content.querySelector('.groupAttachments .translationPanel'))return content.querySelector('.groupAttach').click();
   if($('groupEmojiPanel')?.hidden===false)return $('groupEmoji').click();
   if($('settingQuery'))return settingsSearch();
   if(modal.exitRelay?.())return;
@@ -3254,7 +3293,7 @@ function goBack(){
   if(title==='Call ringtone'||title==='Message notifications'||title==='Quiet hours')return notifications();
   if(['Automatic translation','Security','Privacy settings','Privacy','Notifications','Chat Theme','Appearance','Storage','App updates','Edit profile','Profile','Restore default settings?'].includes(title)&&ready)settings();
   else if(['Sessions','App lock','Change password','Recovery key','Delete account?'].includes(title))securitySettings();
-  else if(['Time capsule','Shared space','Shared checklist','New moment','Send attachment','Send photo'].includes(title)&&peer)$('attach').onclick();
+  else if(['Auto translate','Time capsule','Shared space','Shared checklist','New moment','Send attachment','Send photo'].includes(title)&&peer)$('attach').onclick();
   else close();
  }
  else if(emojis.open)return emojis.close(true);

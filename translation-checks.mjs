@@ -1,0 +1,108 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {translationPrefs,translationQueue,received,translationView,unavailableText} from './heshlynk/chat-translation.js';
+import {translator,sentences} from './heshlynk/translation.js';
+import {phraseEngine} from './heshlynk/phrases.js';
+import {seal,read} from './heshlynk/crypto.js';
+import {postBox,postContent} from './heshlynk/groups.js';
+
+const pair={from:'en',to:'id'},reverse={from:'id',to:'en'};
+test('per-account defaults, direct and group choices, explicit off and reset survive reload independently',()=>{
+ const records=new Map(),storage={
+  getItem:k=>records.get(k)??null,setItem:(k,v)=>records.set(k,v),removeItem:k=>records.delete(k)
+ };
+ const prefs=translationPrefs(storage,'a');
+ records.set('heshlynk-translate/a',JSON.stringify(pair));
+ assert.deepEqual(prefs.read('chat/7'),pair);
+ prefs.set('chat/7',reverse);prefs.set('group/7',null);
+ const restored=translationPrefs(storage,'a');
+ assert.deepEqual(restored.read('chat/7'),reverse);
+ assert.deepEqual(restored.read('chat/8'),pair);
+ assert.equal(restored.read('group/7'),null);
+ assert.equal(translationPrefs(storage,'b').read('chat/7'),null);
+ restored.set(null,{from:'de',to:'es'});
+ assert.equal(restored.read('group/7'),null);
+ restored.set('group/7',undefined);
+ assert.deepEqual(restored.read('group/7'),{from:'de',to:'es'});
+ assert.throws(()=>restored.set('chat/7',{from:'en',to:'en'}));
+ restored.set(null,undefined);assert.equal(restored.read('chat/8'),null);
+ assert.deepEqual(restored.read('chat/7'),reverse);
+});
+test('whole sentences keep literal handles, links, email, newlines and emoji across one translation call',async()=>{
+ const inputs=[];
+ const text='  Send @mina_2 the link https://example.org/a?x=3&y=4 and mail test@example.net today.  \r\n@mina_2 example.org';
+ const value=await sentences(text,async line=>{
+  inputs.push(line);return line.replace('Send','Kirim').replace('today','hari ini');
+ });
+ assert.deepEqual(inputs,['Send ⟦0⟧ the link ⟦1⟧ and mail ⟦2⟧ today.']);
+ assert.equal(value,text.replace('Send','Kirim').replace('today','hari ini'));
+ const offline=translator({browser:()=>null,fallback:phraseEngine});
+ assert.equal((await offline.convert({text:'Hello @alex, how are you? https://example.test'},pair)).text,'Halo @alex, Apa kabar? https://example.test');
+ const draft='Tell @sam to call me';
+ for(const output of ['Lost token','Double ⟦0⟧ ⟦0⟧','Unknown ⟦1⟧'])await assert.rejects(sentences(draft,async()=>output));
+});
+test('incoming messages use the reverse direction only once and never overwrite stored plaintext',async()=>{
+ const calls=[],engine=translator({native:()=>async(from,to,text)=>{
+  calls.push([from,to,text]);return 'Good morning';
+ }});
+ const data=Object.freeze({text:'Selamat pagi'});
+ const result=await received(data,pair,engine);
+ assert.deepEqual(calls,[['id','en','Selamat pagi']]);
+ assert.deepEqual(result,{text:'Good morning',original:'Selamat pagi',...reverse});
+ assert.equal(await received(result,pair,engine),result);
+ assert.equal(await received(data,null,engine),data);
+ for(const text of ['Good morning','Please send the file today','@sam https://hello.com','😊']){
+  const own={text};assert.equal(await received(own,pair,engine),own);
+ }
+ const detected={text:'Complicated unfamiliar words'};
+ assert.equal(await received(detected,pair,engine,async()=> 'en'),detected);
+ assert.deepEqual(await received({text:'Halo',original:'Hello',...pair},pair,engine),{text:'Hello'});
+ assert.equal(calls.length,1);
+});
+test('translated direct messages and group posts carry original and translation only inside ciphertext',async()=>{
+ const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+ const engine=translator({browser:()=>null,fallback:phraseEngine});
+ const value=await engine.convert({text:'Good morning',reply:{seq:5}},pair);
+ const box=await seal(key,'letter/author',value);
+ const room={id:'room',key,version:1},author={id:'author'};
+ const post=await postBox(room,author,value);
+ for(const wire of [box,post])for(const text of [value.text,value.original])assert.ok(!JSON.stringify(wire).includes(text));
+ assert.deepEqual(await read(key,'letter/author',box),value);
+ assert.deepEqual(await postContent(room,{...post,author:'author'}),value);
+});
+test('a stalled provider times out at 20 seconds including startup and releases the next request',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ let closed=0;const q=translationQueue(()=>({close(){closed++}}));
+ const job=q.request(()=>new Promise(()=>{}));await Promise.resolve();
+ const failed=assert.rejects(job,{message:"Translation isn't available on this device"});
+ t.mock.timers.tick(19999);assert.equal(closed,0);
+ t.mock.timers.tick(1);await failed;assert.equal(closed,1);
+ assert.equal(await q.request(()=>42),42);q.close();
+});
+test('native jobs run serially, sending has priority over older rows and closed conversations are ignored',async()=>{
+ const q=translationQueue(()=>({close(){}})),seen=[];
+ let finish;
+ const first=q.request(()=>new Promise(r=>finish=r));
+ const old=q.request(()=>seen.push('history'));
+ const send=q.request(()=>seen.push('send'),true);
+ const gone=assert.rejects(q.request(()=>seen.push('stale'),false,()=>false));
+ await Promise.resolve();finish();await Promise.all([first,old,send,gone]);
+ assert.deepEqual(seen,['send','history']);q.close();
+});
+test('the display keeps originals on failure, shows the exact status and toggles successful translations',async()=>{
+ const messages=[],input={text:'Apa kabar?'},queue=translationQueue(()=>translator({browser:()=>null,fallback:phraseEngine}));
+ const log={scrollHeight:100,scrollTop:0,clientHeight:100};
+ const body={isConnected:true,textContent:input.text,after(node){this.toggle=node}};
+ const view=translationView({log,queue,button:(_,onclick)=>({onclick,setAttribute(){}}),t:s=>s,notify:s=>messages.push(s),paint(){}});
+ view.show(body,input,false,pair);
+ await new Promise(r=>setTimeout(r,15));
+ assert.equal(body.textContent,'How are you?');assert.match(body.toggle.textContent,/Show original/);
+ body.toggle.onclick();assert.equal(body.textContent,input.text);
+ body.toggle.onclick();assert.equal(body.textContent,'How are you?');
+ const other={textContent:'Frasa tidak dikenal',isConnected:true};
+ view.show(other,{text:other.textContent},false,pair);
+ await new Promise(r=>setTimeout(r,15));
+ assert.equal(other.textContent,'Frasa tidak dikenal');
+ assert.deepEqual(messages,[unavailableText]);
+ view.close();queue.close();
+});

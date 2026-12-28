@@ -124,7 +124,7 @@ export function phraseEngine({from,to}){
   return out[0].toUpperCase()+out.slice(1);
  }
  return {limited:true,translate(text){
-  if(/\d/.test(text)){
+  if(/\d/.test(text.replace(/⟦\d+⟧/gu,''))){
    const plain=text.replace(/[?!.]+$/,'');
    const out=lookup(plain);
    return out+text.slice(plain.length);

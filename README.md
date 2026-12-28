@@ -6,6 +6,14 @@ A messenger for the web and Android. Write a message offline, schedule a time ca
 
 [**Open the web app**](https://heshlynk.heshlynk.workers.dev/) · [Android build](android/README.md) · [Technical guide](GUIDE.md) · [Domain migration](MIGRATION.md)
 
+## v59 · Per-chat translation
+
+In a direct chat or group, tap **+ → Auto translate**. Choose your language and the other person's or group's language. **Translating** appears in the header. **Turn off** creates a local exception even if the Settings default is on. **Use Settings default** removes the exception. Choices are separate for each account, conversation and device.
+
+Sent text and its translation travel together inside the encrypted message. Incoming text is translated locally as it becomes visible. Tap **Show original** to switch. The app checks existing translation metadata first, then uses local phrases, language clues and an available on-device language detector. Very short or mixed-language messages can be ambiguous. Mentions and links are protected during translation. If translation fails or exceeds 20 seconds, the original remains available. Sending it without translation requires confirmation.
+
+Full sentences require device language support. The offline phrase list still works for supported phrases. Android 2.7 can load this web update without a new APK. No new services, database migrations or secrets are needed.
+
 ## v58 · Byte emojis, offline phrases and Android 2.7
 
 Open the smiley beside a direct or group message and choose **Byte**. The 16 pixel designs are drawn locally. Each uses a regular emoji plus a variation marker within the encrypted text. Older clients, system notifications and the text field can show the regular emoji. No extra file is sent.

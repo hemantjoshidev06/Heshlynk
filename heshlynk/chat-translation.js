@@ -1,0 +1,165 @@
+import {validPair,originalText,languageSample,translationToggle} from './translation.js';
+import {phraseEngine} from './phrases.js';
+
+export const unavailableText="Translation isn't available on this device";
+export function translationPrefs(storage,account){
+ const root='heshlynk-translate/'+account;
+ const key=scope=>scope?root+'/'+scope:root;
+ function read(scope){
+  try{
+   const raw=storage.getItem(key(scope));
+   if(raw===null&&scope)return read();
+   const p=JSON.parse(raw);return validPair(p)?p:null;
+  }catch{return null}
+ }
+ function set(scope,p){
+  if(p===undefined)storage.removeItem(key(scope));
+  else if(p===null||validPair(p))storage.setItem(key(scope),JSON.stringify(p));
+  else throw Error('Invalid language pair');
+ }
+ return {read,set,custom:scope=>storage.getItem(key(scope))!==null};
+}
+
+// Only use a detector already installed locally. For short chats, compare known
+// phrases and language-specific words instead of trusting a low confidence guess.
+const words={
+ en:'i you we what where when why how is are was the this tomorrow hello thanks please my your today here there friend meet see morning go to at with for tonight can send me good have love everyone',
+ id:'aku saya kamu kita kami apa siapa kapan kenapa bagaimana itu ini di besok halo terima kasih selamat tolong dengan hari teman mau bisa sudah sedang akan untuk jangan juga lagi yang dari kirim pesan sampai nanti baik kabar pagi',
+ es:'yo tú qué dónde cuándo cómo estás esta estoy el los hola gracias buenos días mañana por favor para con quiero hoy aquí puedes nos vemos bien',
+ de:'ich du was wo wann wie hallo danke guten morgen das der die und bitte mein heute wir uns dir geht bist ist nicht mit zum für',
+ ne:'तिमी तिम्रो कहाँ के छ छु छन् हो हुन्छ आज हामी म मलाई मेरो भोलि तपाईं राम्रो',
+ hi:'तुम आपका कैसे कहाँ क्या मैं है हूँ हैं आज हम कल मेरा मुझे तुमसे अच्छा ठीक'
+};
+const vocabulary=Object.fromEntries(Object.entries(words).map(([lang,s])=>[lang,new Set(s.split(' '))]));
+const dictionaries=new Map();
+function known(text,from,to){
+ const id=from+to;
+ if(!dictionaries.has(id))dictionaries.set(id,phraseEngine({from,to}));
+ try{dictionaries.get(id).translate(text);return true}catch{return false}
+}
+let detector;
+async function localDetect(sample){
+ const api=globalThis.LanguageDetector;
+ if(!api||sample.length<12)return;
+ if(!detector){
+  if(await api.availability()!=='available')return;
+  detector??=api.create();
+ }
+ const [result]=await (await detector).detect(sample);
+ if(result?.confidence>=.85)return result.detectedLanguage.split('-')[0];
+}
+export async function inLanguage(text,target,other,detect=localDetect){
+ const sample=languageSample(text);
+ if(!/\p{L}/u.test(sample))return true;
+ const indic=lang=>lang==='ne'||lang==='hi';
+ if(indic(target)!==indic(other))return indic(target)===/\p{Script=Devanagari}/u.test(sample);
+ if(known(sample,target,other))return true;
+ if(known(sample,other,target))return false;
+ const tokens=sample.toLowerCase().match(/[\p{L}\p{M}]+/gu)||[];
+ const score=lang=>tokens.reduce((n,w)=>n+Number(vocabulary[lang].has(w)),0);
+ if(score(target)>score(other))return true;
+ try{return await detect(sample)===target}catch{return false}
+}
+export async function received(data,p,engine,detect){
+ if(!validPair(p)||!data?.text)return data;
+ const source=originalText(data);
+ if(source&&data.to===p.from)return data;
+ // Use the exact text the sender wrote if it is already in my language.
+ if(source&&data.from===p.from)return {text:source};
+ const text=source||data.text;
+ const from=source?data.from:p.to;
+ if(!source&&await inLanguage(text,p.from,from,detect))return data;
+ return engine.convert({text},{from,to:p.from});
+}
+
+// WebMessagePort supports one native job at a time. Start with visible rows,
+// put sends before waiting history and bound the entire request, including queueing.
+export function translationQueue(create,timeout=20000){
+ let engine=create(),running=null;
+ const jobs=[];
+ function finish(job,error,value){
+  if(job.done)return;
+  job.done=true;clearTimeout(job.timer);
+  if(job===running)running=null;
+  else if(jobs.includes(job))jobs.splice(jobs.indexOf(job),1);
+  if(error)job.reject(error);else job.resolve(value);
+  pump();
+ }
+ function pump(){
+  if(running||!jobs.length)return;
+  const job=running=jobs.shift(),current=engine;
+  Promise.resolve().then(()=>{
+   if(job.done||!job.live())throw Error('Cancelled');
+   return job.run(current);
+  }).then(value=>finish(job,null,value),err=>finish(job,err));
+ }
+ function request(run,priority=false,live=()=>true){
+  return new Promise((resolve,reject)=>{
+   const job={run,resolve,reject,live};
+   job.timer=setTimeout(()=>{
+    if(job===running){engine.close();engine=create()}
+    finish(job,Error(unavailableText));
+   },timeout);
+   if(priority)jobs.unshift(job);else jobs.push(job);
+   pump();
+  });
+ }
+ function close(){
+  const all=jobs.splice(0);
+  if(running)all.push(running);
+  for(const job of all)finish(job,Error('Cancelled'));
+  engine.close();engine=create();
+ }
+ return {request,close};
+}
+
+export function translationView({log,queue,button,t,notify,paint}){
+ let active=true,lastNotice=-Infinity;
+ const pending=new WeakMap(),cache=new WeakMap();
+ const observer=globalThis.IntersectionObserver&&new IntersectionObserver(entries=>{
+  for(const entry of entries)if(entry.isIntersecting){
+   observer.unobserve(entry.target);pending.get(entry.target)?.();
+  }
+ },{root:log});
+ // Expiry, deletion and paging can remove a bubble before it becomes visible.
+ const removed=observer&&globalThis.MutationObserver&&new MutationObserver(records=>{
+  for(const record of records)for(const node of record.removedNodes){
+   if(node.isConnected)continue;
+   const body=node.querySelector?.('.body');
+   if(body)observer.unobserve(body);
+  }
+ });
+ removed?.observe(log,{childList:true});
+ function show(body,data,mine,pair){
+  const action=body.nextElementSibling;
+  if(action?.classList.contains('translationToggle'))action.remove();
+  observer?.unobserve(body);
+  const token={};body.translationToken=token;
+  const live=()=>active&&body.isConnected&&body.translationToken===token;
+  function render(value){
+   const near=log.scrollHeight-log.scrollTop-log.clientHeight<55;
+   if(body.textContent!==value.text){body.textContent=value.text;paint(body)}
+   translationToggle(value,body,button,paint,t);
+   if(near&&body.isConnected)log.scrollTop=log.scrollHeight;
+  }
+  render(data);
+  if(!pair||mine||body.hidden||!data.text||data.tasks||data.game||data.file&&!data.file.caption)return;
+  if(originalText(data)&&data.to===pair.from)return;
+  const key=pair.from+'/'+pair.to;
+  async function start(){
+   if(!live())return;
+   try{
+    const hit=cache.get(data);
+    const value=hit?.key===key?hit.value:await queue.request(engine=>received(data,pair,engine),false,live);
+    if(!live()||value===data)return;
+    cache.set(data,{key,value});
+    if(body.nextElementSibling?.classList.contains('translationToggle'))body.nextElementSibling.remove();
+    render(value);
+   }catch{
+    if(live()&&Date.now()-lastNotice>10000){lastNotice=Date.now();notify(unavailableText)}
+   }
+  }
+  if(observer){pending.set(body,start);observer.observe(body)}else setTimeout(start,0);
+ }
+ return {show,close(){active=false;observer?.disconnect();removed?.disconnect()}};
+}

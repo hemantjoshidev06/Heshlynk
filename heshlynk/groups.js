@@ -1,6 +1,6 @@
 import {paintPixels} from './pixels.js';
 import {composerEmoji} from './composer-emoji.js';
-import {originalText,translationToggle} from './translation.js';
+import {originalText} from './translation.js';
 import {t,language} from './i18n.js';
 const uiLocale=language==='id'?'id-ID':undefined;
 import {classBoard,groupFiles,roomReactions,sealAttachment} from './classroom.js';
@@ -193,7 +193,7 @@ export function groupSearch({log,top,el,button,older,now}){
  bar.hidden=true;bar.setAttribute('role','search');bar.append(close,input,previous,next,controls);top.append(launch);
  return {bar,refresh,get engaged(){return !bar.hidden&&!!input.value.trim()}};
 }
-export function groups({translated=async data=>data,avatar,mediaNode,reportAbuse,encryptionMark,messageSheet,confirmRemoval,clearSelection,me,contacts,crypt,api,el,open,button,toast,cleanup,showGroups,rotationIssues,reviewKey},start='list'){
+export function groups({activePair,translationPanel,makeView,translated=async data=>data,avatar,mediaNode,reportAbuse,encryptionMark,messageSheet,confirmRemoval,clearSelection,me,contacts,crypt,api,el,open,button,toast,cleanup,showGroups,rotationIssues,reviewKey},start='list'){
  let dirty=false;
  const hint=text=>el('p','detail',text);
  function create(){
@@ -366,7 +366,13 @@ export function groups({translated=async data=>data,avatar,mediaNode,reportAbuse
   const reactions=roomReactions({room,me,el,button,api,clearSelection,toast,load});
   const back=button('',()=>list(),'plain','back');back.setAttribute('aria-label','Groups');
   const title=button('',()=>details(room,members),'plain groupName');
-  title.append(el('strong','',room.name),el('small','',room.total+(language==='id'?' anggota':' members')));
+  const scope='group/'+room.id,subtitle=el('small'),count=room.total+(language==='id'?' anggota':' members');
+  let pair=activePair(scope),translatedView=makeView(log,paintPixels);
+  function subtitleText(){
+   subtitle.textContent=count;
+   if(pair)subtitle.append(el('span','translating',' · '+t('Translating')));
+  }
+  subtitleText();title.append(el('strong','',room.name),subtitle);
   const boardButton=button('Board',board.show,'groupBoard','board');boardButton.setAttribute('aria-label','Class Board');
   top.append(back,title,boardButton);
   const earlier=button('Earlier messages',()=>load(true),'plain wide');
@@ -441,7 +447,19 @@ export function groups({translated=async data=>data,avatar,mediaNode,reportAbuse
    if(mode?.edit){toast('Finish editing first.');return false}
    return !closed&&!sending&&!frozen&&!verify.issue;
   };
-  const files=groupFiles({room,me,api,el,button,mediaNode,messageSheet,toast,isReady:canAttach,sendFile:async blob=>{
+  function translateRoom(){
+   return translationPanel(scope,changed=>{
+    files.hide();
+    if(!changed||closed)return;
+    pair=activePair(scope);subtitleText();
+    translatedView.close();translatedView=makeView(log,paintPixels);
+    for(const b of log.querySelectorAll('article[data-letter]')){
+     const body=b.querySelector('.body');
+     if(b.content&&body)translatedView.show(body,b.content,b.post.author===me.id,pair);
+    }
+   },true);
+  }
+  const files=groupFiles({room,me,api,el,button,mediaNode,messageSheet,toast,translateRoom,isReady:canAttach,sendFile:async blob=>{
    if(!canAttach())return;
    const active=mode,value=draft.value.trim();
    sending=true;updateBanner();
@@ -450,7 +468,7 @@ export function groups({translated=async data=>data,avatar,mediaNode,reportAbuse
      const nonce=crypto.randomUUID(),version=room.version;
      const file={name:(blob.name||'Voice message').slice(0,180),size:blob.size,type:blob.type,voice:!blob.name,seconds:blob.seconds,caption:!!value};
      const text=value||(!blob.name?'Voice message':blob.type.startsWith('image/')?'Photo':file.name);
-     const caption=value?await translated({text},8400):{text};
+     const caption=value?await translated({text},8400,scope,()=>!closed&&active===mode):{text};
      if(!caption)return;
      const [data,box]=await Promise.all([postBox(room,me,{...caption,file,...(active?{reply:{seq:active.post.seq}}:{})},nonce),sealAttachment(room,me.id,nonce,blob)]);
      if(room.version!==version)throw Error('Group changed. Try again.');
@@ -523,7 +541,7 @@ export function groups({translated=async data=>data,avatar,mediaNode,reportAbuse
      const body=el('div','body',b.content?.text??t('Cannot decrypt this message.'));
      body.hidden=!!b.content?.file&&!b.content.file.caption;
      b.append(body,el('small','meta',(post.edited?t('edited')+' · ':'')+new Date(post.created).toLocaleString(uiLocale,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})));
-     if(b.content)translationToggle(b.content,paintPixels(body),button,paintPixels,t);
+     if(b.content)translatedView.show(paintPixels(body),b.content,mine,pair);
      if(post.expires){
       b.append(el('small','meta',t('Disappears ')+new Date(post.expires).toLocaleString(uiLocale)));
       const timer=setTimeout(()=>{
@@ -588,7 +606,7 @@ export function groups({translated=async data=>data,avatar,mediaNode,reportAbuse
    draft.focus({preventScroll:true});sending=true;updateBanner();
    try{
     const active=mode;
-    const dataText=await translated({text:value},8900);
+    const dataText=await translated({text:value},8900,scope,()=>!closed&&active===mode);
     if(!dataText||closed||active!==mode)return;
     if(active?.edit){
      const data=await editBox(room,me,active.post,dataText.text,dataText);
@@ -607,7 +625,7 @@ export function groups({translated=async data=>data,avatar,mediaNode,reportAbuse
   };
   draft.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&innerWidth>740){e.preventDefault();form.requestSubmit()}};
   const interval=setInterval(()=>{if(!document.hidden&&navigator.onLine&&log.isConnected)load()},2000);
-  cleanup(()=>{closed=true;dirty=true;emojis.close();files.close();clearInterval(interval);resetLog()});load();
+  cleanup(()=>{closed=true;dirty=true;emojis.close();translatedView.close();files.close();clearInterval(interval);resetLog()});load();
  }
  if(start?.room){
   return currentRoom(start.room,{me,crypt,api}).then(room=>{
