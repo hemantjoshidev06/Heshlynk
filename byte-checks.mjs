@@ -66,3 +66,20 @@ test('the Android delivery action targets only the existing status channel',()=>
  assert.match(src,/startForeground\(ONGOING,status,ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING\)/);
  assert.ok(!src.includes('Background delivery is on'));
 });
+
+import {pixelGrid} from './heshlynk/pixels.js';
+test('Byte sprites remain distinct on a 16 pixel grid and every legacy code still resolves',()=>{
+ const legacy=Array.from('😊😂😍😎😭😴😮😡😉😛🤖🐱💗👻🌱🎮',glyph=>glyph+'\u{E0100}');
+ assert.deepEqual(pixelPack.map(p=>p.emoji),legacy);
+ const images=new Set();
+ for(let i=0;i<legacy.length;i++){
+  const grid=pixelGrid(i);
+  assert.equal(grid.length,16);
+  for(const row of grid)assert.match(row,/^[.xoswprtbg]{16}$/);
+  const pixels=grid.join('');
+  assert.ok(pixels.split('x').length>32);
+  assert.ok(pixels.replaceAll('.','').length>=80);
+  images.add(pixels);
+ }
+ assert.equal(images.size,16);
+});

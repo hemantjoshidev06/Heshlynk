@@ -2,7 +2,7 @@ import {seal,b64,un64} from './crypto.js';
 
 // Older clients use one sealed string. Larger files stay as encrypted Blobs
 // in IndexedDB, with at most one piece encoded for the wire at a time.
-export const inlineLimit=5*1024*1024,fileLimit=50*1024*1024;
+export const inlineLimit=5*1024*1024,fileLimit=500*1024*1024;
 const chunk=3*1024*1024,enc=new TextEncoder();
 const aes=(raw,usage)=>crypto.subtle.importKey('raw',raw,'AES-GCM',false,[usage]);
 const params=(context,size,index,iv)=>({name:'AES-GCM',iv,additionalData:enc.encode(context+'/parts/'+size+'/'+index)});
@@ -14,7 +14,7 @@ function partSize(size,index){
  return Math.min(chunk,size-index*chunk)+28+(index===count(size)-1?73:0);
 }
 export async function sealUpload(key,context,file){
- if(!file?.size||file.size>fileLimit)throw Error('Choose a file up to 50 MiB.');
+ if(!file?.size||file.size>fileLimit)throw Error('Choose a file up to 500 MiB.');
  if(file.size<=inlineLimit)return seal(key,context,b64(await file.arrayBuffer()));
  const {size}=file,parts=[],n=count(size);
  const raw=crypto.getRandomValues(new Uint8Array(32)),session=await aes(raw,'encrypt');
@@ -56,7 +56,7 @@ export async function transfer(request,op,args){
   if(parts.length!==n)throw Error('Incomplete upload.');
   let state=receipts.get(file);
   if(!state||state.until<=Date.now()){
-   state={keys:[],until:Date.now()+13*60000};receipts.set(file,state);
+   state={keys:[],until:Date.now()+115*60000};receipts.set(file,state);
   }
   for(let i=state.keys.length;i<n;i++){
    if(parts[i].size!==partSize(size,i))throw Error('Invalid file part.');
@@ -81,4 +81,43 @@ export async function transfer(request,op,args){
   parts.push(blob);
  }
  return {file:{size,parts}};
+}
+
+// A 500 MiB attachment cannot fit in a single base64 JSON string on Android.
+// Reuse the sealed pieces, replacing only the wrapped per-file key. The offsets,
+// lengths and message references live inside the authenticated backup index.
+export async function appendBackupFile(stream,box,context,decrypt,key){
+ const {size,parts}=box,n=count(size);
+ if(parts.length!==n||parts.some((p,i)=>p.size!==partSize(size,i)))throw Error('Incomplete file.');
+ const last=parts.at(-1),name=context+'/key';
+ const raw=await decrypt(name,new Uint8Array(await last.slice(-73).arrayBuffer()));
+ const wrapped=un64(await seal(key,name,raw));
+ if(wrapped.length!==73)throw Error('Invalid attachment key.');
+ const offset=stream.length;
+ for(const p of [...parts.slice(0,-1),last.slice(0,-73),wrapped]){
+  stream.parts.push(p);stream.length+=p.size??p.byteLength;
+ }
+ return {size,offset};
+}
+export function backupBlob(index,stream){
+ const header=new Blob([JSON.stringify(index)]);
+ if(header.size>128*1024*1024)throw Error('Backup index too large.');
+ return new Blob(['HLB2',String(header.size).padStart(10,'0'),header,...stream.parts],{type:'application/octet-stream'});
+}
+export async function backupIndex(file){
+ const prefix=await file.slice(0,14).text();
+ if(!prefix.startsWith('HLB2'))return {index:JSON.parse(await file.text())};
+ const length=Number(prefix.slice(4));
+ if(!/^HLB2\d{10}$/.test(prefix)||length>128*1024*1024||length+14>file.size)throw Error('Invalid backup.');
+ return {index:JSON.parse(await file.slice(14,14+length).text()),stream:file.slice(14+length)};
+}
+export function backupFile(stream,{size,offset}){
+ const n=count(size),parts=[];
+ if(!stream||!Number.isSafeInteger(offset)||offset<0)throw Error('Invalid backup.');
+ for(let i=0;i<n;i++){
+  const end=offset+partSize(size,i);
+  if(end>stream.size)throw Error('Incomplete backup.');
+  parts.push(stream.slice(offset,end));offset=end;
+ }
+ return {size,parts};
 }

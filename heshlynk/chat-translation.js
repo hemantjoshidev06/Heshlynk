@@ -83,7 +83,7 @@ export async function received(data,p,engine,detect){
  const text=source||data.text;
  const from=source?data.from:p.to;
  if(!source&&await inLanguage(text,p.from,from,detect))return data;
- return engine.convert({text},{from,to:p.from});
+ return engine.convert({text},{from,to:p.from,style:p.style});
 }
 
 // WebMessagePort supports one native job at a time. Start with visible rows,
@@ -159,7 +159,7 @@ export function translationView({log,queue,button,t,notify,paint}){
   render(data);
   if(!pair||mine||body.hidden||!data.text||data.tasks||data.game||data.file&&!data.file.caption)return;
   if(originalText(data)&&data.to===pair.from)return;
-  const key=pair.from+'/'+pair.to;
+  const key=pair.from+'/'+pair.to+'/'+(pair.style||'casual');
   async function start(){
    if(!live())return;
    try{

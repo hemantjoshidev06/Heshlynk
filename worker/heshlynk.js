@@ -35,11 +35,11 @@ function self(row){return {aliasEnabled:!!row.alias_hash,recovery:!!row.rescue_h
 // Limits apply only to outstanding encrypted files. Local disk stays bounded too.
 function fileLimits(local){
  const MiB=1024*1024;
- return local?{userLimit:1024*MiB,relayLimit:4096*MiB}:{userLimit:300*MiB,relayLimit:1024*MiB};
+ return {userLimit:2048*MiB,relayLimit:4096*MiB};
 }
 const pieceBytes=3*1024*1024;
 function pieceLength(size,index){
- check(Number.isSafeInteger(size)&&size>5*1024*1024&&size<=50*1024*1024,'Choose a file up to 50 MiB.');
+ check(Number.isSafeInteger(size)&&size>5*1024*1024&&size<=500*1024*1024,'Choose a file up to 500 MiB.');
  const n=Math.ceil(size/pieceBytes);
  check(Number.isInteger(index)&&index>=0&&index<n);
  // IV + GCM tag on every part, wrapped file key only on the last part.
@@ -51,7 +51,7 @@ async function uploadPiece(db,env,id,q,t){
  assert(env.BUCKET,'Large file storage unavailable.',503);
  if(q.uploadPart===0)await cleanup(db,env.BUCKET);
  const object=await stageFile(db,env.BUCKET,id,q.file,t,env.LOCAL);
- assert(await db.prepare('UPDATE file_relay SET staged=2 WHERE object_key=? AND owner=? AND staged=1 AND bytes=? RETURNING object_key').bind(object,id,bytes).first(),'Upload incomplete.',409);
+ assert(await db.prepare('UPDATE file_relay SET staged=2,expires=? WHERE object_key=? AND owner=? AND staged=1 AND bytes=? RETURNING object_key').bind(t+2*3600000,object,id,bytes).first(),'Upload incomplete.',409);
  return {object};
 }
 // Consolidate only this sender's unclaimed parts. The single resulting row
@@ -77,6 +77,7 @@ async function combineFile(db,id,{size,keys},t){
 async function fetchPiece(bucket,ref,index){
  const manifest=ref.object_key.startsWith('{')?JSON.parse(ref.object_key):null;
  if(manifest&&index===undefined)assert(false,'Update Heshlynk to open this file.',409);
+ if(!manifest)check(index===undefined||index===0);
  const length=manifest?pieceLength(manifest.size,index):ref.bytes;
  const obj=await bucket?.get(manifest?manifest.keys[index]:ref.object_key);
  assert(obj&&obj.size===length,'Attachment unavailable. Retry shortly.',503);
@@ -229,7 +230,7 @@ async function api(req,env,ctx,u){
  }
  const defer=p=>ctx?.waitUntil?ctx.waitUntil(p.catch(()=>{})):p.catch(()=>{});
  if(Math.random()<.006)defer(cleanup(db,env.BUCKET));
- const mail=!!(env.RESEND_API_KEY&&env.MAIL_FROM);
+ const mail=!!(env.RESEND_API_KEY&&env.MAIL_FROM&&typeof env.OTP_SECRET==='string'&&env.OTP_SECRET.length>=32&&env.OTP_SECRET!==env.RESEND_API_KEY);
  // All email budgets are independent of the provider's own quota. Zero disables a bucket.
  function cap(name,fallback){
   const value=String(env[name]??'');
@@ -303,12 +304,14 @@ async function api(req,env,ctx,u){
   const email=aliasLogin?'':info?.email||text(q.email,254).toLowerCase();
   check(aliasLogin||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)&&email.length<=254,'Enter a valid email.');
   let row=aliasLogin?await one('SELECT * FROM members WHERE handle=?',text(q.handle,24).toLowerCase()):await one('SELECT * FROM members WHERE email=?',email);
-  if(op==='googleInfo'){assert(info);return {email,exists:!!row,linked:row?.google===info.sub}}
+  if(op==='googleInfo'){assert(info);return {email,exists:!!row,linked:row?.google===info.sub,mail}}
   if(op==='register'){
    await limit('signup:'+ip,cap('SIGNUP_IP_HOUR',100),3600000);
    const id=random(15),handle=text(q.handle,24).toLowerCase();
    check(/^[a-z][a-z0-9_]{2,23}$/.test(handle)&&handle===q.handle,'Use 3–24 lowercase letters, numbers or underscores. Start with a letter.');
-   const consume=mail&&!info?await verifyMail(email,'signup',true):null;
+   // Public registrations, including Google, always prove mailbox access.
+   assert(mail||db.localPreview===true&&!env.requireMail,'New sign-ups are paused until email verification is available.',503);
+   const consume=mail?await verifyMail(email,'signup',true):null;
    check(!row,'That email is already in use.');
    check(!(await one('SELECT id FROM members WHERE handle=?',handle)),'That username is taken. Choose another.');
    check(cipher(q.pub,87)&&q.pub.length===87&&cipher(q.wrapped,1800));
@@ -347,8 +350,23 @@ async function api(req,env,ctx,u){
     if(highRisk&&mail)throw Object.assign(Error('Enter your password and a fresh email code.'),{status:401,stepUp:true});
     assert(false,aliasLogin?'Check your username and password. Older accounts must sign in by email once.':'Check your email and password.',401);
    }
+   // Challenge an older account only after the supplied password checks out.
+   // A successful risk challenge already proved this mailbox. Never consume twice.
+   if(mail&&!row.verified){
+    if(!verifiedAddress){
+     const address=aliasLogin?text(q.challengeEmail,254).toLowerCase():email;
+     const challenge=()=>{throw Object.assign(Error('Verify your email with an eight-digit code.'),{status:401,stepUp:true})};
+     if(!q.otp||address!==row.email)challenge();
+     try{await verifyMail(row.email,'login')}catch(e){
+      if(e.status===400||e.status===403)challenge();
+      throw e;
+     }
+    }
+    assert(await one('UPDATE members SET verified=1 WHERE id=? AND email=? AND verifier=? RETURNING id',row.id,row.email,row.verifier),'Please sign in again.',401);
+    row.verified=1;
+   }
    if(attempts.length)await run('DELETE FROM quotas WHERE bucket IN (?,?)',globalKey,networkKey);
-   if(info){assert(!row.google||row.google===info.sub);await run('UPDATE members SET verified=1,google=? WHERE id=?',info.sub,row.id)}
+   if(info){assert(!row.google||row.google===info.sub);await run('UPDATE members SET google=? WHERE id=?',info.sub,row.id)}
   }
   if(info)await run('DELETE FROM service_keys WHERE id=?',g);
   const token=random(32);
@@ -561,7 +579,7 @@ async function api(req,env,ctx,u){
  }
  if(op==='storage'){
   await cleanup(db,env.BUCKET).catch(()=>{});
-  const live=await one('SELECT count(*) files,coalesce(sum(bytes),0) used FROM file_relay WHERE owner=? AND (letter IS NOT NULL OR post IS NOT NULL) AND expires>?',id,t);
+  const live=await one('SELECT count(letter)+count(post) files,coalesce(sum(bytes),0) used FROM file_relay WHERE owner=? AND expires>?',id,t);
   const old=await one('SELECT count(DISTINCT letter) files,coalesce(sum(bytes),0) used FROM parcels WHERE owner=? AND expires>?',id,t);
   return {separate:!!env.BUCKET,local:!!env.LOCAL,pending:live.files+old.files,used:env.BUCKET?live.used:old.used,prior:env.BUCKET?old.used:0,limit:env.BUCKET?fileLimits(env.LOCAL).userLimit:12000000};
  }
@@ -863,7 +881,8 @@ async function api(req,env,ctx,u){
   if(['boardAdd','boardRemove','circleReact','circleFile','circleAck'].includes(op)){
    check(Number.isSafeInteger(q.seq)&&q.seq>0);
    const args=[id,room,q.seq,t];
-   await limit(op+':'+id,op==='boardAdd'?20:90);
+   if(op==='circleFile'&&Number.isInteger(q.part)&&q.part>0)await limit('get-piece:'+id,240);
+   else await limit(op+':'+id,op==='boardAdd'?20:90);
    if(op==='boardRemove'){
     assert(await one(`DELETE FROM circle_board WHERE room=? AND seq=? AND (author=? OR EXISTS(
      SELECT 1 FROM circles c WHERE c.id=circle_board.room AND c.creator=?)) RETURNING seq`,room,q.seq,id,id),'Only the author or owner can remove this entry.');
@@ -917,11 +936,12 @@ async function api(req,env,ctx,u){
   }
   if(op==='circleSend'){
    check(cipher(q.body,12500)&&typeof q.nonce==='string'&&/^[a-f0-9-]{36}$/.test(q.nonce));
-   await limit('circle-send:'+id,75);
+   if(q.uploadPart===undefined)await limit('circle-send:'+id,75);
+   else await limit('file-piece:'+id,240);
    const existing=()=>one('SELECT seq FROM circle_posts WHERE room=? AND author=? AND nonce=?',room,id,q.nonce);
    const prior=await existing();if(prior)return prior;
    const file=q.file??'';
-   check(file===''||cipher(file,9400000)||env.BUCKET&&typeof file==='object','Choose a file up to 50 MiB.');
+   check(file===''||cipher(file,9400000)||env.BUCKET&&typeof file==='object','Choose a file up to 500 MiB.');
    const version=q.version??1;
    assert(!seat.pending&&version===seat.version,'Group key changed. Try sending again.',409);
    if(q.uploadPart!==undefined)return uploadPiece(db,env,id,q,t);
@@ -1189,13 +1209,14 @@ async function api(req,env,ctx,u){
   check(nonce===null||typeof nonce==='string'&&/^[a-f0-9-]{36}$/.test(nonce));
   const existing=async()=>nonce&&await one('SELECT id,expires FROM letters WHERE author=? AND nonce=? AND pair=?',id,nonce,pair);
   const prior=await existing();if(prior)return prior;
-  await limit('send:'+id,85);
+  if(q.uploadPart===undefined)await limit('send:'+id,85);
+  else await limit('file-piece:'+id,240);
   const at=Math.max(t,Number(q.at)||0),ttl=rel.ttl??(Number(q.ttl)||0),file=q.file||'';
   check(cipher(q.body,26000)&&Number.isSafeInteger(at)&&at<t+368*day&&[0,3600000,day,7*day].includes(ttl));
   if(q.uploadPart!==undefined){check(at===t);return uploadPiece(db,env,id,q,t)}
   let object;
   if(file){
-   check(at===t&&(cipher(file,9400000)||nonce&&env.BUCKET&&typeof file==='object'),'Choose a file up to 50 MiB.');
+   check(at===t&&(cipher(file,9400000)||nonce&&env.BUCKET&&typeof file==='object'),'Choose a file up to 500 MiB.');
    await cleanup(db,env.BUCKET);
    if(env.BUCKET)object=await stageFile(db,env.BUCKET,id,file,t,env.LOCAL);
    else{
@@ -1267,6 +1288,7 @@ async function api(req,env,ctx,u){
   assert(m.media&&m.author!==id);
   const ref=await one('SELECT object_key,bytes FROM file_relay WHERE letter=? AND expires>?',m.id,t);
   if(ref){
+   if(op==='file'&&Number.isInteger(q.part)&&q.part>0)await limit('get-piece:'+id,240);
    assert(env.BUCKET,'Attachment storage temporarily unavailable.',503);
    const key=ref.object_key;
    if(op==='ack'){

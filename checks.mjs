@@ -3038,9 +3038,9 @@ test('50 MiB direct and group transfers preserve every byte and release the rela
  await sendAs(c)('circleAck',{room,seq});
  await worker.scheduled(null,{DB,BUCKET});
  assert.equal(BUCKET.objects.size,0);
- assert.equal(fileLimit,file.size);
- await assert.rejects(sealUpload(key,ctx,{size:file.size+1}),/50 MiB/);
- await assert.rejects(sealGroupUpload(group,a.id,nonce,{size:file.size+1}),/50 MiB/);
+ assert.equal(fileLimit,500*1024*1024);
+ await assert.rejects(sealUpload(key,ctx,{size:fileLimit+1}),/500 MiB/);
+ await assert.rejects(sealGroupUpload(group,a.id,nonce,{size:fileLimit+1}),/500 MiB/);
 });
 test('large photo retry, unclaimed part ownership, limits, authentication and view-once final claim',async()=>{
  const {a,b,ab,ba}=await pairUp(),BUCKET=mockR2(),env={BUCKET};
@@ -3074,4 +3074,86 @@ test('large photo retry, unclaimed part ownership, limits, authentication and vi
  result.file.parts[0]=new Blob([new Uint8Array(box.parts[0].size)]);
  await assert.rejects(readUpload(decrypt,ctx,result.file));
  await req('file',{...ba,id,part:1},b,410,env);
+});
+
+test('public sign-up fails closed without mail while old accounts still work, and unverified login requires password then code',async()=>{
+ const a=await account('legacylogin'),{email,proof}=a,env={requireMail:true};
+ const login={email,proof},registration={email:'new@example.test',handle:'newuser',proof,pub:a.pub,wrapped:'x'.repeat(100)};
+ await req('register',registration,null,503,env);
+ assert.equal((await req('login',login,null,200,env)).me.verified,false);
+ const before=globalThis.fetch;let otp;
+ Object.assign(env,{RESEND_API_KEY:'test-only',MAIL_FROM:'test@example.test'});
+ await req('register',registration,null,503,env);
+ env.OTP_SECRET='test-only-'.repeat(5);
+ const devices=()=>DB.prepare('SELECT count(*) n FROM devices WHERE owner=?').bind(a.id).first().n;
+ const initial=devices();
+ try{
+  globalThis.fetch=async(url,init)=>{otp=JSON.parse(init.body).text.match(/\d{8}/)[0];return Response.json({id:'simulated'})};
+  assert.equal((await req('login',{email,proof:'x'.repeat(43)},null,401,env)).stepUp,undefined);
+  assert.equal((await req('login',login,null,401,env)).stepUp,true);
+  assert.equal(otp,undefined);
+  await req('mailCode',{email,signup:true},null,200,env);
+  await req('login',{...login,otp},null,401,env);
+  await req('mailCode',{email,login:true},null,200,env);
+  assert.equal((await req('login',{...login,otp:otp==='00000000'?'11111111':'00000000'},null,401,env)).stepUp,true);
+  assert.equal(devices(),initial);
+  assert.ok((await req('login',{...login,otp},null,200,env)).me.verified);
+  assert.ok((await req('login',login,null,200,env)).me.verified);
+  assert.equal(devices(),initial+2);
+  assert.equal(DB.prepare("SELECT count(*) n FROM service_keys WHERE id LIKE 'grant:otp:%'").first().n,1);
+ }finally{globalThis.fetch=before}
+});
+test('username verification cannot consume another mailbox code',async()=>{
+ const a=await account('olderone'),b=await account('oldertwo'),env={MAIL_FROM:'test@example.test',RESEND_API_KEY:'test-only',OTP_SECRET:'test-only-'.repeat(5)};
+ const alias='b'.repeat(43),before=globalThis.fetch;
+ await req('enableAlias',{proof:a.proof,alias},a);
+ const login={handle:a.handle,proof:alias};
+ let otp;
+ try{
+  globalThis.fetch=async(url,init)=>{otp=JSON.parse(init.body).text.match(/\d{8}/)[0];return Response.json({})};
+  assert.equal((await req('login',login,null,401,env)).stepUp,true);
+  await req('mailCode',{email:b.email,login:true},null,200,env);
+  await req('login',{...login,challengeEmail:b.email,otp},null,401,env);
+  assert.ok((await req('login',{email:b.email,proof:b.proof,otp},null,200,env)).me.verified);
+  await req('mailCode',{email:a.email,login:true},null,200,env);
+  assert.ok((await req('login',{...login,challengeEmail:a.email,otp},null,200,env)).me.verified);
+ }finally{globalThis.fetch=before}
+});
+test('2 GiB sender cap includes staged pieces, preserves the shared ceiling and releases space on expiry',async()=>{
+ const {a,b,ab}=await pairUp(),env={BUCKET:mockR2()},cap=2*1024**3;
+ const put=(id,n)=>DB.prepare('INSERT INTO file_relay(object_key,owner,bytes,expires) VALUES(?,?,?,?)').bind('relay/'+crypto.randomUUID(),id,n,Date.now()+60000).run();
+ put(a.id,cap-64);
+ const data={...ab,body:'a'.repeat(66),file:'a'.repeat(100),nonce:crypto.randomUUID()};
+ await req('send',data,a,429,env);
+ const usage=await req('storage',{},a,200,env);
+ assert.equal(usage.limit,cap);assert.equal(usage.used,cap-64);
+ DB.prepare('DELETE FROM file_relay').run();
+ put(b.id,cap);put('another',cap);
+ await req('send',data,a,429,env);
+ DB.prepare('UPDATE file_relay SET expires=1').run();
+ const {id}=await req('send',data,a,200,env);
+ await req('ack',{peer:a.id,id},b,200,env);
+ assert.equal((await req('storage',{},a,200,env)).used,0);
+});
+
+import {appendBackupFile,backupBlob,backupIndex,backupFile} from './heshlynk/transfers.js';
+test('binary chat backups preserve large attachments, authenticate each part and still read old JSON',async()=>{
+ const make=()=>crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+ const chat=await make(),key=await make(),stream={parts:[],length:0},ctx='file/'+crypto.randomUUID();
+ const file=new Blob([new Uint8Array(5242881),Uint8Array.of(32,99,53)]);
+ const box=await sealUpload(chat,ctx,file);
+ const meta=await appendBackupFile(stream,box,ctx,(name,data)=>read(chat,name,data),key);
+ const second=await appendBackupFile(stream,box,ctx,(name,data)=>read(chat,name,data),key);
+ const index={box:await seal(key,'backup',{meta,second})},out=backupBlob(index,stream);
+ const parsed=await backupIndex(out),data=await read(key,'backup',parsed.index.box);
+ assert.equal(data.second.offset,stream.length/2);
+ const restore=(src,desc,k)=>readUpload((name,data)=>read(k,name,data),ctx,backupFile(src,desc));
+ const copy=await restore(parsed.stream,data.second,key);
+ assert.ok(Buffer.from(await copy.arrayBuffer()).equals(Buffer.from(await file.arrayBuffer())));
+ await assert.rejects(restore(parsed.stream,data.meta,chat));
+ const head=new Uint8Array(await parsed.stream.slice(0,1).arrayBuffer());head[0]^=1;
+ const damaged=new Blob([head,parsed.stream.slice(1)]);
+ await assert.rejects(restore(damaged,data.meta,key));
+ assert.throws(()=>backupFile(parsed.stream.slice(0,-1),data.second));
+ assert.deepEqual((await backupIndex(new Blob([JSON.stringify(index)]))).index,index);
 });

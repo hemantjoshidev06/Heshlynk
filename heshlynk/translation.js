@@ -56,11 +56,12 @@ export function translator({native=()=>null,browser=()=>globalThis.Translator,in
   const {original:old,from,to,...base}=value;
   if(!validPair(p)||!original?.trim())return base;
   let engine=await prepare(p);
-  const common=engine.local&&fallback?.(p);
+  const casual=p.style!=='standard';
+  const common=casual&&engine.local&&fallback?.(p);
   async function translate(input){
    if(engine!==session)throw Error('Cancelled');
    const natural=conversational(input,p.from);
-   const exact=subjectPhrase(natural,p.from,p.to)??everydayText(natural,p.from,p.to);
+   const exact=subjectPhrase(natural,p.from,p.to)??(casual&&everydayText(natural,p.from,p.to));
    if(exact)return exact;
    if(subjectPhrase(input,p.to,p.from)||everydayText(input,p.to,p.from))return input;
    // Prefer curated short phrases over a neural guess for greetings and slang.
@@ -80,7 +81,7 @@ export function translator({native=()=>null,browser=()=>globalThis.Translator,in
   }
   async function friendly(input){
    const result=await translate(input);
-   return result===input?input:chatWording(result,p.to);
+   return !casual||result===input?result:chatWording(result,p.to);
   }
   const text=await sentences(original,async input=>{
    // Resolve subjects per sentence, including on native engines. Keep whitespace

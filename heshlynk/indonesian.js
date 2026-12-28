@@ -1,5 +1,6 @@
 // UI copy only. Never apply the catalogue to user messages or contact names.
 export const id={
+ "Translation style":"Gaya terjemahan","Casual":"Santai","Standard":"Standar",
  "On":"Aktif","This group":"Grup ini","This chat":"Obrolan ini","Auto translate all chats":"Terjemahkan semua obrolan otomatis",
  "Save languages":"Simpan bahasa","Save without downloading":"Simpan tanpa mengunduh","Download and save":"Unduh dan simpan",
  "Languages saved":"Bahasa disimpan","Clear saved languages":"Hapus pilihan bahasa",
@@ -193,7 +194,7 @@ export const id={
  "All transfers complete.":"Semua transfer selesai.",
  "Encrypted files are stored separately from chats. Space is shared across users.":"Berkas terenkripsi terpisah dari obrolan. Ruang digunakan bersama.",
  "Temporary files are using the chat database.":"Berkas sementara memakai basis data obrolan.",
- "Files up to 50 MiB. Each download frees space after delivery. Unclaimed files expire after three days.":"Berkas hingga 50 MiB. Ruang dikosongkan setelah pengiriman. Berkas yang tidak diambil kedaluwarsa setelah tiga hari.",
+ "Files up to 500 MiB. Each download frees space after delivery. Unclaimed files expire after three days.":"Berkas hingga 500 MiB. Ruang dikosongkan setelah pengiriman. Berkas yang tidak diambil kedaluwarsa setelah tiga hari.",
  "Connect to check pending transfers.":"Hubungkan untuk memeriksa transfer tertunda.",
  "Try again":"Coba lagi",
  "Photo changed. Open the latest profile.":"Foto berubah. Buka profil terbaru.",
@@ -458,7 +459,7 @@ export const id={
  "Type a message first.":"Ketik pesan dulu.",
  "Open a connected chat and finish any edits first.":"Buka obrolan daring dan selesaikan pengeditan.",
  "Finish your edit first.":"Selesaikan pengeditan dulu.",
- "Over 50 MiB · Edit to send a smaller copy.":"Lebih dari 50 MiB · Edit untuk memperkecil.",
+ "Over 500 MiB · Edit to send a smaller copy.":"Lebih dari 500 MiB · Edit untuk memperkecil.",
  "Photo":"Foto",
  "Time capsule":"Kapsul waktu",
  "Memory Lane":"Kenangan",
@@ -469,7 +470,7 @@ export const id={
  "Send checklist":"Kirim daftar tugas",
  "Quiet send":"Kirim senyap",
  "Search messages":"Cari pesan",
- "Choose a file up to 50 MiB.":"Pilih berkas hingga 50 MiB.",
+ "Choose a file up to 500 MiB.":"Pilih berkas hingga 500 MiB.",
  "Choose a JPEG, PNG or WebP.":"Pilih JPEG, PNG atau WebP.",
  "Send photo":"Kirim foto",
  "Send attachment":"Kirim lampiran",

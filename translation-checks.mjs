@@ -276,3 +276,41 @@ test('failed translation preference writes keep the previous selection',async()=
  await assert.rejects(prefs.set('chat/1',null),/full/);
  assert.deepEqual(prefs.active('chat/1'),pair);
 });
+
+import {chatWording,chatPairs} from './heshlynk/phrases.js';
+test('reviewed casual sentences leave uncertain text, names, numbers, links and negatives untouched',async()=>{
+ const codes=['hi','en','id','de','es'];
+ for(const lang of codes){
+  assert.ok(chatPairs[lang].length>=10);
+  for(const [before,after] of chatPairs[lang]){
+   assert.notEqual(before,after);
+   assert.equal(chatWording(before+'!',lang),after+'!');
+   assert.equal(chatWording(after,lang),after);
+   for(const suffix of [' @Mira',' https://example.test',' 07:30',' Sam',' — Ada']){
+    assert.equal(chatWording(before+suffix,lang),before+suffix);
+   }
+  }
+  for(const sentence of ["I will not go.",'Das ist nicht in Ordnung.','No estoy de camino.',
+   'Saya tidak mau pergi.','मुझे यह पसंद नहीं है।','Saya Anda','Anda Lee','I will call May.','"Ich habe Zeit"']){
+   assert.equal(chatWording(sentence,lang),sentence);
+  }
+ }
+});
+test('per-chat style reaches incoming and outgoing model results without entering the encrypted message',async()=>{
+ const data=new Map(),prefs=translationPrefs({getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)},'a');
+ prefs.set('group/2',{...pair,style:'standard'});prefs.set('chat/2',pair);
+ const engine=translator({native:()=>async(from,to)=>to==='id'?'Saya sedang belajar.':'I am on my way.'});
+ for(const scope of ['group/2','chat/2']){
+  const p=prefs.active(scope),standard=p.style==='standard';
+  const sent=await engine.convert({text:'My current activity is studying.'},p);
+  assert.equal(sent.text,standard?'Saya sedang belajar.':'Aku lagi belajar.');
+  assert.equal(sent.style,undefined);
+  const message={text:'Aku menuju ke sana.'};
+  const value=await received(message,p,engine,async()=>'id');
+  assert.equal(value.text,standard?'I am on my way.':"I'm on my way.");
+  assert.equal(value.original,message.text);
+ }
+ const literal=translator({native:()=>async()=> 'Saya sedang belajar.'});
+ const s=await literal.convert({text:'@Ada Test phrase. https://example.org 12:15'},pair);
+ assert.equal(s.text,'@Ada Aku lagi belajar. https://example.org 12:15');
+});

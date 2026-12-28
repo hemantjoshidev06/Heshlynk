@@ -188,7 +188,7 @@ export function groupFiles({room,me,api,el,button,mediaNode,messageSheet,toast,s
  };
  const choose=blob=>{
   if(!blob||stopped)return;
-  if(!blob.size||blob.size>fileLimit)return toast('Choose a file up to 50 MiB.');
+  if(!blob.size||blob.size>fileLimit)return toast('Choose a file up to 500 MiB.');
   panel.replaceChildren(el('span','grow',blob.name||t('Voice message')),button('Cancel',hide,'plain'),
    button('Send',async e=>{
     const send=e.currentTarget;send.disabled=true;

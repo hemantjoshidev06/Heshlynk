@@ -6,11 +6,21 @@ A messenger for the web and Android. Write a message offline, schedule a time ca
 
 [**Open the web app**](https://heshlynk.heshlynk.workers.dev/) · [Android build](android/README.md) · [Technical guide](GUIDE.md) · [Domain migration](MIGRATION.md)
 
-## v66 · Chat languages and original files
+## v67 · Chat style, verification and larger files
+
+Choose **+ → Auto translate → Translation style** in a chat or group. **Casual** is the default. The on-device wording pass uses reviewed sentence matches and preserves uncertain output. **Standard** skips the casual pass. Both keep the original available. See [50 before-and-after examples](TRANSLATION-EXAMPLES.md).
+
+New public accounts must verify their mailbox before receiving a session. Registration pauses if the account Worker lacks the sender secrets. Existing unverified accounts verify at the next password login once delivery is enabled. Follow the [Resend and Cloudflare setup](EMAIL-SETUP.md).
+
+Both chat types now allow **500 MiB per file** and **2 GiB pending per sender**, subject to the shared **4 GiB** relay ceiling and provider capacity. Each delivered direct attachment frees its own allocation. Groups wait for the remaining recipients. The existing three-day expiry still applies. Local copies take space on the receiving device. No storage plan changes are included.
+
+The [16 Byte emoji](BYTE-EMOJI.png) use the same codes as previous releases. No migration or APK rebuild is required. Reload both clients before using the new size limit. Run `node verify-large.mjs` after assembly for full-size transfers using local SQLite and temporary disk storage.
+
+## Chat languages and original files
 
 **+ → Auto translate** saves your selection on this device when you enable it. Each conversation has its own encrypted preference, including Off. An interrupted model download can be retried from the same menu. Clearing all app data also clears local choices and downloads.
 
-Direct chats and groups accept files up to **50 MiB (52,428,800 bytes)** with the object relay. Larger transfers use individually encrypted pieces. Photos and videos keep their original bytes unless you edit them. The limits on pending storage still apply. Both devices should reload the updated app before sharing larger files. No database migration or Android rebuild is required.
+Direct chats and groups accept files up to **500 MiB (524,288,000 bytes)** with the object relay. Larger transfers use individually encrypted pieces. Photos and videos keep their original bytes unless you edit them. The limits on pending storage still apply. Both devices should reload the updated app before sharing larger files. No database migration or Android rebuild is required.
 
 ## v61 · Translation is off by default in each chat
 
@@ -64,7 +74,7 @@ Open Groups, choose a group and tap **Board**. Hold a message and choose **Add t
 
 Each entry is an encrypted snapshot. Later edits to the chat do not change that snapshot. Hiding a source message hides its entry for you. Removing the original for everyone or letting it expire removes the entry. An invitation does not give access to older key versions. Existing group key rotation and history continue to apply. The server sees membership, references, timing, sizes and the author of each action. Board text, dates, categories, group reactions and file contents are sealed on-device.
 
-Use **+** for photos, files and voice notes. The limit is 50 MiB and voice notes stop after two minutes. Each group file uses one temporary encrypted relay copy. Acknowledgments follow local storage. A file expires with its message, when the remaining recipients have saved it, or after three days. A device without a local copy cannot recover the file after relay expiry. You can report a group without uploading media. Only an explicitly selected text message is attached to a report.
+Use **+** for photos, files and voice notes. The limit is 500 MiB and voice notes stop after two minutes. Each group file uses one temporary encrypted relay copy. Acknowledgments follow local storage. A file expires with its message, when the remaining recipients have saved it, or after three days. A device without a local copy cannot recover the file after relay expiry. You can report a group without uploading media. Only an explicitly selected text message is attached to a report.
 
 ### Upgrade from v55
 
@@ -95,7 +105,7 @@ The outbox saves pending messages on the sending device. When connectivity retur
 | Feature | How it works |
 | --- | --- |
 | Private chats | Clients encrypt messages and attachments. Key changes require confirmation. |
-| Photos | Supported images up to 50 MiB keep their original bytes unless edited. Original files can include location metadata. |
+| Photos | Supported images up to 500 MiB keep their original bytes unless edited. Original files can include location metadata. |
 | Calls | WebRTC audio and video with optional TURN relay, a movable mini window and Android audio routing. |
 | Shared activities | Collaborative checklists, scheduled messages and Ink Relay, a two-player drawing game. |
 

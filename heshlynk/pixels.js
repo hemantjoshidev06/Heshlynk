@@ -13,62 +13,87 @@ const match=new RegExp('('+pixelPack.map(p=>p.emoji).join('|')+')','gu');
 export function pixelParts(value){
  return value.includes(mark)?value.split(match).filter(Boolean):[value];
 }
-const colors={jade:['#6ff4c4','#1ca990'],gold:['#ffdb65','#f69a39'],coral:['#ff7583','#db395b'],
- peach:['#ffb593','#e97066'],blue:['#89dafa','#5790ed'],lilac:['#c6afff','#8d72df']};
+const colors={jade:['#69f5c2','#18b49e'],gold:['#ffde59','#ff9c37'],coral:['#ff8082','#ed435b'],
+ peach:['#ffc094','#fa805c'],blue:['#9ce6ff','#5297f4'],lilac:['#d1bcff','#9774f1']};
 const sprites=[];
+// Work directly on a 16-pixel grid. Wider eye shapes and a different mouth
+// silhouette for each expression keep reactions distinct at inline sizes.
+export function pixelGrid(i){
+ const tile=Array.from({length:16},()=>Array(16).fill('.'));
+ function stamp(x,y,pattern){
+  pattern.split('/').forEach((row,v)=>[...row].forEach((c,u)=>{
+   if(c!=='.')tile[y+v][x+u]=c;
+  }));
+ }
+ function line(y,w,c){stamp((16-w)/2,y,c.repeat(w))}
+ if(i<10){
+  const widths=[6,10,12,14,14,16,16,16,16,16,16,14,14,12,10,6];
+  widths.forEach((w,y)=>{
+   line(y,w,'x');
+   if(y&&y<15){
+    const inside=Math.min(w-2,widths[y-1],widths[y+1]);
+    line(y,inside,'s');
+    if(y<13)stamp((16-inside)/2,y,'o'.repeat(inside-(y>8?2:1)));
+   }
+  });
+  stamp(3,2,'.www/w');
+  if([0,6,8,9].includes(i)){stamp(2,9,'pp');stamp(12,9,'pp')}
+  const smile=()=>stamp(5,9,'x....x/xxxxxx/.xppx./..xx..');
+  const eyes=()=>{for(const x of [4,10])stamp(x,5,'xx/xx/xx')};
+  switch(i){
+   case 0:
+    for(const x of [3,9])stamp(x,5,'.xx./xxxx/x..x');
+    smile();break;
+   case 1:
+    stamp(2,4,'xx.../.xxx./..xxx/.xxx.');stamp(9,4,'...xx/.xxx./xxx../.xxx.');
+    stamp(4,8,'xxxxxxxx/xwwwwwwx/xxxxxxxx/.xrppxx./..xxxx..');
+    stamp(0,7,'..xbx/.xbwx/xbbbx/xbbx/.xx');stamp(11,7,'xbx../xwbx./xbbbx/.xbbx/..xx.');break;
+   case 2:
+    for(const x of [1,8])stamp(x,4,'.rr.rr./rwrtrrt/rrrrrrt/.rrrrt./..rrt../...t...');
+    stamp(5,10,'xxxxxx/xwwwwx/.xppx./..xx..');break;
+   case 3:
+    stamp(1,5,'xxxxxxxxxxxxxx/xwwxxxooxwwxxx/xwxxxxooxwxxxx/.xxxx....xxxx.');
+    stamp(5,10,'.....xx/x...xx./xxxxx..');break;
+   case 4:
+    stamp(2,4,'..xx....xx../.x........x.');
+    for(const x of [3,9])stamp(x,6,'xxxx/xbbx/.wb./.wb./.bb./.bb./.bb./.bb.');
+    stamp(6,9,'.xx./xxxx/xxxx/xppx/.xx.');break;
+   case 5:
+    stamp(2,6,'x..x..x..x/.xx....xx.');stamp(6,10,'xx/xx');
+    stamp(9,0,'xxxxxxx/xwwwwwx/xxxxwxx/xxxwxxx/xxwxxxx/xwwwwwx/xxxxxxx');break;
+   case 6:
+    for(const x of [3,9])stamp(x,4,'.xx./xwwx/xwxx/.xx.');
+    stamp(6,9,'.xx./xxxx/xxxx/xxxx/.xx.');break;
+   case 7:
+    stamp(2,4,'xx........xx/.xx......xx./..xxx..xxx../..xx....xx../..xx....xx..');
+    stamp(5,10,'.xxxx./xx..xx/x....x');break;
+   case 8:
+    stamp(4,5,'xx/xx/xx');stamp(9,5,'..xx/.xx./xxxx');
+    stamp(5,9,'.....x/x...xx/xxxxx.');break;
+   case 9:
+    eyes();stamp(4,8,'x......x/xxxxxxxx/.xppprx./.xppprx./.xppprx./..xxxx..');break;
+  }
+ }else{
+  const art=[
+   '.......xx......./......xrrx....../.......xx......./..xxxxxxxxxxxx../.xwoooooooooosx./.xoxxxxxxxxxxsx./xxoxxbbxxbbxxsxx/xsoxxbbxxbbxxosx/xsoxxxxxxxxxxosx/xxoxxxwwwwxxxsxx/.xoxxxxxxxxxxsx./.xooooooooooosx./.xoooxoxoxoossx./..xssssssssssx../...xxxxxxxxxx...',
+   '.xxx........xxx./.xoxx......xxox./.xpoxxxxxxxxopx./.xppooooooosppx./.xoooossssoooox./.xooooossooooox./xoooxxooooxxoosx/xoooxxooooxxoosx/xoppoooppoopposx/xxxooooxxooooxxx/xooooxoxxoxooosx/xxxoooxooxoooxxx/.xoooooooooossx./..xssssssssssx../...xxxxxxxxxx...',
+   '/..xxxx....xxxx../.xoooox..xoooox./xowwoooxxooooosx/xowooooooooooosx/xoooooowoooooosx/xoooooowwooooosx/xowwwowowowwwosx/.xooowooowooosx./..xooooooooosx../...xooooooosx.../....xooooosx..../.....xooosx...../......xssx....../.......xx.......',
+   '.....xxxxxx...../...xxwwwwwwxx.../..xwwwwwwwwwwx../.xwwwwwwwwwwwsx./.xwwxxwwwwxxwsx./.xwwxxwwwwxxwsx./.xwwxxwwwwxxwsx./xxwwwwwwwwwwwsxx/xowppxxxxxxppwsx/xowwwxrrppxwwwsx/.xwwwxppppxwwsx./.xwwwwxxxxwwwsx./.xwwwwwwwwwwwsx./.xwwxxwwwwxxwsx./.xwx..xwwx..xsx./..x....xx....x..',
+   '..........xxxxx./.........xoooox./.xxxxx..xowosx../.xoooox.xoosx.../..xwosxxoosx..../...xssxoxxx...../....xxxox......./.......xx......./..xxxxxxxxxxxx../..xwgggggggggx../..xxggggggggxx../...xgxxggxxgx.../...xgxxggxxgx.../...xgggxxgggx.../....xggggggx..../.....xxxxxx.....',
+   '//..xxxx....xxxx../.xwoooxxxxoooox./.xoooooooooooox./xoooxxooooopposx/xoooxxooooopposx/xoxxxxxxooggoosx/xoxxxxxxooggoosx/xoooxxoooooooosx/xoooxxsssssssssx/xoosxx....xxossx/xosx........xssx/.xx..........xx.'
+  ];
+  stamp(0,0,art[i-10]);
+ }
+ return tile.map(row=>row.join(''));
+}
 function sprite(i){
  if(sprites[i])return sprites[i];
  const tile=document.createElement('canvas');tile.width=tile.height=16;
- const g=tile.getContext('2d'),[base,shade]=colors[designs[i][2]];
- const ink='#152634',white='#fffde8',pink='#ff6681',water='#29cfff';
- function rect(x,y,w=1,h=1,c=ink){g.fillStyle=c;g.fillRect(x,y,w,h)}
- function row(y,w,c){rect((16-w)/2,y,w,1,c)}
- function stamp(x,y,pattern,c=ink){
-  pattern.split('/').forEach((r,v)=>[...r].forEach((a,u)=>{if(a==='#')rect(x+u,y+v,1,1,c)}));
- }
- function shape(rows){
-  const palette={x:ink,o:base,s:shade,w:white,p:pink,b:water};
-  rows.forEach((r,y)=>[...r].forEach((a,x)=>{if(palette[a])rect(x,y,1,1,palette[a])}));
- }
- if(i===12){
-  shape(['','','..xxxx....xxxx','.xoooox..xoooox','xowwoooxxooooosx','xowooooooooooosx','xooooowooooooosx','xoooowowooowosx','.xwwwwoowwwosx','..xooooowooosx','...xooooooosx','....xooooosx','.....xooosx','......xssx','.......xx']);
- }else if(i===14){
-  shape(['','.........xxxxxx','........xoooosx','.xxxxx.xooossx','.xooooxxoossx','..xsssoxssxx','...xxxxoxx','.......xx','....xxxxxxxx','...xowooooosx','...xooxooxosx','...xooxooxosx','...xoooppoosx','....xssssssx','.....xxxxxx']);
- }else if(i===15){
-  shape(['','','','..xxxx....xxxx','.xwoooxxxxoooox','.xoooooooooooox','xoooxoooooooposx','xooxxxoooopoossx','xoooxooooooooosx','xoooooxxxxoooosx','xoooxx....xxoosx','xoosx......xsosx','xssx........xssx','.xx..........xx']);
- }else{
-  const widths=[0,8,12,14,14,16,16,16,16,16,16,14,14,12,8,0];
-  widths.forEach((w,y)=>{
-   if(!w)return;
-   row(y,w,ink);
-   if(y>=2&&y<=13){
-    const inner=Math.min(w-2,widths[y-1],widths[y+1]);
-    row(y,inner,shade);if(y<12)rect((16-inner)/2,y,inner-(y>9?2:1),1,base);
-   }
-  });
-  rect(4,3,3,1,white);rect(3,4,1,1,white);
-  if(i===10){rect(7,0,2,3);rect(7,0,2,1,pink);rect(1,5,14,6);rect(3,6,2,3,base);rect(11,6,2,3,base);rect(6,9,4,1,white)}
-  if(i===11)for(const x of [1,11]){rect(x,0,4,5);rect(x+1,1,2,4,base);rect(x+1,2,2,2,pink)}
-  if(i===13){rect(1,10,14,4,base);row(14,14,ink);for(const x of [1,6,11])rect(x,13,4,2,ink);rect(0,10,1,4);rect(15,10,1,4)}
-  for(const x of [4,10]){
-   if(i===10)continue;
-   if(i===1)stamp(x-1,6,'.#./#.#');
-   else if(i===2)stamp(x-1,5,'.#.#./#####/.###./..#..',pink);
-   else if(i===3){rect(1,5,14,1);rect(x-2,6,5,3);rect(x-1,6,1,1,white)}
-   else if(i===5||i===8&&x===10)rect(x-1,7,4,1);
-   else{
-    rect(x,6,2,3);
-    if(i===7)stamp(x-1,4,x===4?'##../..##':'..##/##..');
-   }
-   if(i===1||i===4)rect(x,8,2,i===1?3:5,water);
-   else if(i!==3)rect(x===4?2:12,9,2,1,pink);
-  }
-  if(i===1||i===9){rect(5,9,6,3);rect(6,11,4,i===9?3:1,pink)}
-  else if(i===6||i===13)rect(7,9,2,3);
-  else if(i===4||i===7)stamp(6,10,'.##./#..#');
-  else if(i===5){rect(7,10,2,1);stamp(11,0,'#####/...#./..#../.#.../#####',white)}
-  else if(i!==10)stamp(6,9,'#..#/.##.');
- }
+ const g=tile.getContext('2d'),[o,s]=colors[designs[i][2]];
+ const palette={x:'#142039',o,s,w:'#fffdf3',p:'#ff7c99',r:'#f42f5b',t:'#b71853',b:'#19bcff',g:'#ffb360'};
+ pixelGrid(i).forEach((row,y)=>[...row].forEach((c,x)=>{
+  if(c!=='.'){g.fillStyle=palette[c];g.fillRect(x,y,1,1)}
+ }));
  sprites[i]=tile;return tile;
 }
 export function pixelIcon(value){

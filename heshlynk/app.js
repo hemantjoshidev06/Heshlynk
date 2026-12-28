@@ -1,5 +1,5 @@
 import './alerts.js';
-import {transfer,sealUpload,readUpload,fileLimit} from './transfers.js';
+import {transfer,sealUpload,readUpload,fileLimit,appendBackupFile,backupBlob,backupIndex,backupFile} from './transfers.js';
 import {directRef,directQuote,paintQuote,quoteLoader,unavailable} from './quotes.js';
 import {composerEmoji} from './composer-emoji.js';
 import {overview,initials,avatarTone,chatDate,chatDayLabel,presence} from './overview.js';
@@ -150,6 +150,8 @@ function translationPanel(scope,done,group=false,refresh){
  }
  const source=picker(scope?'My language':'I write in',languages,pair.from,v=>{pair.from=v;options()});
  const target=picker(scope?(group?'Group language':'Their language'):'Translate into',languages,pair.to,v=>{pair.to=v;options()});
+ const style=picker('Translation style',{casual:'Casual',standard:'Standard'},pair.style==='standard'?'standard':'casual',v=>{pair.style=v});
+ const selection=()=>({from:pair.from,to:pair.to,style:pair.style==='standard'?'standard':'casual'});
  const status=el('p','detail'),progress=el('progress','packProgress');
  status.setAttribute('role','status');progress.max=100;progress.hidden=true;
  progress.setAttribute('aria-label',t('Downloading languages'));
@@ -188,13 +190,13 @@ function translationPanel(scope,done,group=false,refresh){
   const signal=controller.signal;
   const watch=new MutationObserver(()=>{if(!panel.isConnected)controller?.abort()});
   watch.observe(content,{childList:true,subtree:true});
-  save.disabled=device.disabled=contextLabel.inert=source.inert=target.inert=remove.disabled=true;
+  save.disabled=device.disabled=contextLabel.inert=source.inert=target.inert=style.inert=remove.disabled=true;
   let downloading=false;
   try{
    // Commit the user's explicit choice before a download or slow device check.
    // Navigating away may cancel preparation, never the saved language pair.
    if(scope){
-    await prefs.set(scope,{from:pair.from,to:pair.to});
+    await prefs.set(scope,selection());
     if(preferences()!==prefs||!ready||locking)return;
     refresh?.();
     if(signal.aborted||!panel.isConnected)return;
@@ -218,7 +220,7 @@ function translationPanel(scope,done,group=false,refresh){
     return {limited:send.limited||receive.limited};
    },true,()=>panel.isConnected&&!signal.aborted);
    if(signal.aborted||!panel.isConnected||!ready||locking)return;
-   if(!scope)await prefs.set(null,{from:pair.from,to:pair.to,...result,allChats});
+   if(!scope)await prefs.set(null,{...selection(),...result,allChats});
    if(!panel.isConnected||signal.aborted||!ready||locking)return;
    done(true);toast(!scope&&!allChats?'Languages saved':result.limited?'Offline phrases enabled':'Automatic translation enabled');
   }catch(e){
@@ -228,10 +230,10 @@ function translationPanel(scope,done,group=false,refresh){
    }
   }finally{
    watch.disconnect();controller=null;progress.hidden=true;
-   save.disabled=device.disabled=contextLabel.inert=source.inert=target.inert=remove.disabled=false;
+   save.disabled=device.disabled=contextLabel.inert=source.inert=target.inert=style.inert=remove.disabled=false;
   }
  }
- panel.append(contextLabel,source,target,status,progress,save,device,remove);options();
+ panel.append(contextLabel,source,target,style,status,progress,save,device,remove);options();
  if(!scope&&nativeChannels)panel.append(button('Android language packs',async()=>{
   try{await saveOnPhone.alerts('languages')}
   catch{status.textContent=t('Android has no language pack settings on this phone. Offline phrases are available.')}
@@ -319,7 +321,7 @@ async function api(op,args={},cancel){
  },op,args);
 }
 async function requestApi(op,args,cancel){
- const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json',Authorization:user?.token||''},body:JSON.stringify({op,...args}),signal:cancel||AbortSignal.timeout(35000)});
+ const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json',Authorization:user?.token||''},body:JSON.stringify({op,...args}),signal:cancel||AbortSignal.timeout(args.uploadPart!==undefined||op==='file'||op==='circleFile'?120000:35000)});
  const x=await r.json().catch(()=>null);
  if(!x)throw Object.assign(Error('The server did not return a usable response. Try again.'),{status:503});
  if(!r.ok){
@@ -494,7 +496,7 @@ function auth(create){
  $('auth').elements.email.type=create?'email':'text';
  $('auth').elements.email.placeholder=create?'you@example.com':'you@example.com or @username';
  $('forgot').hidden=create||google;
- loginCode(false);$('verifySignup').hidden=!(create&&mailEnabled&&!google);
+ loginCode(false);$('verifySignup').hidden=!(create&&mailEnabled);
  authMode=create;
  $('title').textContent=$('submit').textContent=create?t('Create account'):t('Sign in');
  $('hint').textContent=google?t('Your password unlocks your encrypted history.'):create?t('Friends can find you by your username.'):t('Welcome back to Heshlynk.');
@@ -792,7 +794,7 @@ async function init(){
  const authResult=new URLSearchParams(location.search).get('auth');
  if(authResult)history.replaceState({},'','/');
  if(authResult==='google'){
-  const x=await api('googleInfo',{google:true});google=true;
+  const x=await api('googleInfo',{google:true});google=true;mailEnabled=x.mail;
   $('auth').elements.email.value=x.email;$('auth').elements.email.readOnly=true;
   auth(!x.exists);$('ask').hidden=true;$('switch').textContent=t('Cancel Google sign-in');
  }else{
@@ -857,7 +859,7 @@ async function storageSettings(){
   gauge(relay,x.local?'Private PC transfers':'Pending transfers',x.used,x.limit);
   relay.append(el('p','',x.pending?x.pending+' '+(x.pending===1?'file awaiting':'files awaiting')+' download.':t('All transfers complete.')),
    el('small','detail',x.separate?t('Encrypted files are stored separately from chats. Space is shared across users.'):t('Temporary files are using the chat database.')),
-   el('small','detail',t('Files up to 50 MiB. Each download frees space after delivery. Unclaimed files expire after three days.')));
+   el('small','detail',t('Files up to 500 MiB. Each download frees space after delivery. Unclaimed files expire after three days.')));
   if(x.prior)relay.append(el('small','detail',amount(x.prior)+' of earlier uploads are still available.'));
  }catch{
   if(relay.isConnected)relay.replaceChildren(el('p','',t('Connect to check pending transfers.')),button('Try again',storageSettings,'plain'));
@@ -2343,7 +2345,7 @@ $('attach').onclick=()=>{
    const file=f.files[0];f.remove();if(!file||ticket!==active)return;
    if(originalPhoto(file,fileLimit))return review(file,once,undefined,true);
    if(!photos||(!once&&!photoType(file.type)&&file.size<=fileLimit))return review(file,once);
-   if(file.size>fileLimit&&!confirm(t('Over 50 MiB · Edit to send a smaller copy.')))return;
+   if(file.size>fileLimit&&!confirm(t('Over 500 MiB · Edit to send a smaller copy.')))return;
    const blob=await editImage(file,'photo');
    if(blob&&active===ticket&&modal.open)review(new File([blob],blob.type==='image/webp'?'Photo.webp':'Photo.jpg',{type:blob.type}),once);
   };f.oncancel=()=>f.remove();f.click();
@@ -2371,7 +2373,7 @@ function mediaNode(file,name,src,once=false,meta={}){
  return box;
 }
 function review(file,once=false,seconds,original=false){
- if(file.size>fileLimit||!file.size)return toast('Choose a file up to 50 MiB.');
+ if(file.size>fileLimit||!file.size)return toast('Choose a file up to 500 MiB.');
  if(once&&!photoType(file.type))return toast('Choose a JPEG, PNG or WebP.');
  const src=URL.createObjectURL(file),name=(file.name||'Voice message').slice(0,125);
  open(once?'View once':file.type.startsWith('audio/')?'Voice message':photoType(file.type)?'Send photo':'Send attachment',mediaNode(file,name,src,once),
@@ -2503,7 +2505,7 @@ $('discard').onclick=cancelRecording;$('stop').onclick=()=>{if(rec?.state==='rec
 const accents={iris:'Iris',jade:'Jade',blue:'Blue',plum:'Plum',rust:'Rust'};
 const timers={0:'Keep forever',3600000:'1 hour',86400000:'1 day',604800000:'7 days'};
 function exportFile(name,value){
- const file=new Blob([JSON.stringify(value,null,2)],{type:'application/json'});
+ const file=value instanceof Blob?value:new Blob([JSON.stringify(value,null,2)],{type:'application/json'});
  if(saveOnPhone)return saveOnPhone(name,file);
  const src=URL.createObjectURL(file),a=el('a');
  a.href=src;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(src),30000);
@@ -2516,15 +2518,16 @@ function backup(p){
   e.target.disabled=true;
   try{
    const items=(await allRows(p)).filter(m=>!m.expires),decrypt=await pins.reader(p);
+   const salt=crypto.randomUUID(),{key}=await credentials(salt,pw.controlEl.value),stream={parts:[],length:0};
    for(const item of items){
     if(item.media&&!item.onceonly&&!item.expires){
      const file=await local('get',mediaId(p,item.id));
-     if(file)item.attachment=file.parts?b64(await (await readUpload(decrypt,'file/'+item.data.ref,file)).arrayBuffer()):await decrypt('file/'+item.data.ref,file);
+     if(file)item.attachment=file.parts?await appendBackupFile(stream,file,'file/'+item.data.ref,decrypt,key):await decrypt('file/'+item.data.ref,file);
     }
     delete item.body;
    }
-   const salt=crypto.randomUUID(),{key}=await credentials(salt,pw.controlEl.value);
-   exportFile('Heshlynk-'+p.handle+'.json',{salt,box:await seal(key,'backup',{owner:me.handle,contact:p.handle,items})});close();
+   const index={salt,box:await seal(key,'backup',{owner:me.handle,contact:p.handle,items})};
+   exportFile('Heshlynk-'+p.handle+(stream.length?'.hlb':'.json'),stream.length?backupBlob(index,stream):index);close();
   }finally{e.target.disabled=false}
  },'primary wide'));
 }
@@ -2532,14 +2535,15 @@ function openBackup(){
  const input=field('Backup file','','file'),pw=field('Backup password','','password');
  open('Read a backup',input,pw,button('Unlock backup',async()=>{
   const f=input.controlEl.files[0];if(!f)return;
-  const {salt,box}=JSON.parse(await f.text()),{key}=await credentials(salt,pw.controlEl.value);
+  const {index:{salt,box},stream}=await backupIndex(f),{key}=await credentials(salt,pw.controlEl.value);
   const d=await read(key,'backup',box);
   const children=[],urls=[];
   for(const m of d.items.reverse()){
    children.push(el('small','',stamp(m.at)),el('p','body',summary(m)));
    if(m.attachment){
     const a=el('a','plain',t('Download attachment'));a.download=m.data.name;
-    const file=new Blob([un64(m.attachment)],{type:'application/octet-stream'});
+    const file=typeof m.attachment==='string'?new Blob([un64(m.attachment)],{type:'application/octet-stream'}):
+     await readUpload((name,body)=>read(key,name,body),'file/'+m.data.ref,backupFile(stream,m.attachment));
     if(saveOnPhone)a.onclick=e=>{e.preventDefault();saveOnPhone(a.download,file)};
     a.href=URL.createObjectURL(file);urls.push(a.href);children.push(a);
    }

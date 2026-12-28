@@ -95,3 +95,23 @@ test('real offline models keep pronouns and negatives in sentences outside the p
   assert.match(value.text,expected,text);assert.equal(value.original,text);
  }
 });
+
+test('installed offline models run Standard and Casual across all 20 directions without sending text', {skip:available?false:'Install language files first'},async()=>{
+ const models=new Map(),inputs={en:'The train arrives at',de:'Der Zug kommt um',es:'El tren llega a las',id:'Kereta tiba pukul',hi:'ट्रेन पहुँचने का समय है'};
+ const engine=translator({installed:async pair=>({local:true,translate:input=>directions(pair).reduce((text,id)=>{
+  if(!models.has(id))models.set(id,localModel(...packages[id].map(([hash])=>new Uint8Array(readFileSync(disk(hash))).buffer)));
+  return translateLine(models.get(id),text,id);
+ },input)})});
+ let count=0;
+ for(const from in inputs)for(const to in inputs)if(from!==to){
+  for(const style of ['standard','casual']){
+   const text='@Ari '+inputs[from]+' 07:45 https://example.org/t';
+   const r=await engine.convert({text},{from,to,style});
+   assert.equal(r.original,text,from+' to '+to+' '+style);
+   assert.match(r.text,/^@Ari .+ 07:45 https:\/\/example\.org\/t$/);
+   assert.equal(r.to,to);
+   count++;
+  }
+ }
+ assert.equal(count,40);
+});

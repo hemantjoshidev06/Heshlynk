@@ -33,6 +33,8 @@ export function database(filename=process.env.NODE_TEST_CONTEXT?':memory:':proce
   db.exec('COMMIT');
  }catch(e){if(db.isTransaction)db.exec('ROLLBACK');db.close();throw e}
  return {
+  // Only the local SQLite adapter supports offline account creation.
+  localPreview:true,
   close:()=>db.close(),
   prepare(sql){
    const stmt=db.prepare(sql);

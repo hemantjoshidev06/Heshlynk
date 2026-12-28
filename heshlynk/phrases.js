@@ -261,15 +261,97 @@ export function everydayText(text,from,to){
  return (marks.includes('?')?value:value.replace(/^¿/,''))+
   (to==='hi'||to==='ne'?marks.replace(/^\.$/,'।'):marks.replaceAll('।','.'));
 }
+// Complete, case-sensitive sentences only. No global replacements of words
+// that could instead be names, quotes, negatives or parts of another clause.
+export const chatPairs={
+ hi:[
+  ['मुझे इस समय काम है','मुझे अभी काम है'],
+  ['कृपया थोड़ी देर प्रतीक्षा करें','थोड़ा इंतज़ार करें, प्लीज़'],
+  ['मुझे यह पसंद है','मुझे ये पसंद है'],
+  ['यह बहुत अच्छा है','ये बहुत अच्छा है'],
+  ['धन्यवाद','शुक्रिया'],
+  ['मुझे भोजन करना है','मुझे खाना खाना है'],
+  ['मैं घर पहुँच चुकी हूँ','मैं घर पहुँच गई हूँ'],
+  ['तुम्हारा दिन कैसा व्यतीत हुआ','तुम्हारा दिन कैसा गया'],
+  ['मुझे बहुत प्रसन्नता हुई','मुझे बहुत खुशी हुई'],
+  ['मुझे आपकी सहायता चाहिए','मुझे आपकी मदद चाहिए'],
+  ['मैं अभी व्यस्त हूँ','मैं अभी बिज़ी हूँ'],
+  ['मुझे थोड़ी सहायता चाहिए','मुझे थोड़ी मदद चाहिए'],
+  ['मुझे इस समय भूख लगी है','मुझे अभी भूख लगी है'],
+  ['क्या हम कल भेंट कर सकते हैं','क्या हम कल मिल सकते हैं'],
+  ['मुझे यह बहुत पसंद है','मुझे ये बहुत पसंद है']
+ ],
+ en:[
+  ['I am on my way',"I'm on my way"],
+  ['I will call you later',"I'll call you later"],
+  ['We are almost there',"We're almost there"],
+  ['That is great',"That's great"],
+  ['I have just arrived',"I've just arrived"],
+  ['Let us meet tomorrow',"Let's meet tomorrow"],
+  ['Thank you so much','Thanks so much'],
+  ['I would love to',"I'd love to"],
+  ['How is it going',"How's it going"],
+  ['You are welcome',"You're welcome"],
+  ['I am tired',"I'm tired"],['I am here',"I'm here"],['I am ready',"I'm ready"],
+  ['I will be there',"I'll be there"],['I will text you',"I'll text you"],
+  ['I am going home',"I'm going home"],['We will see',"We'll see"],['It is getting late',"It's getting late"]
+ ],
+ id:[
+  ['Saya sedang belajar','Aku lagi belajar'],
+  ['Saya dalam perjalanan','Aku di jalan'],
+  ['Saya sudah sampai','Aku sudah sampai'],
+  ['Terima kasih banyak','Makasih banyak'],
+  ['Saya lelah','Aku capek'],
+  ['Bisakah kamu membantu saya','Bisa bantu aku'],
+  ['Saya sedang bekerja','Aku lagi kerja'],
+  ['Apa yang sedang kamu lakukan','Kamu lagi ngapain'],
+  ['Saya ingin makan','Aku mau makan'],
+  ['Saya akan menelepon kamu nanti','Nanti aku telepon kamu'],
+  ['Saya sedang dalam perjalanan','Aku lagi di jalan'],['Saya sedang sibuk','Aku lagi sibuk'],
+  ['Saya mengerti','Aku paham'],['Saya sudah di rumah','Aku sudah di rumah'],
+  ['Saya sangat lelah','Aku capek banget'],['Saya juga','Aku juga']
+ ],
+ de:[
+  ['Ich habe Zeit','Ich hab Zeit'],
+  ['Wie geht es dir','Wie geht’s dir'],
+  ['Ich komme gleich','Ich komm gleich'],
+  ['Ich rufe dich später an','Ich ruf dich später an'],
+  ['Das ist in Ordnung','Das ist okay'],
+  ['Ich bin gerade unterwegs','Ich bin grad unterwegs'],
+  ['Ich freue mich darauf','Ich freu mich drauf'],
+  ['Ich schreibe dir morgen','Ich schreib dir morgen'],
+  ['Ich gehe jetzt nach Hause','Ich geh jetzt nach Hause'],
+  ['Ich schicke dir das gleich','Ich schick dir das gleich'],
+  ['Ich habe Hunger','Ich hab Hunger'],['Ich habe Durst','Ich hab Durst'],
+  ['Ich komme später','Ich komm später'],['Ich bin gerade zu Hause','Ich bin grad zu Hause'],
+  ['Ich melde mich später','Ich meld mich später']
+ ],
+ es:[
+  ['¿Cómo te encuentras','¿Cómo estás'],
+  ['¿Qué estás haciendo','¿Qué andas haciendo'],
+  ['Estoy de camino','Voy de camino'],
+  ['De acuerdo','Vale'],
+  ['En este momento estoy en casa','Ahora estoy en casa'],
+  ['Te llamaré más tarde','Te llamo más tarde'],
+  ['¿Puedes ayudarme','¿Me puedes ayudar'],
+  ['Nos veremos mañana','Nos vemos mañana'],
+  ['¿Te gustaría venir','¿Te apetece venir'],
+  ['Por supuesto que sí','Claro que sí'],
+  ['Te escribiré mañana','Te escribo mañana'],['Enseguida regreso','Vuelvo enseguida'],
+  ['En este momento estoy trabajando','Ahora estoy trabajando'],['Nos veremos luego','Nos vemos luego'],
+  ['¿Todo está bien','¿Todo bien']
+ ]
+};
+const chatForms=new Map(Object.entries(chatPairs).map(([lang,rows])=>[lang,new Map(rows)]));
 export function chatWording(text,lang){
- if(lang==='en')return text.replace(/^I would like to /,"I'd like to ").replace(/^I will /,"I'll ")
-  .replace(/^I am going to /,"I'm going to ").replace(/^I do not /,"I don't ")
-  .replace(/^I cannot /,"I can't ").replace(/^Let us (?=meet|go|talk|start|try|play|study)/,"Let's ");
- if(lang!=='id')return text;
- return text.replace(/^Bisakah (?:Anda|kamu) /,'Bisa ').replace(/^Apakah Anda /,'Apa kamu ')
-  .replace(/^Harap /,'Tolong ').replace(/^Saya /,'Aku ').replace(/^Anda /,'Kamu ')
-  .replace(/\bAnda\b/g,'kamu').replace(/\bsaya\b/g,'aku')
-  .replace(/\bkepadaku\b/g,'ke aku').replace(/\btautan\b/g,'link')
-  .replace(/\bberkas\b/g,'file').replace(/\bmengirimkan\b/g,'kirim')
-  .replace(/\bmembantuku\b/g,'bantu aku').replace(/\bmeneleponku\b/g,'telepon aku');
+ const match=/^([^.!?।…\r\n]+)([.!?।…]*)$/u.exec(text);
+ if(!match)return text;
+ const [,line,marks]=match;
+ // These slots are protected by sentences(). Never substitute their contents.
+ if(lang==='id'&&line==='Harap beri tahu ⟦0⟧ untuk mengirimkan tautan ⟦1⟧ sebelum ⟦2⟧')
+  return 'Tolong beri tahu ⟦0⟧ untuk kirim link ⟦1⟧ sebelum ⟦2⟧'+marks;
+ if(lang==='id'&&line==='Harap beri tahu ⟦0⟧ untuk memeriksa tautan ⟦1⟧ sebelum kelas')
+  return 'Tolong beri tahu ⟦0⟧ untuk cek link ⟦1⟧ sebelum kelas'+marks;
+ const value=chatForms.get(lang)?.get(line);
+ return value?value+marks:text;
 }
