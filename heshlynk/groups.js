@@ -196,7 +196,7 @@ export function groupSearch({log,top,el,button,older,now}){
  bar.hidden=true;bar.setAttribute('role','search');bar.append(close,input,previous,next,controls);top.append(launch);
  return {bar,refresh,get engaged(){return !bar.hidden&&!!input.value.trim()}};
 }
-export function groups({activePair,translationPanel,makeView,translated=async data=>data,avatar,mediaNode,reportAbuse,encryptionMark,messageSheet,confirmRemoval,clearSelection,me,contacts,crypt,api,el,open,button,toast,cleanup,showGroups,rotationIssues,reviewKey},start='list'){
+export function groups({activePair,translationPanel,makeView,translated=async data=>data,avatar,mediaNode,showAttachment,reportAbuse,encryptionMark,messageSheet,confirmRemoval,clearSelection,me,contacts,crypt,api,el,open,button,toast,cleanup,showGroups,rotationIssues,reviewKey},start='list'){
  let dirty=false;
  const hint=text=>el('p','detail',text);
  function create(){
@@ -476,7 +476,7 @@ export function groups({activePair,translationPanel,makeView,translated=async da
     }
    },true,()=>{if(!closed){pair=activePair(scope);subtitleText()}});
   }
-  const files=groupFiles({room,me,api,el,button,mediaNode,messageSheet,toast,translateRoom,isReady:canAttach,sendFile:async blob=>{
+  const files=groupFiles({room,me,api,el,button,mediaNode,showAttachment,log,messageSheet,toast,translateRoom,isReady:canAttach,sendFile:async blob=>{
    if(!canAttach())return;
    const active=mode,value=draft.value.trim();
    sending=true;updateBanner();

@@ -6,6 +6,12 @@ A messenger for the web and Android. Write a message offline, schedule a time ca
 
 [**Open the web app**](https://heshlynk.heshlynk.workers.dev/) · [Android build](android/README.md) · [Technical guide](GUIDE.md) · [Domain migration](MIGRATION.md)
 
+## v68 · Photos and documents
+
+Photos open from the conversation at their original resolution. Direct and group chats share a compact document card with the filename, size when known, and a save button. Tap a file to open its preview or download the original.
+
+On Android 10+ with Heshlynk 2.8, open **Settings → Storage → Auto-save to phone**. Photos and videos and Documents are separate switches, both off initially. As you browse, new incoming attachments can be saved to the phone. Opening an old thread does not export its earlier history. Locked and hidden chats, disappearing messages and view-once photos are excluded. Copies outside the app remain after a message or account is deleted. Use the save button for individual files.
+
 ## v67 · Chat style, verification and larger files
 
 Choose **+ → Auto translate → Translation style** in a chat or group. **Casual** is the default. The on-device wording pass uses reviewed sentence matches and preserves uncertain output. **Standard** skips the casual pass. Both keep the original available. See [50 before-and-after examples](TRANSLATION-EXAMPLES.md).

@@ -6,6 +6,8 @@ import android.content.*;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
+import android.provider.MediaStore;
+import java.io.IOException;
 import android.os.*;
 import android.util.Base64;
 import android.view.*;
@@ -73,6 +75,9 @@ public final class Launcher extends Activity {
  private boolean choosingDestination;
  private final ExecutorService io=Executors.newSingleThreadExecutor();
  private OutputStream stream; // accessed only on io
+ private Uri pendingMedia;
+ private long remaining;
+ private String pendingType;
 
  private static boolean trusted(Uri u){
   return u!=null && "https".equals(u.getScheme()) && HOST.equals(u.getEncodedAuthority());
@@ -261,7 +266,7 @@ public final class Launcher extends Activity {
   }
  }
  // Only the first-party page receives this port. Files are written one chunk
- // at a time, strictly to the destination selected in the system picker.
+ // at a time, to a picked document or an app-owned MediaStore entry.
  private void connect(){
   if(Build.VERSION.SDK_INT>=30)publishInsets();
   WebMessagePort[] ports=web.createWebMessageChannel();
@@ -347,6 +352,19 @@ public final class Launcher extends Activity {
      edgeColors(Color.parseColor("#"+text.substring(5,11)),Color.parseColor("#"+text.substring(12)));
      return;
     }
+    if(text.startsWith("album:")){
+     if(Build.VERSION.SDK_INT<29||!visible||choosingDestination||chooser!=null||text.length()>340){
+      notifyPage(port,"error");return;
+     }
+     io.execute(()->{
+      try{
+       if(stream!=null)throw new IOException();
+       beginMedia(text);
+       notifyPage(port,"next");
+      }catch(Exception e){closeStream();notifyPage(port,"error");}
+     });
+     return;
+    }
     if(text.startsWith("save:")&&!choosingDestination&&chooser==null){
      String file=text.substring(5).replaceAll("[^A-Za-z0-9_. -]","_");
      if(file.isEmpty()||file.length()>150)file="Heshlynk-file";
@@ -360,15 +378,31 @@ public final class Launcher extends Activity {
     io.execute(()->{
      if(stream==null)return;
      try{
-      if("finish".equals(text)){stream.close();stream=null;notifyPage(port,"done");}
-      else if(text.startsWith("chunk:")&&text.length()<=65542){
-       stream.write(Base64.decode(text.substring(6),Base64.NO_WRAP));notifyPage(port,"next");
+      if("finish".equals(text)){
+       stream.close();stream=null;
+       if(pendingMedia!=null){
+        if(remaining!=0)throw new IOException();
+        ContentValues ready=new ContentValues();
+        ready.put(MediaStore.MediaColumns.IS_PENDING,0);
+        if(getContentResolver().update(pendingMedia,ready,null,null)!=1)throw new IOException();
+        pendingMedia=null;pendingType=null;
+       }
+       notifyPage(port,"done");
+      }else if(text.startsWith("chunk:")&&text.length()<=65542){
+       byte[] bytes=Base64.decode(text.substring(6),Base64.NO_WRAP);
+       if(pendingMedia!=null){
+        if(bytes.length<1||bytes.length>remaining)throw new IOException();
+        if(pendingType!=null&&!matchesFile(pendingType,bytes))throw new IOException();
+        pendingType=null;remaining-=bytes.length;
+       }
+       stream.write(bytes);notifyPage(port,"next");
       }else{closeStream();notifyPage(port,"error");}
      }catch(Exception e){closeStream();notifyPage(port,"error");}
     });
    }
   });
   web.postWebMessage(new WebMessage("heshlynk-files",new WebMessagePort[]{ports[1]}),Uri.parse(HOME));
+  if(Build.VERSION.SDK_INT>=29)notifyPage(channel,"album:ready");
   deliverAnswer();
  }
  private void deliverAnswer(){
@@ -379,8 +413,67 @@ public final class Launcher extends Activity {
  private void notifyPage(WebMessagePort target,String text){
   runOnUiThread(()->{if(target!=null&&target==channel)target.postMessage(new WebMessage(text));});
  }
+ // Never accept a filesystem path, content URI or arbitrary MIME from the page.
+ // Pending rows stay invisible until the exact announced length has arrived.
+ private void beginMedia(String text)throws IOException{
+  String[] job=text.split(":",4);
+  if(job.length!=4)throw new IOException();
+  String ext=job[1],mime;
+  switch(ext){
+   case "jpg":mime="image/jpeg";break;
+   case "png":mime="image/png";break;
+   case "webp":mime="image/webp";break;
+   case "gif":mime="image/gif";break;
+   case "bmp":mime="image/bmp";break;
+   case "avif":mime="image/avif";break;
+   case "mp4":mime="video/mp4";break;
+   case "webm":mime="video/webm";break;
+   case "pdf":mime="application/pdf";break;
+   case "txt":mime="text/plain";break;
+   case "docx":mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document";break;
+   case "xlsx":mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";break;
+   case "pptx":mime="application/vnd.openxmlformats-officedocument.presentationml.presentation";break;
+   case "zip":mime="application/zip";break;
+   default:throw new IOException();
+  }
+  remaining=Long.parseLong(job[2]);
+  if(remaining<1||remaining>500L*1024*1024)throw new IOException();
+  String stem=job[3].replaceFirst("\\.[^.]*$","").replaceAll("[^\\p{L}\\p{M}\\p{N}_ -]","_").trim();
+  if(stem.isEmpty()||stem.length()>100)stem="Heshlynk";
+  boolean image=mime.startsWith("image/"),video=mime.startsWith("video/");
+  String folder=image?Environment.DIRECTORY_PICTURES:video?Environment.DIRECTORY_MOVIES:Environment.DIRECTORY_DOWNLOADS;
+  Uri dest=image?MediaStore.Images.Media.EXTERNAL_CONTENT_URI:video?MediaStore.Video.Media.EXTERNAL_CONTENT_URI:MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+  ContentValues row=new ContentValues();
+  row.put(MediaStore.MediaColumns.DISPLAY_NAME,stem+"."+ext);
+  row.put(MediaStore.MediaColumns.MIME_TYPE,mime);
+  row.put(MediaStore.MediaColumns.RELATIVE_PATH,folder+"/Heshlynk/");
+  row.put(MediaStore.MediaColumns.IS_PENDING,1);
+  pendingType=ext;
+  pendingMedia=getContentResolver().insert(dest,row);
+  if(pendingMedia==null)throw new IOException();
+  stream=getContentResolver().openOutputStream(pendingMedia,"w");
+  if(stream==null)throw new IOException();
+ }
+ private boolean matchesFile(String type,byte[] bytes){
+  String prefix=new String(bytes,0,Math.min(16,bytes.length),java.nio.charset.StandardCharsets.ISO_8859_1);
+  switch(type){
+   case "jpg":return prefix.startsWith("\u00ff\u00d8\u00ff");
+   case "png":return prefix.startsWith("\u0089PNG\r\n\u001a\n");
+   case "webp":return prefix.startsWith("RIFF")&&prefix.startsWith("WEBP",8);
+   case "gif":return prefix.startsWith("GIF87a")||prefix.startsWith("GIF89a");
+   case "bmp":return prefix.startsWith("BM");
+   case "avif":return prefix.startsWith("ftypavi",4);
+   case "mp4":return prefix.startsWith("ftyp",4);
+   case "webm":return prefix.startsWith("\u001aE\u00df\u00a3");
+   case "pdf":return prefix.startsWith("%PDF-");
+   case "txt":return !prefix.contains("\0");
+   default:return prefix.startsWith("PK\003\004")||prefix.startsWith("PK\005\006");
+  }
+ }
  private void closeStream(){
   try{if(stream!=null)stream.close();}catch(Exception ignored){}stream=null;
+  if(pendingMedia!=null)try{getContentResolver().delete(pendingMedia,null,null);}catch(Exception ignored){}
+  pendingMedia=null;pendingType=null;remaining=0;
  }
  // Use the same system-selected sound as the incoming call notification.
  // The page can request playback but cannot choose a URI or read the sound.

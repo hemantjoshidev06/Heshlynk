@@ -41,6 +41,21 @@ export function audioOrigin(build,origin,path){
 }
 export function androidFiles(notice){
  let port,active,request,directory,answer,inbox,translation,serial=0;
+ const queue=[];
+ function nextSave(){
+  if(active||!queue.length)return;
+  const job=active=queue.shift();
+  if(job.album&&(!job.allowed()||!job.trusted())){finish('cancel');return}
+  try{port.postMessage(job.command)}catch{finish('error')}
+ }
+ function finish(result){
+  const job=active;
+  active=null;
+  if(job?.album)job.resolve(result);
+  else if(result==='done')notice('Saved to your device');
+  else if(result!=='cancel')notice('Could not save this file.');
+  nextSave();
+ }
  const attach=event=>{
   if(event.data!=='heshlynk-files'||event.ports?.length!==1||port)return;
   port=event.ports[0];
@@ -66,6 +81,14 @@ export function androidFiles(notice){
   if(typeof document!=='undefined'&&parseFloat(navigator.userAgent.match(/HeshlynkAndroid\/([\d.]+)/)?.[1])>=1.5)watchBars(port);
   port.onmessage=async({data})=>{
    if(typeof data!=='string')return;
+   if(data==='album:ready'&&build>=28&&trusted()){
+    save.album=(name,file,ext,allowed)=>new Promise(resolve=>{
+     if(!trusted()||!file?.size||file.size>500*1024*1024||!(/^[a-z0-9]{2,5}$/).test(ext))return resolve('error');
+     queue.push({file,offset:0,album:true,resolve,allowed,trusted,command:'album:'+ext+':'+file.size+':'+name.slice(0,180)});
+     nextSave();
+    });
+    return;
+   }
    if(data.startsWith('translated:')){
     const prefix='translated:'+translation?.id+':';
     if(!translation||!data.startsWith(prefix))return;
@@ -97,6 +120,7 @@ export function androidFiles(notice){
     try{
      const file=job.file;
      if(active!==job)return;
+     if(job.album&&(!trusted()||!job.allowed())){port.postMessage('abort');return}
      if(job.offset>=file.size){port.postMessage('finish');return}
      const next=file.slice(job.offset,job.offset+49152);
      const bytes=new Uint8Array(await next.arrayBuffer());
@@ -104,12 +128,8 @@ export function androidFiles(notice){
      let chunk='';
      for(let i=0;i<bytes.length;i+=8192)chunk+=String.fromCharCode(...bytes.subarray(i,i+8192));
      job.offset+=bytes.length;port.postMessage('chunk:'+btoa(chunk));
-    }catch{port.postMessage('abort');active=null;notice('File unavailable. Try opening it again.')}
-   }else{
-    active=null;
-    if(data==='done')notice('Saved to your device');
-    else if(data!=='cancel')notice('Could not save this file.');
-   }
+    }catch{try{port.postMessage('abort')}catch{finish('error')}}
+   }else if(['done','cancel','error'].includes(data))finish(data);
   };
  };
  window.addEventListener('message',event=>{
@@ -127,9 +147,9 @@ export function androidFiles(notice){
  save.message=()=>{if(!port)return false;port.postMessage('ring:message');return true};
  function save(name,file){
   if(!port){notice('Still connecting to Android. Try again in a moment.');return}
-  if(active){notice('Finish saving the current file first.');return}
-  active={file,offset:0};
-  port.postMessage('save:'+name);
+  if(active&&!active.album||queue.some(job=>!job.album)){notice('Finish saving the current file first.');return}
+  queue.unshift({file,offset:0,command:'save:'+name});
+  nextSave();
  }
  save.ring=on=>{
   if(!port)return false;

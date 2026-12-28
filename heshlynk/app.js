@@ -1,4 +1,5 @@
 import './alerts.js';
+import {attachmentCard,canExport,autoExports} from './attachments.js';
 import {transfer,sealUpload,readUpload,fileLimit,appendBackupFile,backupBlob,backupIndex,backupFile} from './transfers.js';
 import {directRef,directQuote,paintQuote,quoteLoader,unavailable} from './quotes.js';
 import {composerEmoji} from './composer-emoji.js';
@@ -25,6 +26,8 @@ const byteColors={jade:'Ember',blue:'Tide',plum:'Bloom',rust:'Moss'};
 const $=id=>document.getElementById(id),main=document.querySelector('main'),modal=$('modal'),content=$('content');
 localizePage();
 const icons={
+ saveMedia:'M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
+ savedMedia:'M4 12l5 5L20 6',
  translate:'M3 5h11M8 2v3M5 8c1 4 3 6 7 8M12 5c-1 6-4 10-9 12m9 4 5-12 5 12m-8-4h6',
  pixel:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
  refreshBoard:'M20 5v6h-6m6 0a8 8 0 1 0-2 7',
@@ -106,6 +109,8 @@ const nativeTone=nativeAndroid&&Number(navigator.userAgent.match(/HeshlynkBuild\
 const nativeAlertsV2=nativeAndroid&&Number(navigator.userAgent.match(/HeshlynkBuild\/(\d+)/)?.[1])>=21;
 const nativeChannels=nativeAndroid&&Number(navigator.userAgent.match(/HeshlynkBuild\/(\d+)/)?.[1])>=27;
 const saveOnPhone=nativeAndroid?androidFiles(toast):null;
+const copyToPhone=autoExports(local);
+let deviceExports={};
 const translations=translationQueue(()=>translator({native:()=>saveOnPhone?.translate,installed,fallback:phraseEngine,cancel:stopModel}));
 let languageChoices;
 const preferences=()=>languageChoices;
@@ -652,6 +657,7 @@ async function enter(){
  if(user.pin)try{protectedChats=new Set(await personal('chat-locks')||[])}catch{lockUnknown=true}
  try{book=await personal('inbox-lists')||{lists:[],later:[]}}catch{bookError=true;toast('Saved lists could not be opened. Reopen the app to try again.')}
  deviceTone=nativeAlertsV2?null:await personal('call-tone').catch(()=>null);
+ deviceExports=await personal('auto-save').catch(()=>null)||{};
  const cached=await personal('directory').catch(()=>null);
  if(cached){
   me=cached.me;contacts=cached.contacts;await pinContacts(contacts);appearance();renderList();loadingLook=loadLook();
@@ -827,7 +833,17 @@ $('install').onclick=installOptions;
 async function storageSettings(){
  const relay=el('section','storageMeter'),device=el('section','storageMeter');
  relay.append(el('p','',t('Checking transfers…')));device.append(el('p','',t('Checking device storage…')));
- open('Storage',relay,device,backSettings());
+ const controls=[];
+ if(saveOnPhone?.album){
+  const update=(kind,label)=>toggle(label,!!deviceExports[kind],async on=>{
+   const settings={...deviceExports,[kind]:on?Date.now():0};
+   await personal('auto-save',settings);deviceExports=settings;
+  });
+  controls.push(el('h3','sectionTitle',t('Auto-save to phone')),
+   update('media','Photos and videos'),update('files','Documents'),
+   el('small','detail',t('New downloads appear outside Heshlynk in Gallery or Downloads. Private and disappearing media stay in the app.')));
+ }
+ open('Storage',...controls,relay,device,backSettings());
  const amount=n=>n>=1073741824?(n/1073741824).toFixed(1)+' GiB':n>=1048576?(n/1048576).toFixed(1)+' MiB':Math.ceil(n/1024)+' KiB';
  function gauge(node,title,used,limit){
   node.replaceChildren(el('small','meterTitle',title));
@@ -1388,7 +1404,7 @@ let protectedChats=new Set(),lockUnknown=false;
 const access=p=>chatAccess(p.id,!!user?.pin,lockUnknown,protectedChats);
 const isHidden=p=>access(p).hidden;
 const isProtected=p=>access(p).locked;
-const toolContext=()=>({translated,activePair,translationPanel,makeView,avatar,mediaNode,reportAbuse,el,button,encryptionMark,messageSheet,confirmRemoval,clearSelection,api,crypt,me,reviewKey,rotationIssues,contacts:contacts.filter(p=>!isHidden(p)),toast,open,cleanup:fn=>overlayCleanup=fn});
+const toolContext=()=>({translated,activePair,translationPanel,makeView,avatar,mediaNode,showAttachment,reportAbuse,el,button,encryptionMark,messageSheet,confirmRemoval,clearSelection,api,crypt,me,reviewKey,rotationIssues,contacts:contacts.filter(p=>!isHidden(p)),toast,open,cleanup:fn=>overlayCleanup=fn});
 const nearbyTools=async()=> (await import('./nearby.js')).nearby({...toolContext(),me:{...me,pub:user.pub}});
 async function scanFriend(){
  (await nearbyTools()).scanContact((handle,fp,camera)=>findHandle(handle,fp,camera));
@@ -2364,9 +2380,13 @@ function mediaNode(file,name,src,once=false,meta={}){
  const type=file.type,photo=photoType(type),voice=/^audio\/(webm|ogg|mp4|mpeg|wav)/.test(type);
  const box=el('div','media');
  if(photo){const img=el('img');img.src=src;img.alt=name;box.append(img)}
+ if(/^video\/(mp4|webm)(?:;|$)/i.test(type)){
+  const film=el('video');film.controls=true;film.playsInline=true;film.preload='metadata';film.src=src;box.append(film);
+ }
  if(voice){box.append(player(el('div'),async()=>file,meta,report));return box}
  if(!once){
-  const a=el('a','plain',name);a.href=src;a.download=name;a.rel='noopener';
+  const a=el('a','plain attachmentSave',t('Save to device'));icon(a,'saveMedia');a.href=src;a.download=name;a.rel='noopener';
+  if(!photo)box.append(el('strong','fileTitle',name));
   if(saveOnPhone)a.onclick=e=>{e.preventDefault();saveOnPhone(name,file)};
   box.append(a);
  }
@@ -2378,7 +2398,7 @@ function review(file,once=false,seconds,original=false){
  const src=URL.createObjectURL(file),name=(file.name||'Voice message').slice(0,125);
  open(once?'View once':file.type.startsWith('audio/')?'Voice message':photoType(file.type)?'Send photo':'Send attachment',mediaNode(file,name,src,once),
  el('small','',(original?t('Original quality · May include location data. '):'')+(once?t('The first open removes the server copy. Screenshots are possible.'):t('The receiver has three days to download. Save a copy outside this browser to keep it.'))),
- button('Send',()=>transmit({name,seconds,type:file.type.slice(0,80),ref:crypto.randomUUID()},{once},file),'primary wide'));
+ button('Send',()=>transmit({name,size:file.size,seconds,type:file.type.slice(0,80),ref:crypto.randomUUID()},{once},file),'primary wide'));
  if(photoType(file.type)){
   const active=ticket;
   const edit=button('Edit photo',async()=>{
@@ -2389,68 +2409,48 @@ function review(file,once=false,seconds,original=false){
  }
  overlayCleanup=()=>URL.revokeObjectURL(src);
 }
-// Fetch only photos near the viewport. Keep the encrypted copy before acknowledging delivery.
-const pendingPhotos=new Map(),photoNodes=new Map();
-const visiblePhotos=new IntersectionObserver(entries=>{
- for(const {target,isIntersecting} of entries)if(isIntersecting&&target.isConnected){
-  visiblePhotos.unobserve(target);photoNodes.get(target)?.load();
- }
-},{root:log,rootMargin:'200px'});
+// Only the logged-in recipient may opt into a separate, device-visible copy.
+const attachmentNodes=new Map();
 new MutationObserver(()=>{
- for(const [node,item] of photoNodes)if(!log.contains(node)){
-  visiblePhotos.unobserve(node);photoNodes.delete(node);
-  if(item.src)URL.revokeObjectURL(item.src);
+ for(const [slot,clean] of attachmentNodes)if(!log.contains(slot)){
+  clean();attachmentNodes.delete(slot);
  }
 }).observe(log,{childList:true,subtree:true});
-async function photoBlob(p,m,keyId,own){
- const decrypt=await pins.reader(p);
- let box=await local('get',keyId);
- if(own&&!box)throw Error('Available on sending device');
- const download=!box;
- if(download)box=(await api('file',{peer:p.id,id:m.id})).file;
- const blob=await readUpload(decrypt,'file/'+m.data.ref,box,m.data.type);
- if(download&&peer?.id===p.id&&mediaId(p,m.id)===keyId&&currentMessage(m.id)){
-  await storeMedia(keyId,box,m.expires);
-  api('ack',{peer:p.id,id:m.id}).catch(()=>{});
- }
- return blob;
-}
-function inlinePhoto(slot,m,p,keyId,own){
- const b=button('Loading photo…',()=>item.load(),'inlinePhoto');
- b.setAttribute('aria-label','Open photo');slot.append(b);
- const item={async load(){
-  if(b.disabled||item.src||!b.isConnected)return;
-  b.disabled=true;
-  try{
-   if(!pendingPhotos.has(keyId))pendingPhotos.set(keyId,photoBlob(p,m,keyId,own).finally(()=>pendingPhotos.delete(keyId)));
-   const blob=await pendingPhotos.get(keyId);
-   if(!b.isConnected||peer?.id!==p.id)return;
-   const img=el('img');img.alt='Photo';img.draggable=false;img.decoding='async';
-   item.src=URL.createObjectURL(blob);
-   img.onload=()=>{
-    if(!b.isConnected)return;
-    const bottom=log.scrollHeight-log.scrollTop-log.clientHeight<80;
-    b.replaceChildren(img);
-    if(bottom)log.scrollTop=log.scrollHeight;
-   };
-   img.onerror=()=>{b.textContent=t('Open original')};
-   img.src=item.src;
-   b.onclick=()=>{
-    const src=URL.createObjectURL(blob);
-    open('Photo',mediaNode(blob,m.data.name,src));
-    overlayCleanup=()=>URL.revokeObjectURL(src);
-   };
-  }catch(e){
-   b.textContent=e.message==='Available on sending device'?t('On sending device'):t('Photo unavailable · Retry');
-   b.title=e.message;
-  }finally{b.disabled=false}
- }};
- photoNodes.set(b,item);visiblePhotos.observe(b);
+function showAttachment(slot,meta,id,own,expires,at,person,list,load,view){
+ const account=user.id;
+ const auto=info=>!!saveOnPhone?.album&&user?.id===account&&ready&&!locking&&
+  canExport(info,deviceExports,{own,expires,at,protectedChat:!!person&&(lockUnknown||isProtected(person)||isHidden(person))});
+ const save=(name,blob)=>{
+  if(saveOnPhone)return saveOnPhone(name,blob);
+  exportFile(name,blob);
+ };
+ return attachmentCard({slot,id,meta,load,view,save,auto,el,button,icon,t,log:list,
+  exportCopy:(info,blob)=>copyToPhone(id,info,blob,saveOnPhone.album,()=>auto(info))});
 }
 async function mediaButton(slot,m,p){
  const keyId=mediaId(p,m.id),own=m.author===me.id;
  if(m.onceonly&&m.viewed){slot.textContent=t('Opened');return}
- if(!m.onceonly&&photoType(m.data.type))return inlinePhoto(slot,m,p,keyId,own);
+ if(!m.onceonly&&!/^audio\/(webm|ogg|mp4|mpeg|wav)/.test(m.data.type)){
+  const clean=showAttachment(slot,m.data,keyId,own,m.expires,m.at,p,log,async()=>{
+   const decrypt=await pins.reader(p);
+   let box=await local('get',keyId);
+   if(own&&!box)throw Error('Available on sending device');
+   const download=!box;
+   if(download)box=(await api('file',{peer:p.id,id:m.id})).file;
+   const type=photoType(m.data.type)||/^video\/(mp4|webm)$/i.test(m.data.type)?m.data.type:'application/octet-stream';
+   const blob=await readUpload(decrypt,'file/'+m.data.ref,box,type);
+   if(download&&peer?.id===p.id&&mediaId(p,m.id)===keyId&&currentMessage(m.id)){
+    try{await storeMedia(keyId,box,m.expires);api('ack',{peer:p.id,id:m.id}).catch(()=>{})}
+    catch{toast('Storage full. Save a copy before it expires.')}
+   }
+   return blob;
+  },blob=>{
+   const src=URL.createObjectURL(blob);
+   open(photoType(blob.type)?'Photo':'Attachment',mediaNode(blob,m.data.name,src));
+   overlayCleanup=()=>URL.revokeObjectURL(src);
+  });
+  attachmentNodes.set(slot,clean);return;
+ }
  let box=!m.onceonly&&await local('get',keyId);
  if(own&&!box){slot.textContent=m.onceonly?t('View-once photo sent'):m.data.name+' · On sending device';return}
  if(!m.onceonly&&/^audio\/(webm|ogg|mp4|mpeg|wav)/.test(m.data.type)){
@@ -2724,7 +2724,8 @@ function restoreSettings(){
    appearance();renderList();
    deviceTone=null;
    const resetLists=bookError||savingBook?Promise.resolve():personal('inbox-lists',{...book,hidePreviews:false,hideArchive:false}).then(()=>{book.hidePreviews=false;book.hideArchive=false});
-   const localResult=await Promise.allSettled([personal('call-tone',null),personal('wallpaper',null),cacheDirectory(),resetLists]);
+   deviceExports={};
+   const localResult=await Promise.allSettled([personal('auto-save',null),personal('call-tone',null),personal('wallpaper',null),cacheDirectory(),resetLists]);
    renderList();
    settings();
    toast(localResult.some(x=>x.status==='rejected')?'Account reset. Some local preferences could not be cleared.':'Default settings restored');
@@ -3290,7 +3291,7 @@ function settingsSearch(){
   'Chat Theme':'wallpaper background colors bubbles blur',
   'Appearance':'dark light system byte night motion text size font color',
   'Notifications':'alerts message sound ringtone call tone quiet hours do not disturb',
-  'Storage':'media cache files downloads',
+  'Storage':'media cache files downloads gallery auto-save photos documents videos',
   'Heshlynk Assistant':'help ask ai',
   'My new messages':'timer disappear expiry',
   'Restore default settings':'reset preferences'

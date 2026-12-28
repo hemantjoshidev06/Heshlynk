@@ -168,12 +168,12 @@ export function sealGroupUpload(room,person,nonce,file){
 }
 export async function readAttachment(room,post,box,meta){
  const key=roomKey(room,post.version),context=fileID(room,post.author,post.nonce,post.version);
- const type=photoType(meta.type)||/^audio\/(webm|ogg|mp4|mpeg|wav)(;|$)/i.test(meta.type)?meta.type:'application/octet-stream';
+ const type=photoType(meta.type)||/^video\/(mp4|webm)$/i.test(meta.type)||/^audio\/(webm|ogg|mp4|mpeg|wav)(;|$)/i.test(meta.type)?meta.type:'application/octet-stream';
  const data=await readUpload((name,payload)=>read(key,name,payload),context,box,type);
  if(data.size!==meta.size||data.size>fileLimit)throw Error('Invalid attachment.');
  return data;
 }
-export function groupFiles({room,me,api,el,button,mediaNode,messageSheet,toast,sendFile,isReady,translateRoom}){
+export function groupFiles({room,me,api,el,button,mediaNode,showAttachment,log,messageSheet,toast,sendFile,isReady,translateRoom}){
  const panel=el('section','groupAttachments'),file=el('input'),photo=el('input');
  const cache=seq=>me.id+'/'+room.id+'/'+seq;
  let stopped=false,rec,clock,requesting=false;
@@ -232,51 +232,48 @@ export function groupFiles({room,me,api,el,button,mediaNode,messageSheet,toast,s
   finally{requesting=false}
  }
  panel.hidden=true;
- const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
-  for(const e of entries)if(e.isIntersecting){observer.unobserve(e.target);e.target.fetchMedia()}
- },{rootMargin:'150px'}):null;
  function render(node){
-  const {post,content}=node,meta=content.file;
-  const slot=el('div','groupFile'),picture=photoType(meta.type);
-  let loading=false,dead=false,url;
-  async function fetchMedia(){
-   if(loading||dead||stopped)return;
-   loading=true;slot.textContent=t('Opening…');
-   try{
-    const ref=cache(post.seq);
-    const cached=await local('get',ref).catch(()=>null);
-    const box=cached||(await api('circleFile',{room:room.id,seq:post.seq})).file;
-    const blob=await readAttachment(room,post,box,meta);
-    if(dead||stopped)return;
-    if(!cached){
-     try{
-      await storeMedia(ref,box,post.expires);
-      if(post.author!==me.id)api('circleAck',{room:room.id,seq:post.seq}).catch(()=>{});
-     }catch{toast('Storage full. Save a copy before it expires.')}
-    }
-    if(dead||stopped)return;
-    url=URL.createObjectURL(blob);
-    const log=node.closest('.groupLog'),near=log&&log.scrollHeight-log.scrollTop-log.clientHeight<100;
-    const view=mediaNode(blob,meta.name,url,false,meta),img=view.querySelector('img');
-    if(img&&near)img.onload=()=>{if(log.isConnected&&log.scrollHeight-log.scrollTop-log.clientHeight<100+img.height)log.scrollTop=log.scrollHeight};
-    if(img){
-     const open=button('',()=>messageSheet(node,'Photo',[],[mediaNode(blob,meta.name,url)]),'inlinePhoto');
-     open.setAttribute('aria-label','Open photo');img.draggable=false;open.append(img);slot.replaceChildren(open);
-    }else slot.replaceChildren(view);
-    if(near)log.scrollTop=log.scrollHeight;
-   }catch(e){if(!dead)slot.replaceChildren(button(e.status===410?'File expired':'Retry attachment',fetchMedia,'plain'))}
-   finally{loading=false}
-  }
-  slot.fetchMedia=fetchMedia;
-  node.dispose=()=>{
-   dead=true;observer?.unobserve(slot);
-   slot.querySelector('.voiceStrip')?.dispose?.();if(url)URL.revokeObjectURL(url);
-  };
-  slot.append(button(picture?'Open photo':'Open attachment',fetchMedia,'plain'));
+  const {post,content}=node,meta=content.file,ref=cache(post.seq);
+  const slot=el('div','groupFile');
+  let dead=false,url;
   node.append(slot);
-  if(picture||meta.voice){if(observer)observer.observe(slot);else fetchMedia()}
+  async function fetchMedia(){
+   const cached=await local('get',ref).catch(()=>null);
+   const box=cached||(await api('circleFile',{room:room.id,seq:post.seq})).file;
+   const blob=await readAttachment(room,post,box,meta);
+   if(!stopped&&!cached){
+    try{
+     await storeMedia(ref,box,post.expires);
+     if(post.author!==me.id)api('circleAck',{room:room.id,seq:post.seq}).catch(()=>{});
+    }catch{toast('Storage full. Save a copy before it expires.')}
+   }
+   return blob;
+  }
+  if(/^audio\/(webm|ogg|mp4|mpeg|wav)/i.test(meta.type)){
+   async function play(){
+    slot.textContent=t('Opening…');
+    try{
+     const blob=await fetchMedia();
+     if(dead||stopped)return;
+     url=URL.createObjectURL(blob);slot.replaceChildren(mediaNode(blob,meta.name,url,false,meta));
+    }catch{if(!dead)slot.replaceChildren(button('Retry attachment',play,'plain'))}
+   }
+   const observer=globalThis.IntersectionObserver&&new IntersectionObserver(entries=>{
+    if(entries.some(e=>e.isIntersecting)){observer.disconnect();play()}
+   },{rootMargin:'150px'});
+   node.dispose=()=>{dead=true;observer?.disconnect();slot.querySelector('.voiceStrip')?.dispose?.();if(url)URL.revokeObjectURL(url)};
+   if(meta.voice){if(observer)observer.observe(slot);else play()}
+   else slot.append(button('Open attachment',play,'plain'));
+   return;
+  }
+  const clean=showAttachment(slot,meta,ref,post.author===me.id,post.expires,post.created,null,log,fetchMedia,blob=>{
+   if(stopped||dead)return;
+   url??=URL.createObjectURL(blob);
+   messageSheet(node,photoType(meta.type)?'Photo':'Attachment',[],[mediaNode(blob,meta.name,url,false,meta)]);
+  });
+  node.dispose=()=>{dead=true;clean();if(url)URL.revokeObjectURL(url)};
  }
  return {attach,panel,file,photo,render,hide,remember:(seq,box,expires)=>storeMedia(cache(seq),box,expires),
-  forget:seq=>local('delete',cache(seq)).catch(()=>{}),close:()=>{stopped=true;observer?.disconnect();hide()}};
+  forget:seq=>local('delete',cache(seq)).catch(()=>{}),close:()=>{stopped=true;hide()}};
 }
 
