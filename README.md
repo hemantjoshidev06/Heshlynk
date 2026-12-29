@@ -6,6 +6,12 @@ A messenger for the web and Android. Write a message offline, schedule a time ca
 
 [**Open the web app**](https://heshlynk.heshlynk.workers.dev/) · [Android build](android/README.md) · [Technical guide](GUIDE.md) · [Domain migration](MIGRATION.md)
 
+## v71 · Upload progress and compact calls
+
+- Files, photos and voice messages show their size in direct chats and groups. The ring tracks encryption (the first 10%) and bytes uploaded. It fills completely when the server confirms the message. Delivery and read receipts still work separately.
+- Tap the phone or video icon on a finished call to call again. The compact record keeps the time, direction and outcome.
+- This update runs in the web app and the existing Android shell. It needs no new APK or database migration.
+
 ## v70 · Message selection, faster chat and Ink Relay
 
 - Hold a message or right-click it and choose **Select multiple**. Tap up to 20 messages. Copy text or delete selected messages in direct and group chats. In direct chats you can also save and forward eligible messages. The delete menu offers deletion for everyone only for your own sent messages. Back or Escape ends selection. Batch actions use the existing checks for each message and can partially complete if connectivity drops.

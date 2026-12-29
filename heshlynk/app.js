@@ -1,6 +1,6 @@
 import './alerts.js';
-import {attachmentCard,canExport,autoExports} from './attachments.js';
-import {transfer,sealUpload,readUpload,fileLimit,appendBackupFile,backupBlob,backupIndex,backupFile} from './transfers.js';
+import {attachmentCard,canExport,autoExports,fileSize,uploadMeter} from './attachments.js';
+import {transfer,uploadRequest,sealUpload,readUpload,fileLimit,appendBackupFile,backupBlob,backupIndex,backupFile} from './transfers.js';
 import {directRef,directQuote,paintQuote,quoteLoader,unavailable} from './quotes.js';
 import {composerEmoji} from './composer-emoji.js';
 import {overview,initials,avatarTone,chatDate,chatDayLabel,presence} from './overview.js';
@@ -338,15 +338,16 @@ const uiLocale=language==='id'?'id-ID':undefined;
 const day=new Intl.DateTimeFormat(uiLocale,{month:'short',day:'numeric',year:'numeric'}).format;
 const time=new Intl.DateTimeFormat(uiLocale,{hour:'2-digit',minute:'2-digit'}).format;
 const stamp=t=>day(t)===day(Date.now())?time(t):day(t);
-async function api(op,args={},cancel){
+async function api(op,args={},cancel,progress){
  const token=user?.token;
- return transfer((action,data)=>{
+ return transfer((action,data,reportBytes)=>{
   if(token!==user?.token)throw Error('Session changed.');
-  return requestApi(action,data,cancel);
- },op,args);
+  return requestApi(action,data,cancel,reportBytes);
+ },op,args,progress);
 }
-async function requestApi(op,args,cancel){
- const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json',Authorization:user?.token||''},body:JSON.stringify({op,...args}),signal:cancel||AbortSignal.timeout(args.uploadPart!==undefined||op==='file'||op==='circleFile'?120000:35000)});
+async function requestApi(op,args,cancel,reportBytes){
+ const options={method:'POST',headers:{'Content-Type':'application/json',Authorization:user?.token||''},body:JSON.stringify({op,...args}),signal:cancel||AbortSignal.timeout(reportBytes||args.uploadPart!==undefined||op==='file'||op==='circleFile'?120000:35000)};
+ const r=await (reportBytes&&typeof XMLHttpRequest==='function'?uploadRequest(options,reportBytes):fetch('/api',options));
  const x=await r.json().catch(()=>null);
  if(!x)throw Object.assign(Error('The server did not return a usable response. Try again.'),{status:503});
  if(!r.ok){
@@ -579,7 +580,7 @@ async function logout(all=false){
  await drafts.flush();await api(all?'revoke':'logout',{all});await reset();
 }
 let deliveries,offline=false,cachedDirectory='',retryDelay=0,reconnectAt=0;
-const optimistic=new Map();
+const optimistic=new Map(),uploads=new WeakMap();
 function connection(down){
  const changed=offline!==down;
  offline=down;
@@ -620,7 +621,9 @@ function drawQueue(){
   if(r.peer!==peer.id||inHistory.has(r.nonce))continue;
   const bubble=el('article','bubble mine inTransit');
   const state=item.sending?'Sending…':item.failed?'Could not send':item.next?'Waiting to retry':'Queued';
-  bubble.append(el('div','body',optimistic.get(r.nonce)||t('Encrypted message')),el('small','meta',state));
+  const meter=uploads.get(r);
+  if(meter){meter.state(state);bubble.append(meter.node)}
+  else bubble.append(el('div','body',optimistic.get(r.nonce)||t('Encrypted message')),el('small','meta',state));
   if(!item.sending){
    if(item.failed)bubble.append(el('small','',item.error));
    if(item.next)bubble.append(button('Retry',()=>deliveries.retry(id),'plain'));
@@ -632,7 +635,9 @@ function drawQueue(){
   if(entry.peer!==peer.id)continue;
   if(inHistory.has(nonce)){confirmed.delete(nonce);continue}
   const b=el('article','bubble mine inTransit');
-  b.append(el('div','body',entry.text),el('small','meta',t('Sent ✓')));log.append(b);queueArrival(b,nonce);
+  if(entry.meter)b.append(entry.meter.node);
+  else b.append(el('div','body',entry.text),el('small','meta',t('Sent ✓')));
+  log.append(b);queueArrival(b,nonce);
  }
  const empty=log.querySelector('.empty');if(empty)empty.hidden=!!log.querySelector('.inTransit');
  if(bottom)log.scrollTop=log.scrollHeight;
@@ -643,7 +648,7 @@ function deliveryChanged(request,result){
  if(request){
   const value=optimistic.get(request.nonce);optimistic.delete(request.nonce);
   if(request.peer===peer?.id&&!filter&&!(request.at>Date.now())){
-   confirmed.set(request.nonce,{peer:peer.id,text:value||'Sent',id:result.id});
+   confirmed.set(request.nonce,{peer:peer.id,text:value||'Sent',id:result.id,meter:uploads.get(request)});
    signature='';
   }
   if(request.at>Date.now())toast('Scheduled for '+day(request.at));
@@ -680,7 +685,8 @@ async function enter(){
    try{data=await read(pinned.key,'letter/'+me.id,request.body)}
    catch{throw Object.assign(Error('Queued with a previous security code. Cancel and resend.'),{status:409})}
    const preview=await sealNotice(pinned,me.id,request,chatSnippet(data,false)).catch(()=>undefined);
-   return api('send',{...request,preview});
+   if(request.file&&!uploads.has(request)){uploads.set(request,uploadMeter(data,el,t));drawQueue()}
+   return api('send',{...request,preview},undefined,uploads.get(request)?.upload);
   },online:()=>ready&&!offline&&navigator.onLine});
  if(user.pin)try{protectedChats=new Set(locksState||[])}catch{lockUnknown=true}
  book=lists||{lists:[],later:[]};
@@ -697,7 +703,11 @@ async function enter(){
  for(const {request:r} of deliveries.ordered()){
   const person=contacts.find(c=>c.id===r.peer);
   if(r.moment){optimistic.set(r.nonce,'Moment');continue}
-  if(person)try{optimistic.set(r.nonce,summary({data:await read((await crypt(person)).key,'letter/'+me.id,r.body)}))}catch{}
+  if(person)try{
+   const data=await read((await crypt(person)).key,'letter/'+me.id,r.body);
+   optimistic.set(r.nonce,summary({data}));
+   if(r.file)uploads.set(r,uploadMeter(data,el,t));
+  }catch{}
  }
  ready=true;connection(!navigator.onLine||!me.email);
  $('lock').hidden=!user.pin;
@@ -1921,17 +1931,17 @@ async function moments(){
 function showCall(row){
  const info=callDetails(row,me.id);
  const tile=el('article','callEvent'+(info.mine?' outgoing':'')+(info.missed?' missed':''));
- const badge=el('span','callBadge');icon(badge,row.video?'video':'phone');
+ const badge=info.live?el('span','callBadge'):button('',()=>phone.start(peer,!!row.video),'callBadge redial');
+ icon(badge,row.video?'video':'phone');
+ if(!info.live){
+  badge.title=t(info.mine?'Call again':'Call back')+' · '+info.kind+' · '+peer.name;
+  badge.setAttribute('aria-label',badge.title);
+ }
  const details=el('div','callDetails');
  const title=el('strong','',info.kind);
  const sub=el('small','',info.direction+' · '+info.status);
  details.append(title,sub);
  const top=el('div','callOverview');top.append(badge,details,el('time','',time(row.at)));tile.append(top);
- if(!info.live){
-  const call=button(info.mine?'Call again':'Call back',()=>phone.start(peer,!!row.video),'redial');
-  call.setAttribute('aria-label',call.textContent+' · '+info.kind+' · '+peer.name);
-  tile.append(call);
- }
  return tile;
 }
 function updateJump(){
@@ -2251,6 +2261,7 @@ function forwardConfirm(m,source,to){
     const file=item.media?await forwardFile(item,source):null;
     const request=await forwardPacket(item,me.id,p.id,key,Number(me.prefs.ttl||0),file);
     if(!send.isConnected||!modal.open||!fresh())return;
+    if(file)uploads.set(request,uploadMeter({...item.data,size:file.size},el,t));
     await deliveries.add(request);deliveries.flush();
    }
    if(send.isConnected)close();
@@ -2342,7 +2353,7 @@ $('draft').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&innerW
 $('send').addEventListener('pointerdown',e=>{if(document.activeElement===$('draft'))e.preventDefault()});
 $('composer').onsubmit=e=>{e.preventDefault();$('draft').focus({preventScroll:true});sendText()};
 const mediaId=(p,id)=>me.id+'/'+p.id+'/'+id;
-async function transmit(data,extra={},file){
+async function transmit(data,extra={},file,meter){
  if(busy||!peer||!deliveries)return;
  const p=peer,edit=editing,original=$('draft').value,target=ticket,quote=reply;
  busy=true;$('send').disabled=true;
@@ -2359,7 +2370,8 @@ async function transmit(data,extra={},file){
   if(edit){
    await api('edit',{peer:p.id,id:edit.id,body});
   }else{
-   const payload=file?await sealUpload(key,'file/'+data.ref,file):undefined;
+   meter?.prepare(0);
+   const payload=file?await sealUpload(key,'file/'+data.ref,file,meter?.prepare):undefined;
    if(file&&(target!==ticket||peer?.id!==p.id||!ready||locking))return;
    const nonce=crypto.randomUUID();
    if(ticket===target&&!filter&&!(extra.at>Date.now())){
@@ -2367,7 +2379,9 @@ async function transmit(data,extra={},file){
     if(outgoingMotion.size>16)outgoingMotion.delete(outgoingMotion.keys().next().value);
    }
    optimistic.set(nonce,extra.moment?'Moment':summary({data}));
-   try{await deliveries.add({peer:p.id,body,nonce,ttl,file:payload,...extra})}
+   const request={peer:p.id,body,nonce,ttl,file:payload,...extra};
+   if(file)uploads.set(request,meter||uploadMeter(data,el,t));
+   try{await deliveries.add(request)}
    catch(error){optimistic.delete(nonce);throw Error('Could not save to this device. Free up browser storage and retry.')}
    deliveries.flush();
   }
@@ -2479,7 +2493,7 @@ function mediaNode(file,name,src,once=false,meta={}){
   const film=el('video');film.controls=true;film.playsInline=true;film.preload='metadata';film.src=src;box.append(film);
  }
  if(voice){box.append(player(el('div'),async()=>file,meta,report));return box}
- if(!once&&meta.composing&&!photo)box.append(el('strong','fileTitle',name));
+ if(!meta.composing)box.append(el('small','mediaBytes',fileSize(file.size)));
  if(!once&&!meta.composing){
   const a=el('a','plain attachmentSave',t('Save to device'));icon(a,'saveMedia');a.href=src;a.download=name;a.rel='noopener';
   if(!photo)box.append(el('strong','fileTitle',name));
@@ -2492,9 +2506,15 @@ function review(file,once=false,seconds,original=false){
  if(file.size>fileLimit||!file.size)return toast('Choose a file up to 500 MiB.');
  if(once&&!photoType(file.type))return toast('Choose a JPEG, PNG or WebP.');
  const src=URL.createObjectURL(file),name=(file.name||'Voice message').slice(0,125);
- open(once?'View once':file.type.startsWith('audio/')?'Voice message':photoType(file.type)?'Send photo':'Send attachment',mediaNode(file,name,src,once,{composing:true}),
+ const meta={name,size:file.size,seconds,type:file.type.slice(0,80)},meter=uploadMeter(meta,el,t);
+ open(once?'View once':file.type.startsWith('audio/')?'Voice message':photoType(file.type)?'Send photo':'Send attachment',mediaNode(file,name,src,once,{composing:true,seconds,size:file.size}),meter.node,
  el('small','',(original?t('Original quality · May include location data. '):'')+(once?t('The first open removes the server copy. Screenshots are possible.'):t('The receiver has three days to download. Save a copy outside this browser to keep it.'))),
- button('Send',()=>transmit({name,size:file.size,seconds,type:file.type.slice(0,80),ref:crypto.randomUUID()},{once},file),'primary wide'));
+ button('Send',async e=>{
+  const send=e.currentTarget;if(send.disabled||busy)return;
+  send.disabled=true;
+  try{await transmit({...meta,ref:crypto.randomUUID()},{once},file,meter)}
+  finally{if(send.isConnected&&modal.open&&content.contains(meter.node)){send.disabled=false;meter.state('')}}
+ },'primary wide'));
  if(photoType(file.type)){
   const active=ticket;
   const edit=button('Edit photo',async()=>{
@@ -2547,8 +2567,14 @@ async function mediaButton(slot,m,p){
   });
   attachmentNodes.set(slot,clean);return;
  }
+ // Reserve the waveform height before the log calculates its bottom edge.
+ if(!m.onceonly)slot.classList.add('voiceSlot');
  let box=!m.onceonly&&await local('get',keyId);
- if(own&&!box){slot.textContent=m.onceonly?t('View-once photo sent'):m.data.name+' · On sending device';return}
+ if(own&&!box){
+  slot.classList.remove('voiceSlot');
+  const status=m.onceonly?t('View-once photo sent'):t('On sending device');
+  slot.textContent=[status,fileSize(m.data.size)].filter(Boolean).join(' · ');return;
+ }
  if(!m.onceonly&&/^audio\/(webm|ogg|mp4|mpeg|wav)/.test(m.data.type)){
   player(slot,async()=>{
    const decrypt=await pins.reader(p);
@@ -2576,6 +2602,7 @@ async function mediaButton(slot,m,p){
   }finally{b.disabled=false}
  },'outline');
  slot.append(b);
+ if(m.onceonly&&fileSize(m.data.size))slot.append(el('small','mediaBytes',fileSize(m.data.size)));
 }
 let rec,interval;
 function cancelRecording(){

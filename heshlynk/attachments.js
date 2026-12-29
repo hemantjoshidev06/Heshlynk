@@ -78,8 +78,8 @@ export function attachmentCard({slot,meta,id,load,view,save,auto,exportCopy,el,b
    main.replaceChildren(img);shell.classList.add('hasMedia');
    if(video){
     const play=el('span','moviePlay','▶');play.setAttribute('aria-hidden','true');main.append(play);
-    main.append(el('span','movieSize',fileSize(blob.size)));
    }
+   main.append(el('span','movieSize',fileSize(blob.size)));
    if(follow)requestAnimationFrame(()=>{if(live())log.scrollTop=log.scrollHeight});
   };
   img.onerror=()=>{if(live())main.textContent=t('Open original')};
@@ -104,7 +104,8 @@ export function attachmentCard({slot,meta,id,load,view,save,auto,exportCopy,el,b
   }catch(error){
    if(!live())return;
    const message=error.status===410?'File expired':error.message==='Available on sending device'?'On sending device':'Retry attachment';
-   if(visual)main.textContent=t(message);else size.textContent=t(message);
+   const detail=[t(message),fileSize(meta.size)].filter(Boolean).join(' · ');
+   if(visual)main.textContent=detail;else size.textContent=detail;
    status.setAttribute('aria-label',t('Retry attachment'));
   }finally{busy=false;shell.classList.remove('transferring');shell.removeAttribute('aria-busy')}
  }
@@ -126,4 +127,37 @@ export function attachmentCard({slot,meta,id,load,view,save,auto,exportCopy,el,b
   }else setTimeout(fetchFile,0);
  }
  return ()=>{dead=true;observer?.unobserve(slot);jobs.delete(slot);if(url)URL.revokeObjectURL(url)};
+}
+
+// Never persist UI state or plaintext labels with an encrypted outbox item.
+export function uploadMeter(meta,el,t){
+ const type=String(meta.type||''),voice=type.startsWith('audio/');
+ const label=voice?t('Voice message'):type.startsWith('image/')?t('Photo'):type.startsWith('video/')?t('Video'):meta.name||t('File');
+ const node=el('div','uploadMeter'),ring=el('span','uploadRing'),value=el('span','ringValue');
+ const details=el('span','uploadDetails'),name=el('strong','uploadName',label),stats=el('small','uploadStats');
+ name.dir='auto';ring.setAttribute('role','progressbar');ring.setAttribute('aria-label',label);
+ ring.setAttribute('aria-valuemin','0');ring.setAttribute('aria-valuemax','100');
+ ring.append(value);details.append(name,stats);node.append(ring,details);
+ let percent=0,stage='';
+ function paint(state,n,active){
+  stage=state;percent=n;
+  ring.hidden=!state;
+  ring.classList.toggle('spinning',active);ring.classList.toggle('complete',n===100);
+  ring.style.setProperty('--filled',n+'%');
+  ring.setAttribute('aria-valuenow',String(n));value.textContent=n===100?'✓':n+'%';
+  stats.textContent=[fileSize(meta.size),state&&t(state)].filter(Boolean).join(' · ');
+ }
+ function prepare(fraction){paint('Preparing…',Math.floor(10*fraction),true)}
+ function upload(fraction){
+  if(fraction===1)return paint('Sent',100,false);
+  const n=Math.min(99,10+Math.floor(90*fraction));
+  if(stage!=='Sending…'||percent!==n)paint('Sending…',n,true);
+ }
+ function state(label){
+  if(label==='Sending…'&&(stage==='Sending…'||stage==='Sent'))return;
+  if(label==='Sending…')upload(0);
+  else paint(label,label==='Sent'?100:0,false);
+ }
+ state('');
+ return {node,prepare,upload,state};
 }

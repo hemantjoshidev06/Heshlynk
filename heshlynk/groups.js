@@ -500,7 +500,7 @@ export function groups({prepareText,clearDraftTranslation,activePair,translation
     }
    },true,()=>{if(!closed){pair=activePair(scope);subtitleText()}});
   }
-  const files=groupFiles({room,me,api,el,button,mediaNode,showAttachment,log,messageSheet,toast,translateRoom,isReady:canAttach,sendFile:async blob=>{
+  const files=groupFiles({room,me,api,el,button,mediaNode,showAttachment,log,messageSheet,toast,translateRoom,isReady:canAttach,sendFile:async(blob,meter)=>{
    if(!canAttach())return;
    const active=mode,value=draft.value.trim();
    sending=true;updateBanner();
@@ -511,12 +511,12 @@ export function groups({prepareText,clearDraftTranslation,activePair,translation
      const text=value||(!blob.name?'Voice message':blob.type.startsWith('image/')?'Photo':file.name);
      const caption=value?await translated({text},8400,scope,()=>!closed&&active===mode):{text};
      if(!caption)return;
-     const [data,box]=await Promise.all([postBox(room,me,{...caption,file,...(active?{reply:{seq:active.post.seq}}:{})},nonce),sealGroupUpload(room,me.id,nonce,blob)]);
+     const [data,box]=await Promise.all([postBox(room,me,{...caption,file,...(active?{reply:{seq:active.post.seq}}:{})},nonce),sealGroupUpload(room,me.id,nonce,blob,meter.prepare)]);
      if(room.version!==version)throw Error('Group changed. Try again.');
      retryFile={blob,mode:active,value,data:{...data,file:box}};
     }
     if(closed||active!==mode||frozen||verify.issue)return;
-    const {seq}=await api('circleSend',retryFile.data);
+    const {seq}=await api('circleSend',retryFile.data,undefined,meter.upload);
     await files.remember(seq,retryFile.data.file,room.ttl?Date.now()+room.ttl*1000:null).catch(()=>toast('Could not keep a local copy.'));
     retryFile=null;
     if(active===mode&&draft.value.trim()===value){draft.value='';cancelMode()}

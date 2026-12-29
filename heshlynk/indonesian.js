@@ -156,6 +156,7 @@ export const id={
  "Retry":"Coba lagi",
  "Sent ✓":"Terkirim ✓",
  "Sent":"Terkirim",
+ "Preparing…":"Menyiapkan…",
  "Scheduled for ":"Dijadwalkan pada ",
  "Waiting for this contact.":"Menunggu kontak ini.",
  "Queued with a previous security code. Cancel and resend.":"Diantrekan dengan kode lama. Batalkan dan kirim ulang.",

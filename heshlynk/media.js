@@ -1,3 +1,4 @@
+import {fileSize} from './attachments.js';
 import {appendPixels,pixelOnly} from './pixels.js';
 // Linkify text nodes without parsing message content as markup or fetching previews.
 export function parts(value){
@@ -42,10 +43,10 @@ export function player(root,load,meta={},error){
   const bar=document.createElement('i');bar.style.height=(12+Math.abs(Math.sin(i*.35)*Math.sin(i*1.2))*64)+'%';bar.style.animationDelay=(-i*53)+'ms';wave.append(bar);return bar;
  });
  let duration=Number.isFinite(meta.seconds)&&meta.seconds<86400&&meta.seconds>0?meta.seconds:0;
- let audio,url,rate=1,disposed=false;
+ let audio,url,rate=1,disposed=false,bytes=fileSize(meta.size);
  const paint=()=>{
   const pos=audio?.currentTime||0;
-  time.textContent=pos||duration?timer(pos||duration):'–:––';
+  time.textContent=[pos||duration?timer(pos||duration):'–:––',bytes].filter(Boolean).join(' · ');
   track.disabled=!duration||!audio;track.value=duration?1000*pos/duration:0;
   for(let i=0;i<bars.length;i++)bars[i].classList.toggle('played',i<bars.length*track.value/1000);
  };
@@ -62,6 +63,7 @@ export function player(root,load,meta={},error){
   try{
    if(!audio){
     const file=await load();if(disposed||!root.isConnected)return;
+    bytes=fileSize(file.size);paint();
     url=URL.createObjectURL(file);audio=new Audio(url);
     audio.onloadedmetadata=()=>{if(Number.isFinite(audio.duration))duration=audio.duration;paint()};
     audio.ontimeupdate=paint;audio.onpause=audio.onplay=sync;

@@ -55,3 +55,41 @@ html:root body :is(#log,.groupLog).multiLog{
  & .multiPicked.mine:before{left:-8px;right:auto}
  & .bubble[data-letter]>*{pointer-events:none}
 }
+
+/* The same meter moves from the preview into the encrypted outbox. */
+html:root body :is(#log,#modal) .uploadMeter{
+ display:flex;align-items:center;gap:11px;min-width:0;max-width:100%;padding:4px 0;text-align:start;color:inherit;
+ & .uploadDetails{display:flex;flex-direction:column;min-width:0;gap:3px}
+ & .uploadName{font-size:.94rem;line-height:1.3;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+ & .uploadStats{font-size:.78rem;line-height:1.35;font-variant-numeric:tabular-nums;color:inherit;opacity:.87}
+ & .uploadRing[hidden]{display:none}
+ & .uploadRing:not([hidden]){position:relative;display:grid;place-items:center;width:42px;height:42px;flex:none;margin:3px;border-radius:50%;font:650 11px system-ui;font-variant-numeric:tabular-nums}
+ & .uploadRing:before{
+  content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(currentColor var(--filled),color-mix(in srgb,currentColor 19%,transparent) 0);
+  -webkit-mask:radial-gradient(closest-side,transparent 79%,black 82%);mask:radial-gradient(closest-side,transparent 79%,black 82%)
+ }
+ & .uploadRing.spinning:after{content:"";position:absolute;inset:-3px;border:2px solid transparent;border-top-color:currentColor;border-radius:50%}
+ & .uploadRing.complete{font-size:19px}
+}
+@media(prefers-reduced-motion:no-preference){
+ html:root:not([data-still]) .uploadMeter .uploadRing.spinning:after{animation:attachmentLoad .95s linear infinite}
+}
+html:root body #modal .groupAttachments .uploadMeter{flex:1 1 110px}
+html:root body #room #log .bubble.inTransit:has(.uploadMeter){width:min(72vw,290px);min-width:0}
+html:root body .voiceStrip{width:min(252px,57vw)}
+html:root body .voiceStrip .voiceTime{line-height:1.2;text-wrap:balance}
+html:root body #room #log .callEvent{
+ width:fit-content;max-width:91%;
+ & .callOverview{gap:8px;padding:6px 11px 6px 6px}
+ & .callBadge{display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;min-height:44px;padding:0;margin:0;border:0;border-radius:50%;background:var(--tint);color:var(--accent)}
+ & .callBadge svg{width:20px;height:20px}
+ & .callBadge.redial:hover{filter:brightness(.93)}
+ &.missed .callBadge{color:var(--danger);background:color-mix(in srgb,var(--danger) 12%,var(--card))}
+ & .callDetails strong{font-size:.9rem;line-height:1.25}
+ & .callDetails small{display:block;font-size:.77rem;margin-top:2px}
+ & time{font-size:.7rem;margin-top:4px}
+}
+html:root body :is(#modal,#log) .mediaBytes{display:block;font-size:.79rem;color:inherit;margin:4px 0;opacity:.88}
+html:root body :is(#log,.groupLog) .voiceSlot{min-height:55px}
+html:root body #modal #content .media:has(.voiceStrip) + .uploadMeter:has(.uploadRing[hidden]){display:none}
+html:root body #modal #content .uploadDetails .uploadStats{margin:0;padding:0}

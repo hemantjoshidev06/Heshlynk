@@ -1,4 +1,5 @@
 import {fileLimit,inlineLimit,sealUpload,readUpload} from './transfers.js';
+import {fileSize,uploadMeter} from './attachments.js';
 import {t,language} from './i18n.js';
 import {seal,read,b64,un64,local,storeMedia} from './crypto.js';
 import {photoType,stopVoice,reactionPicker} from './media.js';
@@ -162,9 +163,12 @@ export async function sealAttachment(room,person,nonce,file){
  const version=room.version,key=room.key;
  return seal(key,fileID(room,person,nonce,version),b64(await file.arrayBuffer()));
 }
-export function sealGroupUpload(room,person,nonce,file){
- if(file.size<=inlineLimit)return sealAttachment(room,person,nonce,file);
- return sealUpload(room.key,fileID(room,person,nonce,room.version),file);
+export async function sealGroupUpload(room,person,nonce,file,prepared){
+ if(file.size<=inlineLimit){
+  const box=await sealAttachment(room,person,nonce,file);
+  prepared?.(1);return box;
+ }
+ return sealUpload(room.key,fileID(room,person,nonce,room.version),file,prepared);
 }
 export async function readAttachment(room,post,box,meta){
  const key=roomKey(room,post.version),context=fileID(room,post.author,post.nonce,post.version);
@@ -189,11 +193,21 @@ export function groupFiles({room,me,api,el,button,mediaNode,showAttachment,log,m
  const choose=blob=>{
   if(!blob||stopped)return;
   if(!blob.size||blob.size>fileLimit)return toast('Choose a file up to 500 MiB.');
-  panel.replaceChildren(el('span','grow',blob.name||t('Voice message')),button('Cancel',hide,'plain'),
-   button('Send',async e=>{
-    const send=e.currentTarget;send.disabled=true;
-    try{if(await sendFile(blob))hide()}catch(err){toast(err.message)}finally{send.disabled=false}
-   },'primary'));
+  const meter=uploadMeter(blob,el,t),cancel=button('Cancel',hide,'plain');
+  panel.replaceChildren(meter.node,cancel,button('Send',async e=>{
+   const send=e.currentTarget;if(send.disabled)return;
+   send.disabled=cancel.disabled=attach.disabled=true;meter.prepare(0);
+   try{
+    if(await sendFile(blob,meter)){
+     await new Promise(done=>setTimeout(done,240));
+     if(panel.contains(meter.node))hide();
+    }
+   }catch(err){toast(err.message)}
+   finally{
+    send.disabled=cancel.disabled=attach.disabled=false;
+    if(panel.contains(meter.node))meter.state('');
+   }
+  },'primary'));
  };
  function hide(){stop();panel.hidden=true;panel.replaceChildren()}
  const attach=button('',()=>{
@@ -250,6 +264,7 @@ export function groupFiles({room,me,api,el,button,mediaNode,showAttachment,log,m
    return blob;
   }
   if(/^audio\/(webm|ogg|mp4|mpeg|wav)/i.test(meta.type)){
+   if(meta.voice)slot.classList.add('voiceSlot');
    async function play(){
     slot.textContent=t('Opening…');
     try{
@@ -263,7 +278,7 @@ export function groupFiles({room,me,api,el,button,mediaNode,showAttachment,log,m
    },{rootMargin:'150px'});
    node.dispose=()=>{dead=true;observer?.disconnect();slot.querySelector('.voiceStrip')?.dispose?.();if(url)URL.revokeObjectURL(url)};
    if(meta.voice){if(observer)observer.observe(slot);else play()}
-   else slot.append(button('Open attachment',play,'plain'));
+   else slot.append(button('Open attachment',play,'plain'),el('small','mediaBytes',fileSize(meta.size)));
    return;
   }
   const clean=showAttachment(slot,meta,ref,post.author===me.id,post.expires,post.created,null,log,fetchMedia,blob=>{
