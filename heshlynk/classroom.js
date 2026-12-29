@@ -278,13 +278,18 @@ export function groupFiles({room,me,api,el,button,mediaNode,showAttachment,log,m
    },{rootMargin:'150px'});
    node.dispose=()=>{dead=true;observer?.disconnect();slot.querySelector('.voiceStrip')?.dispose?.();if(url)URL.revokeObjectURL(url)};
    if(meta.voice){if(observer)observer.observe(slot);else play()}
-   else slot.append(button('Open attachment',play,'plain'),el('small','mediaBytes',fileSize(meta.size)));
+   else{
+    slot.append(button('Open attachment',play,'plain'));
+    if(post.author!==me.id)local('getKey',ref).then(found=>{
+     if(!found&&!dead&&slot.querySelector('button'))slot.append(el('small','mediaBytes',fileSize(meta.size)));
+    }).catch(()=>{});
+   }
    return;
   }
-  const clean=showAttachment(slot,meta,ref,post.author===me.id,post.expires,post.created,null,log,fetchMedia,blob=>{
+  const clean=showAttachment(slot,meta,ref,post.author===me.id,post.expires,post.created,null,log,fetchMedia,(blob,onSave)=>{
    if(stopped||dead)return;
    url??=URL.createObjectURL(blob);
-   messageSheet(node,photoType(meta.type)?'Photo':'Attachment',[],[mediaNode(blob,meta.name,url,false,meta)]);
+   messageSheet(node,photoType(meta.type)?'Photo':'Attachment',[],[mediaNode(blob,meta.name,url,false,{...meta,onSave})]);
   });
   node.dispose=()=>{dead=true;clean();if(url)URL.revokeObjectURL(url)};
  }

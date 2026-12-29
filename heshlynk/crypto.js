@@ -65,7 +65,7 @@ const db=new Promise((resolve,reject)=>{
 export async function local(action,key,value){
  const store=await db;
  return new Promise((resolve,reject)=>{
-  const tx=store.transaction('local',action==='get'?'readonly':'readwrite'),obj=tx.objectStore('local');
+  const tx=store.transaction('local',action==='get'||action==='getKey'?'readonly':'readwrite'),obj=tx.objectStore('local');
   const op=action==='put'?obj.put(value,key):obj[action](key);
   tx.oncomplete=()=>resolve(op.result);tx.onabort=()=>reject(tx.error);
  });

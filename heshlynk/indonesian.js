@@ -743,6 +743,8 @@ export const id={
  "Waiting for connection":"Menunggu koneksi",
  "Waiting to send":"Menunggu pengiriman",
  "Cancel send":"Batalkan pengiriman",
+ "Cancel send?":"Batalkan pengiriman?",
+ "The 10-minute deletion window has closed.":"Batas waktu 10 menit untuk menghapus pesan telah berakhir.",
  "Your outbox is empty.":"Kotak keluar kosong.",
  "Outbox":"Kotak keluar",
  "Check now":"Periksa sekarang",

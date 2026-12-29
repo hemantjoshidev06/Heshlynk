@@ -806,7 +806,8 @@ async function api(req,env,ctx,u){
   if(op==='circleDelete'){
    check(Number.isSafeInteger(q.seq));
    assert(seat.joined&&await one(`DELETE FROM circle_posts WHERE room=? AND author=? AND seq=?
-    AND EXISTS(SELECT 1 FROM circle_members WHERE room=? AND person=? AND joined=1) RETURNING seq`,room,id,q.seq,room,id),'Only the author can delete this message.');
+    AND (delivered_at IS NULL OR delivered_at>?)
+    AND EXISTS(SELECT 1 FROM circle_members WHERE room=? AND person=? AND joined=1) RETURNING seq`,room,id,q.seq,t-600000,room,id),'Only the author can delete within 10 minutes of delivery.');
    if(env.BUCKET)defer(reclaim(db,env.BUCKET));
    return {};
   }
@@ -980,13 +981,22 @@ async function api(req,env,ctx,u){
   if(q.seenThrough!==undefined)check(q.deferSeen===true&&q.room===room&&Number.isSafeInteger(q.seenThrough)&&q.seenThrough>0);
   const before=Number.isSafeInteger(q.before)?q.before:Number.MAX_SAFE_INTEGER;
   const after=Number.isSafeInteger(q.after)?q.after:0;
-  const data=await all(`SELECT p.seq,p.body,p.created,p.nonce,p.author,p.version,p.edited,p.expires,p.media,u.handle FROM circle_posts p
+  const data=await all(`SELECT p.seq,p.body,p.created,p.nonce,p.author,p.version,p.edited,p.expires,p.media,u.handle,p.delivered_at deliveredAt FROM circle_posts p
    JOIN members u ON u.id=p.author JOIN circle_members m ON m.room=p.room AND m.person=? AND m.joined=1
    WHERE NOT EXISTS(SELECT 1 FROM circle_hidden h WHERE h.room=p.room AND h.person=m.person AND h.seq=p.seq)
     AND p.room=? AND p.seq<? AND p.seq>? AND (p.expires IS NULL OR p.expires>?) AND (p.version=? OR
     EXISTS(SELECT 1 FROM circle_keys k WHERE k.room=m.room AND k.person=m.person AND k.version=p.version))
    ORDER BY p.seq `+(after?'ASC':'DESC')+' LIMIT 40',id,room,before,after,t,seat.version);
   if(after)data.reverse();
+  // Start once, when another member first receives a visible post. This
+  // is independent of acknowledging it as read or opening its attachment.
+  const received=[];
+  for(const post of data)if(post.author!==id){
+   if(post.deliveredAt==null)received.push(post.seq);
+   delete post.deliveredAt;
+  }
+  if(received.length)await run(`UPDATE circle_posts SET delivered_at=?
+   WHERE room=? AND author<>? AND delivered_at IS NULL AND seq IN (SELECT value FROM json_each(?))`,t,room,id,JSON.stringify(received));
   // New clients acknowledge an already displayed post, never the unread page
   // returned by this poll. A stale acknowledgment after deletion is a no-op.
   const seen=q.deferSeen?q.seenThrough:!q.before&&data[0]?.seq;
@@ -1000,13 +1010,17 @@ async function api(req,env,ctx,u){
      AND NOT EXISTS(SELECT 1 FROM circle_hidden h WHERE h.room=p.room AND h.seq=p.seq AND h.person=m.person)`,
     id,room,JSON.stringify([...targets,...data.map(p=>p.seq)]),t):undefined;
   const versions=[...new Set([...data,...(reactions||[])].map(p=>p.version).filter(v=>v!==seat.version))];
-  return {data,keys:await roomKeys(versions),reactions,people:after?undefined:await people(),...seat,now:t};
+  const waiting=Array.isArray(q.deliveryFor)?q.deliveryFor.filter(Number.isSafeInteger).slice(0,80):[];
+  const deliveries=waiting.length?await all(`SELECT seq,delivered_at deliveredAt FROM circle_posts p WHERE room=? AND author=?
+   AND delivered_at IS NOT NULL AND seq IN (SELECT value FROM json_each(?)) AND (expires IS NULL OR expires>?)
+   AND NOT EXISTS(SELECT 1 FROM circle_hidden h WHERE h.room=p.room AND h.seq=p.seq AND h.person=?)`,room,id,JSON.stringify(waiting),t,id):[];
+  return {data,keys:await roomKeys(versions),reactions,deliveries,people:after?undefined:await people(),...seat,now:t};
  }
  if(op==='blocked')return {people:await all('SELECT id,name,handle FROM members JOIN sides ON peer=id WHERE owner=? AND blocked=1',id)};
  const peer=await one('SELECT id,prefs,pub FROM members WHERE id=? AND id<>?',text(q.peer,32),id);
  check(peer,'Contact unavailable.');
  const other=peer.id,pair=[id,other].sort().join('.'),side=id<other?'a':'b',prefs=getPrefs(peer);
- const rel=await one(`SELECT l.*,s.blocked,s.cleared,b.blocked denied FROM links l LEFT JOIN sides s ON s.owner=? AND s.peer=? LEFT JOIN sides b ON b.owner=? AND b.peer=? WHERE pair=?`,id,other,other,id,pair);
+ const rel=await one(`SELECT l.*,s.blocked,s.cleared,s.got,b.blocked denied FROM links l LEFT JOIN sides s ON s.owner=? AND s.peer=? LEFT JOIN sides b ON b.owner=? AND b.peer=? WHERE pair=?`,id,other,other,id,pair);
  if(op==='block'){
   await db.batch(blockActions(other,pair,q.on));
   return {};
@@ -1169,8 +1183,8 @@ async function api(req,env,ctx,u){
   const dates=q.mode==='memories'?q.ranges:null;
   if(q.mode==='memories')check(Array.isArray(dates)&&dates.length>0&&dates.length<=32&&dates.every(a=>Array.isArray(a)&&a.length===2&&a.every(Number.isSafeInteger)&&a[1]>a[0]&&a[1]-a[0]<=26*3600000));
   const memories=dates?' AND onceonly=0 AND expires IS NULL AND ('+dates.map(()=>'(at>=? AND at<?)').join(' OR ')+')':'';
-  const data=await all('SELECT id,author,body,nonce,at,expires,edited,flags,pinned,moment,onceonly,media,CASE WHEN author=? AND (?=0 OR viewed=2) THEN 0 ELSE viewed END viewed,ra,rb,s'+side+' saved FROM letters WHERE pair=? AND '+hiddenColumn+'=0 AND at>? AND (expires IS NULL OR expires>?) AND (at<? OR (at=? AND id<?))'+(scheduled?mode:' AND at<=?'+mode)+memories+' ORDER BY at DESC,id DESC LIMIT 36',
-   id,+(prefs.read!==false),pair,rel.cleared||0,t,scheduled&&!q.before?Number.MAX_SAFE_INTEGER:before,before,prev,...(scheduled?[id,t]:[t]),...(dates?dates.flat():[]));
+  const data=await all('SELECT id,author,body,nonce,at,expires,edited,flags,pinned,moment,onceonly,media,CASE WHEN author=? THEN delivered_at END deliveredAt,CASE WHEN author=? AND (?=0 OR viewed=2) THEN 0 ELSE viewed END viewed,ra,rb,s'+side+' saved FROM letters WHERE pair=? AND '+hiddenColumn+'=0 AND at>? AND (expires IS NULL OR expires>?) AND (at<? OR (at=? AND id<?))'+(scheduled?mode:' AND at<=?'+mode)+memories+' ORDER BY at DESC,id DESC LIMIT 36',
+   id,id,+(prefs.read!==false),pair,rel.cleared||0,t,scheduled&&!q.before?Number.MAX_SAFE_INTEGER:before,before,prev,...(scheduled?[id,t]:[t]),...(dates?dates.flat():[]));
   if(timeline){
    // At equal timestamps letters precede calls. The cursor includes the type so
    // a page boundary inside a run of calls cannot repeat earlier messages.
@@ -1185,12 +1199,15 @@ async function api(req,env,ctx,u){
    }
    if(data.length>36)data.length=36;
   }
+  // History can reach an open chat before the next inbox sync.
+  const received=data.find(m=>m.author===other&&m.at>(rel.got||0));
+  if(received)await run('UPDATE sides SET got=? WHERE owner=? AND peer=? AND coalesce(got,0)<?',received.at,id,other,received.at);
   if(typeof q.stamp==='string'){
    const stamp=await hash(JSON.stringify(data));
    if(stamp===q.stamp)return {unchanged:true};
-   return {data,stamp};
+   return {data,stamp,now:t};
   }
-  return {data};
+  return {data,now:t};
  }
  if(op==='timer'){
   check([null,0,3600000,day,7*day].includes(q.value));
@@ -1322,7 +1339,10 @@ async function api(req,env,ctx,u){
   const bit=1<<q.bit;await run('UPDATE letters SET flags=CASE WHEN (flags & ?)=0 THEN flags+? ELSE flags-? END WHERE id=?',bit,bit,bit,m.id);
  }else if(op==='edit'||op==='delete'){
   assert(m.author===id);
-  if(op==='delete'){await run('DELETE FROM letters WHERE id=?',m.id);if(m.media&&env.BUCKET)defer(reclaim(db,env.BUCKET))}
+  if(op==='delete'){
+   assert(await one('DELETE FROM letters WHERE id=? AND author=? AND (delivered_at IS NULL OR delivered_at>?) RETURNING id',m.id,id,t-600000),'The 10-minute deletion window has closed.');
+   if(m.media&&env.BUCKET)defer(reclaim(db,env.BUCKET));
+  }
   else{check(!m.media&&cipher(q.body,26000));await run('UPDATE letters SET body=?,edited=1 WHERE id=?',q.body,m.id)}
  }else if(op==='react'){
   // Only one emoji sequence, including flags, skin tones and joined families.

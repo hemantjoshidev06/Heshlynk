@@ -43,7 +43,7 @@ export function player(root,load,meta={},error){
   const bar=document.createElement('i');bar.style.height=(12+Math.abs(Math.sin(i*.35)*Math.sin(i*1.2))*64)+'%';bar.style.animationDelay=(-i*53)+'ms';wave.append(bar);return bar;
  });
  let duration=Number.isFinite(meta.seconds)&&meta.seconds<86400&&meta.seconds>0?meta.seconds:0;
- let audio,url,rate=1,disposed=false,bytes=fileSize(meta.size);
+ let audio,url,rate=1,disposed=false,bytes=meta.downloaded?'':fileSize(meta.size);
  const paint=()=>{
   const pos=audio?.currentTime||0;
   time.textContent=[pos||duration?timer(pos||duration):'–:––',bytes].filter(Boolean).join(' · ');
@@ -63,7 +63,7 @@ export function player(root,load,meta={},error){
   try{
    if(!audio){
     const file=await load();if(disposed||!root.isConnected)return;
-    bytes=fileSize(file.size);paint();
+    bytes='';paint();
     url=URL.createObjectURL(file);audio=new Audio(url);
     audio.onloadedmetadata=()=>{if(Number.isFinite(audio.duration))duration=audio.duration;paint()};
     audio.ontimeupdate=paint;audio.onpause=audio.onplay=sync;

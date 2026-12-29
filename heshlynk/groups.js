@@ -9,7 +9,7 @@ import {fileLimit} from './transfers.js';
 import {classBoard,groupFiles,roomReactions,sealGroupUpload} from './classroom.js';
 import {arrive,revealThread,reveal,watchThread} from './motion.js';
 import {validRef,legacyQuote,paintQuote,quoteLoader,quoteText,unavailable} from './quotes.js';
-import {installSwipe,selectMany,runBatch} from './gestures.js';
+import {installSwipe,selectMany,runBatch,stampDelivery,canRecall} from './gestures.js';
 import {b64,un64,seal,read} from './crypto.js';
 const importKey=raw=>crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);
 const context=(room,user)=>'group/'+room+'/'+user;
@@ -426,12 +426,15 @@ export function groups({prepareText,clearDraftTranslation,activePair,translation
     if(count!==nodes.length)toast('Some messages could not be updated.');
     syncDates();search.refresh();dirty=true;load();
    };
-   selectMany({log,head:top,node,el,button,t,toast,messageSheet,actions:[
+   selectMany({log,head:top,node,el,button,t,toast,messageSheet,more:menu,
+    reactions:b=>b.content&&!frozen?reactions.picker(b):null,actions:[
+    ['Reply','quote',b=>!!b.content,([b])=>compose(b)],
+    ['Add to Board','board',b=>!!b.content&&!frozen&&(!room.ownerOnly||room.creator===me.id),([b])=>board.add(b)],
     ['Copy text','copy',b=>!!b.content?.text&&!b.post.media,async nodes=>{
      await navigator.clipboard.writeText(nodes.map(b=>b.querySelector('.body').innerText||b.content.text).join('\n'));toast('Copied')
     }],
     ['Delete for me','trash',()=>true,mutate('circleHide'),'Delete for me? Others will still see it.'],
-    ['Delete for everyone','trash',b=>b.post.author===me.id,mutate('circleDelete'),'Delete for everyone? Saved files, quotes and forwarded copies may remain.']
+    ['Delete for everyone','trash',b=>b.post.author===me.id&&canRecall(b.post),mutate('circleDelete'),'Delete for everyone? Saved files, quotes and forwarded copies may remain.']
    ]});
   }
   function menu(node){
@@ -462,7 +465,8 @@ export function groups({prepareText,clearDraftTranslation,activePair,translation
     messageSheet(node,'Message info',[],[hint(t('Sent · ')+time(post.created)),...(post.edited?[hint(t('Edited · ')+time(post.edited))]:[]),
      hint(post.expires?t('Expires · ')+time(post.expires):'Expiry · Off')]);
    }],['hide','Delete for me','trash',()=>confirmRemoval(node,()=>more('circleHide'))]);
-   if(mine)items.push(['delete','Delete for everyone','trash',()=>confirmRemoval(node,()=>more('circleDelete'),true)]);
+   if(mine&&canRecall(post))items.push(['delete','Delete for everyone','trash',()=>confirmRemoval(node,()=>more('circleDelete'),true,false,post.deleteUntil),post.deleteUntil]);
+   else if(mine&&!post.deliveredAt)items.push(['delete','Cancel send','trash',()=>{if(confirm(t('Cancel send?')))return more('circleDelete')}]);
    if(!mine)items.push(['report','Report','shield',()=>reportAbuse('group',room.id,room.name,content?.text&&!post.media?{id:post.seq,text:content.text}:undefined)]);
    messageSheet(node,'Group message',items,content&&!frozen?[reactions.picker(node)]:[]);
   }
@@ -481,7 +485,7 @@ export function groups({prepareText,clearDraftTranslation,activePair,translation
    for(const label of unused)label.remove();
   }
   const bubble=seq=>log.querySelector('[data-letter="'+seq+'"]');
-  installSwipe(seq=>compose(bubble(seq)),seq=>menu(bubble(seq)),log);
+  installSwipe(seq=>compose(bubble(seq)),seq=>{const b=bubble(seq);if(b)selectGroup(b)},log);
   cancelMode();
   let retryFile;
   const canAttach=()=>{
@@ -553,11 +557,20 @@ export function groups({prepareText,clearDraftTranslation,activePair,translation
       document.querySelector('dialog[open]:not(#modal),#call:not([hidden])'),
      height:log.clientHeight,bottom:log.scrollHeight-log.scrollTop-log.clientHeight,now:Date.now()+clockOffset
     });
-    const targets=[...log.querySelectorAll('article[data-letter]')].filter(node=>node.offsetTop+node.offsetHeight>=log.scrollTop).slice(0,80).map(n=>n.post.seq);
-    const page=await api('circleHistory',{room:room.id,deferSeen:true,reactions:targets,...(seenThrough>seen?{seenThrough}:{}),...(older?{before:first}:{after:latest})});
+    const visible=[...log.querySelectorAll('article[data-letter]')].filter(node=>node.offsetTop+node.offsetHeight>=log.scrollTop).slice(0,80);
+    const targets=visible.map(n=>n.post.seq);
+    const deliveryFor=visible.filter(n=>n.post.author===me.id&&!n.post.deliveredAt).map(n=>n.post.seq);
+    const page=await api('circleHistory',{room:room.id,deferSeen:true,reactions:targets,deliveryFor,...(seenThrough>seen?{seenThrough}:{}),...(older?{before:first}:{after:latest})});
     if(closed)return;
     if(seenThrough>seen)seen=seenThrough;
     clockOffset=page.now-Date.now();
+    for(const receipt of page.deliveries||[]){
+     const b=bubble(receipt.seq);
+     if(b&&!b.post.deliveredAt){
+      stampDelivery(Object.assign(b.post,receipt),page.now);
+      const tick=b.querySelector('.groupDelivery');if(tick)tick.textContent=' ✓✓';
+     }
+    }
     frozen=!!page.pending;updateBanner();
     const {data,people}=page;
     if(page.version!==room.version||page.roster!==room.roster){
@@ -577,7 +590,7 @@ export function groups({prepareText,clearDraftTranslation,activePair,translation
     const nodes=await Promise.all(data.slice().reverse().map(async post=>{
      const mine=post.author===me.id;
      const b=el('article','bubble'+(mine?' mine':''));
-     b.dataset.letter=post.seq;b.post=post;
+     b.dataset.letter=post.seq;b.post=stampDelivery(post,page.now);
      try{b.content=await postContent(room,post)}catch{}
      b.append(el('small','tag',authorName(post)));
      if(b.content?.reply)b.append(el('blockquote','groupQuote',unavailable));
@@ -585,6 +598,7 @@ export function groups({prepareText,clearDraftTranslation,activePair,translation
      const body=el('div','body',b.content?.text??t('Cannot decrypt this message.'));
      body.hidden=!!b.content?.file&&!b.content.file.caption;
      b.append(body,el('small','meta',(post.edited?t('edited')+' · ':'')+messageTime(post.created)));
+     if(mine)b.querySelector('.meta').append(el('span','groupDelivery',post.deliveredAt?' ✓✓':' ✓'));
      if(b.content)translatedView.show(paintPixels(body),b.content,mine,pair);
      if(post.expires){
       b.append(el('small','meta',t('Disappears ')+new Date(post.expires).toLocaleString(uiLocale)));

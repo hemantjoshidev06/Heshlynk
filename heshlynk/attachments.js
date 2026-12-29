@@ -39,10 +39,23 @@ export function autoExports(store){
  };
 }
 
+// Only an explicit Save gets here. Preview downloads use the opt-in policy
+// above. Invoke the native writer on Android and keep browser save behavior.
+export async function saveAttachment({id,meta,name,blob,phone,copy,allowed,download,toast}){
+ const info=attachmentInfo(meta);
+ if(info.photo&&phone?.album){
+  const result=await copy(id,info,blob,phone.album,allowed).catch(()=>'error');
+  if(allowed())toast(result==='done'?'Saved to your device':'Could not save this file.');
+  return;
+ }
+ if(phone)return phone(name,blob);
+ return download(name,blob);
+}
+
 // Share a download across repaints. Restrict background work to visible rows.
 const pending=new Map(),jobs=new WeakMap();
 let observer;
-export function attachmentCard({slot,meta,id,load,view,save,auto,exportCopy,el,button,icon,t,log}){
+export function attachmentCard({slot,meta,id,load,view,save,auto,exportCopy,stored,own=false,el,button,icon,t,log}){
  const info=attachmentInfo(meta);
  const {visual,video,name,photo,format}=info;
  let busy=false,dead=false,url,blob,manual=false;
@@ -55,18 +68,25 @@ export function attachmentCard({slot,meta,id,load,view,save,auto,exportCopy,el,b
  const badge=el('span','fileBadge',format.slice(0,4).toUpperCase()||'FILE');
  badge.dataset.format=format;
  const labels=el('span','fileLabels');labels.append(title,size);
- const line=()=>[fileSize(blob?.size||meta.size),format.toUpperCase()||t('File')].filter(Boolean).join(' · ');
+ let downloaded=own;
+ const line=()=>[downloaded?'':fileSize(meta.size),format.toUpperCase()||t('File')].filter(Boolean).join(' · ');
  size.textContent=line();
  if(visual){
-  main.append(el('span','mediaHint',[t(photo?'Photo':'Video'),fileSize(meta.size)].filter(Boolean).join(' · ')));
+  main.append(el('span','mediaHint',[t(photo?'Photo':'Video'),downloaded?'':fileSize(meta.size)].filter(Boolean).join(' · ')));
   main.setAttribute('aria-label',t(photo?'Open photo':'Open video'));
  }else main.append(badge,labels);
  shell.saveFile=()=>activate(true);
  shell.append(main,status);slot.replaceChildren(shell);
  const live=()=>!dead&&slot.isConnected;
  function nearBottom(){return log.scrollHeight-log.scrollTop-log.clientHeight<90}
+ function downloadedHere(){
+  downloaded=true;size.textContent=line();
+  const hint=main.querySelector?.('.mediaHint');
+  if(hint)hint.textContent=t(photo?'Photo':'Video');
+ }
+ if(!own&&stored)stored(id).then(found=>{if(found&&live()&&!busy&&!blob)downloadedHere()}).catch(()=>{});
  function display(){
-  size.textContent=line();
+  downloadedHere();
   if(!visual)return;
   const img=el(video?'video':'img');
   if(video){img.muted=true;img.playsInline=true;img.preload='metadata'}
@@ -79,7 +99,6 @@ export function attachmentCard({slot,meta,id,load,view,save,auto,exportCopy,el,b
    if(video){
     const play=el('span','moviePlay','▶');play.setAttribute('aria-hidden','true');main.append(play);
    }
-   main.append(el('span','movieSize',fileSize(blob.size)));
    if(follow)requestAnimationFrame(()=>{if(live())log.scrollTop=log.scrollHeight});
   };
   img.onerror=()=>{if(live())main.textContent=t('Open original')};
@@ -104,7 +123,7 @@ export function attachmentCard({slot,meta,id,load,view,save,auto,exportCopy,el,b
   }catch(error){
    if(!live())return;
    const message=error.status===410?'File expired':error.message==='Available on sending device'?'On sending device':'Retry attachment';
-   const detail=[t(message),fileSize(meta.size)].filter(Boolean).join(' · ');
+   const detail=[t(message),downloaded?'':fileSize(meta.size)].filter(Boolean).join(' · ');
    if(visual)main.textContent=detail;else size.textContent=detail;
    status.setAttribute('aria-label',t('Retry attachment'));
   }finally{busy=false;shell.classList.remove('transferring');shell.removeAttribute('aria-busy')}
@@ -116,7 +135,7 @@ export function attachmentCard({slot,meta,id,load,view,save,auto,exportCopy,el,b
    else await fetchFile();
    if(!blob||!live())return;
   }
-  if(download)save(name,blob);else view(blob);
+  if(download)return save(name,blob);else view(blob,()=>save(name,blob));
  }
  if(photo||video&&(!meta.size||meta.size<=15*1024*1024)||auto(info)){
   if(globalThis.IntersectionObserver){

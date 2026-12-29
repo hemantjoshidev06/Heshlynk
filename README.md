@@ -6,6 +6,13 @@ A messenger for the web and Android. Write a message offline, schedule a time ca
 
 [**Open the web app**](https://heshlynk.heshlynk.workers.dev/) · [Android build](android/README.md) · [Technical guide](GUIDE.md) · [Domain migration](MIGRATION.md)
 
+## v72 · Message shortcuts, recall and Gallery
+
+- Hold or right-click a message to select it. The header shows shortcuts and reactions. Tap **+** for every emoji, **⋮** for the full menu or another message to select several. Shift+F10 and the context-menu key also work.
+- **Delete for everyone** lasts ten minutes from the first delivery to a recipient. The first other member to fetch a group post starts its timer. Read receipts, later devices, edits and attachment downloads do not restart it. Before delivery, use **Cancel send** in the full menu. **Delete for me** remains available. Already exported or forwarded copies may remain.
+- Completed downloads and sent items hide the size. On Android 10+ with the Heshlynk 2.8+ shell, **Save to device** on a photo writes directly to Pictures/Heshlynk in Gallery. To save new incoming media automatically, enable **Settings → Storage → Photos and videos**. Auto-save skips protected, disappearing and view-once media. Web browsers and older shells retain the system download flow.
+- Apply `drizzle/0021_delivery_window.sql` after 0020 before publishing the Worker. Previously acknowledged messages with no recorded delivery time are treated as outside the recall window. No new APK or secrets are needed.
+
 ## v71 · Upload progress and compact calls
 
 - Files, photos and voice messages show their size in direct chats and groups. The ring tracks encryption (the first 10%) and bytes uploaded. It fills completely when the server confirms the message. Delivery and read receipts still work separately.

@@ -121,9 +121,20 @@ export async function runBatch(items,run,valid){
  await Promise.all([next(),next(),next()]);
  return done;
 }
-export function selectMany({log,head,node,el,button,t,toast,messageSheet,actions}){
+// Anchor the ten-minute window to the server's first delivery, even when
+// the phone clock disagrees with the server. A missing receipt is pending.
+export function stampDelivery(item,now){
+ if(item.deliveredAt>0)item.deleteUntil=Date.now()+(item.deliveredAt+600000-(now||Date.now()));
+ return item;
+}
+export function canRecall(item,now=Date.now()){
+ return item.deliveredAt>0&&item.deleteUntil>now;
+}
+export function selectMany({log,head,node,el,button,t,toast,messageSheet,actions,more,reactions}){
  endSelection();
- const picked=new Map(),bar=el('div','multiBar'),count=el('strong');
+ const picked=new Map(),bar=el('div','multiBar'),tools=el('div','multiTools'),count=el('strong');
+ let tray,anchor;
+ tools.setAttribute('role','toolbar');tools.setAttribute('aria-label',t('Message actions'));bar.append(tools);
  const all=()=>log.querySelectorAll('article.bubble[data-letter]');
  const events=new AbortController(),options={capture:true,signal:events.signal};
  const observer=new MutationObserver(()=>{if(!log.isConnected)stop();else paint()});
@@ -140,7 +151,7 @@ export function selectMany({log,head,node,el,button,t,toast,messageSheet,actions
  }
  const cancel=control('Cancel','back',stop);
  count.setAttribute('aria-live','polite');
- bar.append(cancel,count);
+ tools.append(cancel,count);
  const remove=actions.filter(a=>a[1]==='trash');
  const controls=actions.filter(a=>a[1]!=='trash').map(([label,icon,allowed,run])=>{
   const b=control(label,icon,async()=>{
@@ -149,7 +160,7 @@ export function selectMany({log,head,node,el,button,t,toast,messageSheet,actions
    stop();
    try{await run(items)}catch(e){toast(e.message)}
   });
-  bar.append(b);return [b,allowed];
+  tools.append(b);return [b,allowed,icon];
  });
  const trash=control('Delete','trash',()=>{
   const items=selectionRows(all(),picked);
@@ -157,12 +168,34 @@ export function selectMany({log,head,node,el,button,t,toast,messageSheet,actions
   const choices=remove.filter(a=>items.every(a[2])).map(([label,icon,allowed,run,question],i)=>
    [i?'delete':'hide',label,icon,async()=>{
     if(!confirm(t(question)+' ('+items.length+')'))return;
-    if(selectionRows(all(),picked).length!==items.length)return toast('Message unavailable.');
+    if(selectionRows(all(),picked).length!==items.length||!items.every(allowed))return toast('Message unavailable.');
     await run(items);
-   }]);
+   },i?Math.min(...items.map(b=>(b.post||b.letter).deleteUntil)):0]);
   stop();messageSheet(items[0],t('Delete')+' · '+items.length,choices);
  });
- bar.append(trash);
+ trash.classList.add('removeSelected');
+ const overflow=control('More options','more',()=>{
+  const items=selectionRows(all(),picked);
+  if(items.length!==1)return paint();
+  stop();more(items[0]);
+ });
+ tools.append(trash,overflow);
+ function quick(item){
+  if(item===anchor)return;
+  anchor=item;tray?.remove();tray=null;
+  if(!item||!reactions)return;
+  tray=reactions(item);
+  if(!tray)return;
+  tray.classList.add('quickReacts');
+  const expand=tray.querySelector('.moreEmoji');
+  const show=expand.onclick;
+  expand.onclick=()=>{
+   if(!selectionRows(all(),picked).includes(item))return stop();
+   stop();expand.onclick=show;tray.classList.remove('quickReacts');
+   messageSheet(item,'React',[],[tray]);show();
+  };
+  bar.append(tray);
+ }
  function paint(){
   const nodes=all(),items=selectionRows(nodes,picked);
   if(!items.length)return stop();
@@ -176,15 +209,29 @@ export function selectMany({log,head,node,el,button,t,toast,messageSheet,actions
   for(const id of picked.keys())if(!items.some(b=>b.dataset.letter===id))picked.delete(id);
   trash.hidden=!remove.some(a=>items.every(a[2]));
   count.textContent=String(items.length);
-  for(const [b,allowed] of controls)b.hidden=!items.every(allowed);
+  const single=items.length===1;
+  for(const [b,allowed,icon] of controls){
+   b.hidden=!items.every(allowed)||(!single&&['quote','board'].includes(icon))||(single&&icon==='copy'&&!!items[0].letter);
+   if(icon==='saved'){
+    const saved=single&&!!items[0].letter.saved;
+    b.setAttribute('aria-pressed',String(saved));b.title=t(saved?'Remove from saved':'Save message');b.setAttribute('aria-label',b.title);
+   }
+  }
+  overflow.hidden=!more||!single;
+  quick(single?items[0]:null);
  }
  function toggle(b){
+  const visible=b.getBoundingClientRect(),edge=log.getBoundingClientRect();
   const id=b.dataset.letter;
   if(!picked.delete(id)){
    if(picked.size>=20)return toast('Select up to 20 messages');
    picked.set(id,(b.post||b.letter).body);
   }
   paint();
+  if(picked.has(id)&&visible.bottom<=edge.bottom+2){
+   const over=b.getBoundingClientRect().bottom-log.getBoundingClientRect().bottom;
+   if(over>0)log.scrollTop+=over+6;
+  }
  }
  function tap(e){
   const target=e.target.closest('article.bubble[data-letter]');
@@ -193,6 +240,9 @@ export function selectMany({log,head,node,el,button,t,toast,messageSheet,actions
  }
  log.addEventListener('click',tap,options);
  log.addEventListener('contextmenu',e=>e.preventDefault(),options);
+ document.addEventListener('pointerdown',e=>{
+  if(!bar.contains(e.target)&&!log.contains(e.target))stop();
+ },options);
  document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();stop()}
   else if(e.key==='Enter'||e.key===' ')tap(e);

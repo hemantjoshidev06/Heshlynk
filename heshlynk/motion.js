@@ -27,7 +27,7 @@ export function watchThread(log,canFollow,changed=()=>{}){
 }
 export function rowStamp(m,peer,mine,filter,now){
  // The body is encrypted and immutable between edits. Do not copy the text into DOM attributes.
- return [m.body,m.at,m.expires,m.edited,m.saved,m.pinned,m.flags,m.ra,m.rb,m.moment,
+ return [m.body,m.at,m.deliveredAt,m.expires,m.edited,m.saved,m.pinned,m.flags,m.ra,m.rb,m.moment,
   m.media,m.onceonly,m.viewed,peer.name,filter,mine&&m.at<=now,mine&&peer.got>=m.at,mine&&peer.read>=m.at];
 }
 export const unchanged=(a,b)=>!!a&&a.length===b.length&&a.every((x,i)=>x===b[i]);

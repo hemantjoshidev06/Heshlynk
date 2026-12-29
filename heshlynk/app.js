@@ -1,5 +1,5 @@
 import './alerts.js';
-import {attachmentCard,canExport,autoExports,fileSize,uploadMeter} from './attachments.js';
+import {attachmentCard,saveAttachment,canExport,autoExports,fileSize,uploadMeter} from './attachments.js';
 import {transfer,uploadRequest,sealUpload,readUpload,fileLimit,appendBackupFile,backupBlob,backupIndex,backupFile} from './transfers.js';
 import {directRef,directQuote,paintQuote,quoteLoader,unavailable} from './quotes.js';
 import {composerEmoji} from './composer-emoji.js';
@@ -21,7 +21,7 @@ import {reconcile,watchThread,rowStamp,unchanged,activeLook,saveLook,reveal,scro
 import {storeMedia,deviceStorage,protectStorage,purgeMedia,finishDelivery,privateRecord,local,credentials,createKeys,seal,read,contactPins,securityCode,fingerprint,un64,b64,sealNotice} from './crypto.js';
 import {calling,callDetails,importTone,loopTone} from './calls.js';
 import {applyByte,byteBanner,decorateEmpty,byteSwitch,byteSend} from './byte.js';
-import {installSwipe,keepComposerFocus,endSelection,selectMany,runBatch} from './gestures.js';
+import {installSwipe,keepComposerFocus,endSelection,selectMany,runBatch,stampDelivery,canRecall} from './gestures.js';
 const byteColors={jade:'Ember',blue:'Tide',plum:'Bloom',rust:'Moss'};
 const $=id=>document.getElementById(id),main=document.querySelector('main'),modal=$('modal'),content=$('content');
 localizePage();
@@ -1819,6 +1819,7 @@ async function fetchPage(p,cursor,mode='',stamp,timeline=false){
  const known=new Map((cursor?[]:rows).map(m=>[m.id,m]));
  const items=await Promise.all(data.map(async m=>{
   if(m.caller)return m;
+  stampDelivery(m,res.now);
   const old=known.get(m.id);
   if(old&&old.body===m.body){m.data=old.data;m.unreadable=old.unreadable;return m}
   try{m.data=await decrypt(context(m),m.body);if(!m.data||typeof m.data!=='object'||!['text','name','reply','type','ref'].every(k=>m.data[k]===undefined||typeof m.data[k]==='string')||(m.data.tasks&&(!Array.isArray(m.data.tasks)||!m.data.tasks.every(t=>typeof t==='string'))))throw Error()}
@@ -2051,7 +2052,7 @@ function renderRows(older=false,fresh){
    if(retained){b.append(retained);voices.delete(String(m.id))}
    else{b.append(slot);mediaButton(slot,m,peer)}
   }
-  const ticks=mine&&m.at<=Date.now()?peer.got>=m.at?'✓✓':'✓':'';
+  const ticks=mine&&m.at<=Date.now()?(m.deliveredAt||peer.got>=m.at)?'✓✓':'✓':'';
   const meta=el('small','meta',(m.edited?t('edited')+' · ':'')+(m.expires?(language==='id'?'kedaluwarsa ':'expires ')+stamp(m.expires)+' · ':'')+time(m.at));
   if(ticks){const s=el('span',peer.read>=m.at?'read':'',ticks);s.title=peer.read>=m.at?'Read':ticks.length>1?'Delivered':'Sent';meta.append(s);
    if(old&&recent?.has(m.id)&&old.querySelector('.meta span')?.title!==s.title)reveal(s,'tick');
@@ -2125,7 +2126,7 @@ const sheet=$('messageSheet'),tools=$('messageTools');
 function clearSelection(restore=false){
  endSelection();
  if(!selected)return;
- const {node}=selected;selected=null;
+ const {node}=selected;clearTimeout(selected.expiry);selected=null;
  node.classList.remove('messagePicked');
  sheet.close();tools.replaceChildren();
  if(restore)node.querySelector('.msgMenu')?.focus({preventScroll:true});
@@ -2137,35 +2138,41 @@ sheet.onclick=e=>{if(pressedBackdrop&&e.target===sheet)clearSelection(true);pres
 function messageSheet(node,title,actions,extra=[]){
  if(!node?.isConnected)return;
  if(selected&&selected.node!==node)clearSelection();
+ clearTimeout(selected?.expiry);
  pressedBackdrop=false;selected={node,peer:log.contains(node)?peer.id:null};
  node.classList.add('messagePicked');
  const head=el('div','sheetTitle'),grid=el('div','messageGrid');
  head.append(el('strong','',t(title)),button('Back',()=>clearSelection(true),'plain','back'));
- for(const [name,label,ico,run] of actions){
+ for(const [name,label,ico,run,until] of actions){
   const item=button('',()=>{
    clearSelection();
+   if(until&&Date.now()>=until)return toast('The 10-minute deletion window has closed.');
    if(node.isConnected)return run();
    toast('Message unavailable.');
   },'messageTool',ico);
   item.append(el('span','',t(label)));item.dataset.action=name;
-  item.setAttribute('aria-label',label);grid.append(item);
+  if(until)selected.expiry=setTimeout(()=>{
+   if(item.isConnected)clearSelection(true);
+  },Math.max(0,until-Date.now()));
+  item.setAttribute('aria-label',t(label));grid.append(item);
  }
  tools.replaceChildren(head,...extra,grid);
  if(!sheet.open)sheet.showModal();
  else{reveal(tools,'panel');head.querySelector('button').focus({preventScroll:true})}
  sheet.scrollTop=0;
 }
-function confirmRemoval(node,run,everyone=false,planned=false){
+function confirmRemoval(node,run,everyone=false,planned=false,until){
  const label=planned?'Cancel scheduled message':everyone?'Delete for everyone':'Delete for me';
  const question=planned?'Cancel this scheduled message?':everyone?'Delete for everyone? Saved files, quotes and forwarded copies may remain.':'Delete for me? Others will still see it.';
- messageSheet(node,label,[['delete',label,'trash',run],['cancel','Cancel','back',()=>{}]],[el('p','detail',question)]);
+ messageSheet(node,label,[['delete',label,'trash',run,until],['cancel','Cancel','back',()=>{}]],[el('p','detail',question)]);
 }
 function currentMessage(id){
  return rows.find(m=>!m.caller&&m.id===id&&(!m.expires||m.expires>Date.now()));
 }
 function selectMessage(id){
  const m=currentMessage(id);
- if(peer&&m&&!modal.open&&!phone.active&&!rec&&!busy&&!locking)messageActions(m);
+ const node=m&&log.querySelector('[data-letter="'+m.id+'"]');
+ if(peer&&node&&!modal.open&&!phone.active&&!rec&&!busy&&!locking)selectDirect(node,peer);
 }
 function paintSelection(){
  if(!selected?.peer)return;
@@ -2273,12 +2280,12 @@ function forwardConfirm(m,source,to){
   send,button('Back to contacts',()=>forwardPicker(m,source),'plain wide'));
 }
 function selectDirect(node,p){
- const mutate=op=>async nodes=>{
+ const mutate=(op,value=true)=>async nodes=>{
   const owner=me.id,valid=()=>ready&&!locking&&me?.id===owner&&peer?.id===p.id;
   const done=await runBatch(nodes,async b=>{
    const m=b.letter;
    if(currentMessage(m.id)?.body!==m.body)throw Error('Message unavailable.');
-   await api(op,{id:m.id,peer:p.id,value:true});
+   await api(op,{id:m.id,peer:p.id,value});
    if(op!=='save'&&m.media&&valid())await local('delete',mediaId(p,m.id)).catch(()=>{});
    if(op!=='save'&&reply?.id===m.id&&valid())cancelReply();
   },valid);
@@ -2286,21 +2293,28 @@ function selectDirect(node,p){
   if(done!==nodes.length)toast('Some messages could not be updated.');
   syncStamp='';await reloadMessages();sync();
  };
- selectMany({log,head:$('room').querySelector('header'),node,el,button,t,toast,messageSheet,actions:[
+ selectMany({log,head:$('room').querySelector('header'),node,el,button,t,toast,messageSheet,
+  more:b=>messageActions(b.letter),reactions:b=>directReactions(b.letter,p),actions:[
+  ['Reply','quote',b=>!b.letter.unreadable,([b])=>startReply(b.letter,false)],
+  ['Save message','saved',()=>true,nodes=>mutate('save',nodes.length!==1||!nodes[0].letter.saved)(nodes)],
   ['Copy text','copy',b=>!!copyText(b.letter),async nodes=>{
    await navigator.clipboard.writeText(nodes.map(b=>b.querySelector('.body')?.innerText||copyText(b.letter)).join('\n'));toast('Copied')
   }],
   ['Forward','forward',b=>forwardable(b.letter)&&b.letter.at<=Date.now(),nodes=>forwardPicker(nodes.map(b=>b.letter),p)],
-  ['Save message','saved',()=>true,mutate('save')],
   ['Delete for me','trash',b=>b.letter.at<=Date.now(),mutate('hide'),'Delete for me? Others will still see it.'],
-  ['Delete for everyone','trash',b=>b.letter.author===me.id&&b.letter.at<=Date.now(),mutate('delete'),'Delete for everyone? Saved files, quotes and forwarded copies may remain.']
+  ['Delete for everyone','trash',b=>b.letter.author===me.id&&canRecall(b.letter),mutate('delete'),'Delete for everyone? Saved files, quotes and forwarded copies may remain.']
  ]});
+}
+function directReactions(m,p){
+ return reactionPicker(el,button,m[me.id<p.id?'ra':'rb'],value=>{
+  clearSelection();changeMessage(m,p,'react',value).catch(report);
+ });
 }
 function messageActions(m){
  const mine=m.author===me.id,p=peer,planned=m.at>Date.now();
  const node=log.querySelector('[data-letter="'+m.id+'"]');
  const run=(op,value)=>{clearSelection();return changeMessage(m,p,op,value)};
- const react=reactionPicker(el,button,m[me.id<p.id?'ra':'rb'],value=>run('react',value).catch(report));
+ const react=directReactions(m,p);
  const items=[['multiple','Select multiple','multiple',()=>selectDirect(node,p)]];
  const attachment=node.querySelector('.mediaFrame,.fileTile');
  if(!m.onceonly&&attachment?.saveFile)items.push(['download','Save to device','saveMedia',attachment.saveFile]);
@@ -2313,7 +2327,9 @@ function messageActions(m){
  if(!m.unreadable&&m.data.text&&!m.expires&&!m.onceonly)items.push(['notes','Add to private notes','note',()=>privateNotes(m.data.text)]);
  if(!m.unreadable&&mine&&!m.media&&!m.data.tasks&&!m.data.game)items.push(['edit','Edit message','ink',()=>startReply(m,true)]);
  if(!planned)items.push(['hide','Delete for me','trash',()=>confirmRemoval(node,()=>run('hide'))]);
- if(mine)items.push(['delete',planned?'Cancel scheduled message':'Delete for everyone','trash',()=>confirmRemoval(node,()=>run('delete'),true,planned)]);
+ if(mine&&canRecall(m))items.push(['delete','Delete for everyone','trash',()=>confirmRemoval(node,()=>run('delete'),true,false,m.deleteUntil),m.deleteUntil]);
+ else if(mine&&planned)items.push(['delete','Cancel scheduled message','trash',()=>confirmRemoval(node,()=>run('delete'),true,true)]);
+ else if(mine&&!m.deliveredAt&&!(p.got>=m.at))items.push(['delete','Cancel send','trash',()=>{if(confirm(t('Cancel send?')))return run('delete')}]);
  if(!mine&&!m.unreadable&&!m.media&&!m.onceonly&&m.data.text)items.push(['report','Report','shield',()=>reportAbuse('user',p.id,p.name,{id:m.id,text:m.data.text})]);
  messageSheet(node,'Message',items,[react]);
 }
@@ -2492,12 +2508,11 @@ function mediaNode(file,name,src,once=false,meta={}){
  if(/^video\/(mp4|webm)(?:;|$)/i.test(type)){
   const film=el('video');film.controls=true;film.playsInline=true;film.preload='metadata';film.src=src;box.append(film);
  }
- if(voice){box.append(player(el('div'),async()=>file,meta,report));return box}
- if(!meta.composing)box.append(el('small','mediaBytes',fileSize(file.size)));
+ if(voice){box.append(player(el('div'),async()=>file,{...meta,downloaded:!meta.composing},report));return box}
  if(!once&&!meta.composing){
   const a=el('a','plain attachmentSave',t('Save to device'));icon(a,'saveMedia');a.href=src;a.download=name;a.rel='noopener';
   if(!photo)box.append(el('strong','fileTitle',name));
-  if(saveOnPhone)a.onclick=e=>{e.preventDefault();saveOnPhone(name,file)};
+  if(saveOnPhone)a.onclick=e=>{e.preventDefault();return meta.onSave?meta.onSave():saveOnPhone(name,file)};
   box.append(a);
  }
  return box;
@@ -2536,11 +2551,9 @@ function showAttachment(slot,meta,id,own,expires,at,person,list,load,view){
  const account=user.id;
  const auto=info=>!!saveOnPhone?.album&&user?.id===account&&ready&&!locking&&
   canExport(info,deviceExports,{own,expires,at,protectedChat:!!person&&(lockUnknown||isProtected(person)||isHidden(person))});
- const save=(name,blob)=>{
-  if(saveOnPhone)return saveOnPhone(name,blob);
-  exportFile(name,blob);
- };
- return attachmentCard({slot,id,meta,load,view,save,auto,el,button,icon,t,log:list,
+ const save=(name,blob)=>saveAttachment({id,meta,name,blob,phone:saveOnPhone,copy:copyToPhone,
+  allowed:()=>user?.id===account&&ready&&!locking,download:exportFile,toast});
+ return attachmentCard({slot,id,meta,own,stored:key=>local('getKey',key),load,view,save,auto,el,button,icon,t,log:list,
   exportCopy:(info,blob)=>copyToPhone(id,info,blob,saveOnPhone.album,()=>auto(info))});
 }
 async function mediaButton(slot,m,p){
@@ -2560,9 +2573,9 @@ async function mediaButton(slot,m,p){
     catch{toast('Storage full. Save a copy before it expires.')}
    }
    return blob;
-  },blob=>{
+  },(blob,onSave)=>{
    const src=URL.createObjectURL(blob);
-   open(photoType(blob.type)?'Photo':'Attachment',mediaNode(blob,m.data.name,src));
+   open(photoType(blob.type)?'Photo':'Attachment',mediaNode(blob,m.data.name,src,false,{onSave}));
    overlayCleanup=()=>URL.revokeObjectURL(src);
   });
   attachmentNodes.set(slot,clean);return;
@@ -2573,7 +2586,7 @@ async function mediaButton(slot,m,p){
  if(own&&!box){
   slot.classList.remove('voiceSlot');
   const status=m.onceonly?t('View-once photo sent'):t('On sending device');
-  slot.textContent=[status,fileSize(m.data.size)].filter(Boolean).join(' · ');return;
+  slot.textContent=status;return;
  }
  if(!m.onceonly&&/^audio\/(webm|ogg|mp4|mpeg|wav)/.test(m.data.type)){
   player(slot,async()=>{
@@ -2582,7 +2595,7 @@ async function mediaButton(slot,m,p){
    const blob=await readUpload(decrypt,'file/'+m.data.ref,payload,m.data.type);
    if(!own&&!box){await storeMedia(keyId,payload,m.expires);box=payload;api('ack',{peer:p.id,id:m.id}).catch(()=>{})}
    return blob;
-  },m.data,report);return;
+  },{...m.data,downloaded:!!box},report);return;
  }
  const b=button(m.onceonly?'View photo once':(box?'Open ':'Download ')+m.data.name,async()=>{
   b.disabled=true;
