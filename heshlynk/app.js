@@ -8,6 +8,7 @@ import {inboxRows,reportPayload,parseInvite,inviteHandle,inviteLink,searchMatch,
 import {autoUpdates,androidUpdate} from './updates.js';
 import {androidFiles} from './android.js';
 import {portrait,chatPhoto} from './portrait.js';
+import {supportDesk} from './support.js';
 import {phraseEngine} from './phrases.js';
 import {installed,install,downloadSize,stopModel,library} from './language-packs.js';
 import {savedTranslationPrefs,translationQueue,translationView,readingKey,draftTranslations,fastPhrase,unavailableText} from './chat-translation.js';
@@ -303,6 +304,7 @@ function open(title,...children){
  releaseVoice(content);
  modal.classList.toggle('assistantPanel',children.some(c=>c?.classList?.contains('assist')));
  modal.classList.toggle('toolSheet',title==='Chat tools');
+ const supportPage=children.some(c=>c?.classList?.contains('supportPage'));
  const settingsRoot=title==='Settings';
  modal.classList.toggle('settingsHome',settingsRoot);
  const profilePage=children.some(c=>c?.classList?.contains('friendHero'));
@@ -311,12 +313,12 @@ function open(title,...children){
  $('settingsFind').setAttribute('aria-expanded','false');
  const listSheet=['Chat lists','Edit list','New list','Delete list?'].includes(title)||title.startsWith('Lists for ');
  modal.classList.toggle('listSheet',listSheet);modal.listBack=null;
- const back=$('close'),useBack=listSheet||settingsRoot||profilePage||children.some(c=>c?.textContent===t('Back to settings'));
+ const back=$('close'),useBack=supportPage||listSheet||settingsRoot||profilePage||children.some(c=>c?.textContent===t('Back to settings'));
  back.replaceChildren();back.title=useBack?'Back':'Close';icon(back,useBack?'returnPage':'x');
  back.onclick=useBack?stepBack:close;
  modal.classList.toggle('groupView',title==='Group chat');
  modal.classList.toggle('boardView',title==='Class Board');
- modal.classList.toggle('fullPage',settingsRoot||profilePage||modal.open&&modal.classList.contains('fullPage')||['Groups','Create group','Group chat','Offline exchange','Scan QR','My QR'].includes(title));
+ modal.classList.toggle('fullPage',supportPage||settingsRoot||profilePage||modal.open&&modal.classList.contains('fullPage')||['Groups','Create group','Group chat','Offline exchange','Scan QR','My QR'].includes(title));
  modal.classList.toggle('themeEditor',title==='Chat Theme');
  const transition=modal.open&&modal.sectionTitle!==title;
  overlayCleanup?.();overlayCleanup=null;
@@ -450,7 +452,7 @@ async function sendCode(email,signup,button,login=false){
  button.disabled=true;
  try{
   await api('mailCode',{email,signup,login});
-  if(!signup)toast('Check your inbox for a code valid for 10 minutes.');
+  if(button!==$('getCode'))toast('Check your inbox for a code valid for 10 minutes.');
  }finally{button.disabled=false}
 }
 function loginCode(show){
@@ -458,19 +460,25 @@ function loginCode(show){
  const alias=show&&!form.email.value.includes('@',1);
  $('challengeAddress').hidden=form.challengeEmail.disabled=!alias;
  $('verifySignup').hidden=!show;form.otp.value='';
+ form.otp.required=show;form.challengeEmail.required=alias;
+ if(show)form.otp.pattern='[0-9]{8}';else form.otp.removeAttribute('pattern');
+ $('codeHint').hidden=true;$('getCode').textContent=t('Send code');
 }
 $('getCode').onclick=()=>{
  const form=$('auth').elements;
  const address=(form.challengeEmail.disabled?form.email:form.challengeEmail).value.trim().toLowerCase();
- if(authMode&&!form.email.reportValidity())return;
+ if(!(form.challengeEmail.disabled?form.email:form.challengeEmail).reportValidity())return;
  $('authError').textContent='';
  sendCode(address,authMode,$('getCode'),!authMode).then(()=>{
-  if(!authMode||joinStep!==2||form.email.value.trim().toLowerCase()!==address)return;
+  if($('verifySignup').hidden||(form.challengeEmail.disabled?form.email:form.challengeEmail).value.trim().toLowerCase()!==address)return;
   $('getCode').textContent=t('Resend code');
   $('codeHint').hidden=false;$('codeHint').textContent=t('Check your inbox. Your code expires in 10 minutes.');
   form.otp.focus();
  }).catch(e=>$('authError').textContent=e.message);
 };
+$('auth').elements.challengeEmail.addEventListener('input',()=>{
+ $('auth').elements.otp.value='';$('codeHint').hidden=true;$('getCode').textContent=t('Send code');
+});
 $('auth').elements.email.addEventListener('input',()=>{
  if(!authMode)return loginCode(false);
  $('auth').elements.otp.value='';$('getCode').textContent=t('Send code');$('codeHint').hidden=true;
@@ -644,7 +652,12 @@ $('auth').onsubmit=async e=>{
   await local('put','session',user);locks?.postMessage('login');me=x.me;e.target.reset();await enter();
   if(authMode)auth(false);
  }catch(e){
-  if(e.stepUp&&!authMode){loginCode(true);($('challengeAddress').hidden?$('getCode'):$('auth').elements.challengeEmail).focus()}
+  if(e.stepUp&&!authMode){
+   const initial=$('verifySignup').hidden;
+   loginCode(true);
+   if(initial&&$('challengeAddress').hidden){$('getCode').click();return}
+   else ($('challengeAddress').hidden?$('getCode'):$('auth').elements.challengeEmail).focus();
+  }
   if(authMode&&e.message.includes('username'))joinPage(1);
   $('authError').textContent=e.message;
  }
@@ -1185,6 +1198,7 @@ function renderList(){
  if(groupView){drawGroups(list,q);return}
  groupPanel=null;
  const frag=document.createDocumentFragment();
+ if(!page&&!tab&&!q)support.notices(frag);
  if(!page&&!tab&&!q&&invited&&invited.handle!==me.handle){
   const invite=el('div','contactInvite'),{handle}=invited;
   invite.append(button('Find @'+handle,()=>{if(invited?.handle!==handle)return;const {fp}=invited;clearInvite();findHandle(handle,fp)},'primary','search'),button('Dismiss',clearInvite,'plain'));
@@ -1394,7 +1408,7 @@ async function sync(){
   const cachedPhotos=new Map(contacts.filter(p=>p.photo&&Number.isInteger(p.photoRev)).map(p=>[p.id,p]));
   const cached=new Map(contacts.filter(p=>p.preview&&p.snippet&&!isProtected(p)).map(p=>[p.id,p]));
   const previews=bookError||book.hidePreviews?undefined:Object.fromEntries([...cached].map(([id,p])=>[id,p.preview.key]));
-  const x=await api('sync',{groups:true,groupRows:true,previews,stamp:offline?'':syncStamp,photos:Object.fromEntries([...cachedPhotos].map(([id,p])=>[id,p.photoRev]))});if(!ready)return;
+  const x=await api('sync',{desk:true,groups:true,groupRows:true,previews,stamp:offline?'':syncStamp,photos:Object.fromEntries([...cachedPhotos].map(([id,p])=>[id,p.photoRev]))});if(!ready)return;
   connection(false);retryDelay=0;reconnectAt=0;
   if(x.unchanged){
    deliveries?.flush();
@@ -1416,6 +1430,7 @@ async function sync(){
   ]);
   if(!ready)return;
   if(namesAtStart!==nameVersion){syncStamp='';sync.again=true;return}
+  support.update(x.desk,user.id);
   roomRows=nextRooms;
   $('groups').classList.toggle('groupNews',!!x.groupNews);syncStamp=x.stamp||'';
   if(version===profileVersion&&!pendingEdits.length)me=x.me;else syncStamp='';
@@ -3526,6 +3541,8 @@ function settingsSearch(){
   'Notifications':'alerts message sound ringtone call tone quiet hours do not disturb',
   'Storage':'media cache files downloads gallery auto-save photos documents videos',
   'Heshlynk Assistant':'help ask ai',
+  'Help':'issues feedback support message owner',
+  'Owner inbox':'ban suspend reports support',
   'My new messages':'timer disappear expiry',
   'Restore default settings':'reset preferences'
  };
@@ -3550,6 +3567,7 @@ function settingsSearch(){
  $('settingsFind').setAttribute('aria-expanded','true');input.focus();
 }
 $('settingsFind').onclick=settingsSearch;
+const support=supportDesk({api,open,button,el,icon,field,picker,stamp,toast,settings,modal,refresh:()=>{syncStamp='';sync()}});
 function settings(){
  open('Settings',contactRow(me,me.prefs.mood||'@'+me.handle,profileSettings),modePicker(),el('h3','sectionTitle',t('Account & privacy')),
  ...(deliveries?.ordered().length?[button('Outbox',showOutbox,'line','send')]:[]),
@@ -3558,7 +3576,7 @@ function settings(){
  selectPref('ttl','My new messages',timers,0),button('Open encrypted backup',openBackup,'line','saved'),
  ...(oldCopies.length?[button('Open saved Orbit chats',oldChats,'line')]:[]),
  el('h3','sectionTitle',t('This device')),button('Storage',storageSettings,'line','file'),button(androidUpdate(navigator.userAgent,releases.android).available?'App updates · New version':releases.available?'App updates · Ready':'App updates',showUpdates,'line','restore'),...(!nativeAndroid?[button('Get Heshlynk',installOptions,'line','down')]:[]),
- button('Privacy notice · Draft',()=>location.assign(language==='id'?'/privacy-id.html':'/privacy.html'),'line','shield'),
+ ...support.entries(),button('Privacy notice · Draft',()=>location.assign(language==='id'?'/privacy-id.html':'/privacy.html'),'line','shield'),
  button('Restore default settings',restoreSettings,'line','restore'),
  button('Sign out',()=>logout(),'line danger'));
 }

@@ -385,3 +385,33 @@ html:root #gate.joining.securing #joinPaused{margin:12px 0 0}
  html:root #gate.joining.securing #joinProgress .joinStep:not([aria-current]),html:root #gate.joining.securing #joinProgress i{display:none}
  html:root #gate.joining .joinStep{white-space:nowrap}
 }
+
+/* Owner inbox and two-way help threads */
+html:root #modal.fullPage #content .supportPage{
+ display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:14px;width:100%;margin:0 auto;
+ & [hidden]{display:none!important}
+ & .supportTabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:var(--tint);padding:4px;border-radius:18px}
+ & .supportTabs button{min-width:0;padding:8px 4px;font-size:.89rem;min-height:40px;border-radius:14px;color:var(--mute);background:none}
+ & .supportTabs [aria-pressed=true]{background:var(--card);color:var(--accent);box-shadow:0 1px 4px #0001}
+ & .caseRows,& .caseView{display:flex;flex-direction:column;min-width:0;gap:10px}
+ & .caseRow{display:flex;gap:12px;align-items:center;min-width:0;width:100%;background:var(--card);color:var(--ink);padding:15px 12px;border-radius:18px;text-align:left}
+ & .caseRow .grow{display:grid;min-width:0;flex:1;gap:4px}
+ & .caseRow strong,& .caseRow small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ & small,& .caseDone,& .caseHeading{font-size:.82rem;font-weight:500;color:var(--mute)}
+ & .caseHeading{margin:6px 2px 0;font-weight:650}
+ & .deskMark,& .caseTag{display:grid;place-items:center;color:var(--accent);background:var(--tint);border-radius:15px}
+ & .deskMark{width:42px;height:42px}
+ & .caseTag{padding:5px 9px;font-size:.78rem}
+ & .casePages{display:flex;justify-content:space-evenly}
+ & .casePages:empty{display:none}
+ & .caseText,& h3{margin:0;overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.48}
+ & blockquote.caseText{padding:14px;border-radius:12px;border-inline-start:3px solid var(--accent);background:var(--tint)}
+ & .caseMessage{display:grid;gap:5px;align-self:start;max-width:92%;padding:12px 15px;background:var(--card);border-radius:17px 17px 17px 5px}
+ & .caseMessage.own{align-self:end;background:var(--tint);border-radius:17px 17px 5px 17px}
+ & textarea{width:100%;min-height:96px;resize:vertical}
+ & .danger{color:var(--danger,#cb4756)}
+}
+html:root #gate:not(.joining) #verifySignup:not([hidden]){display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+html:root #gate:not(.joining) #verifySignup label{flex:1;min-width:0}
+html:root #gate:not(.joining) #verifySignup #challengeAddress,html:root #gate:not(.joining) #codeHint{flex:1 0 100%}
+html:root #gate:not(.joining) #codeHint{color:var(--mute);line-height:1.4}

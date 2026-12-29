@@ -230,7 +230,9 @@ async function api(req,env,ctx,u){
  }
  const defer=p=>ctx?.waitUntil?ctx.waitUntil(p.catch(()=>{})):p.catch(()=>{});
  if(Math.random()<.006)defer(cleanup(db,env.BUCKET));
- const mail=!!(env.RESEND_API_KEY&&env.MAIL_FROM&&typeof env.OTP_SECRET==='string'&&env.OTP_SECRET.length>=32&&env.OTP_SECRET!==env.RESEND_API_KEY);
+ const gmail=/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(env.GOOGLE_MAIL_URL)&&
+  typeof env.GOOGLE_MAIL_SECRET==='string'&&env.GOOGLE_MAIL_SECRET.length>=32&&env.GOOGLE_MAIL_SECRET!==env.OTP_SECRET;
+ const mail=!!((gmail||env.RESEND_API_KEY&&env.MAIL_FROM)&&typeof env.OTP_SECRET==='string'&&env.OTP_SECRET.length>=32&&env.OTP_SECRET!==env.RESEND_API_KEY);
  // All email budgets are independent of the provider's own quota. Zero disables a bucket.
  function cap(name,fallback){
   const value=String(env[name]??'');
@@ -271,8 +273,11 @@ async function api(req,env,ctx,u){
     await limit('mail-budget:'+kind,signup?cap('MAIL_SIGNUP_DAY',60):cap('MAIL_ACCOUNT_DAY',30),day);
     const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%100000000).padStart(8,'0');
     const digest=await mailDigest(key,code);
+    if(gmail)await sendGoogleCode(env,email,code,purpose);
+    else{
     const response=await fetch('https://api.resend.com/emails',{method:'POST',redirect:'manual',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({from:env.MAIL_FROM,to:[email],subject:'Heshlynk '+purpose+' code',text:'Your '+purpose+' code is '+code+'. It expires in 10 minutes. Never share this code. Ignore this email if you did not request it.'})});
     assert(response.ok,'Unable to send verification email.',503);
+    }
     await run('INSERT OR REPLACE INTO service_keys(id,value) VALUES(?,?)',key,JSON.stringify({until:t+600000,digest}));
    }
    // Never reveal membership through provider failure, budget exhaustion or latency.
@@ -350,9 +355,11 @@ async function api(req,env,ctx,u){
     if(highRisk&&mail)throw Object.assign(Error('Enter your password and a fresh email code.'),{status:401,stepUp:true});
     assert(false,aliasLogin?'Check your username and password. Older accounts must sign in by email once.':'Check your email and password.',401);
    }
-   // Challenge an older account only after the supplied password checks out.
+   const ban=await one('SELECT until_ms FROM account_bans WHERE person=? AND (until_ms=0 OR until_ms>?)',row.id,t);
+   if(ban)assert(false,ban.until_ms?'Account suspended until '+new Date(ban.until_ms).toUTCString()+'.':'This account has been permanently banned.');
+   // Challenge only after the supplied password checks out.
    // A successful risk challenge already proved this mailbox. Never consume twice.
-   if(mail&&!row.verified){
+   if(mail&&(!row.verified||env.LOGIN_REQUIRE_CODE==='1')){
     if(!verifiedAddress){
      const address=aliasLogin?text(q.challengeEmail,254).toLowerCase():email;
      const challenge=()=>{throw Object.assign(Error('Verify your email with an eight-digit code.'),{status:401,stepUp:true})};
@@ -481,9 +488,14 @@ async function api(req,env,ctx,u){
  const token=await hash(req.headers.get('Authorization')||'');
  // High-frequency history and drawing polls never need a profile photo or a wrapped key.
  const columnsNeeded=['sync','restoreDefaults'].includes(op)?'m.*':'m.id,m.handle,m.prefs,m.verifier';
- const me=await one('SELECT '+columnsNeeded+',d.id device,d.active,d.via_android,d.endpoint IS NOT NULL subscribed FROM devices d JOIN members m ON m.id=d.owner WHERE d.token=? AND d.expires>?',token,t);
+ const deskSummary=op==='sync'&&q.desk===true?',(SELECT count(*) FROM help_threads h WHERE h.person=m.id AND user_unread=1) replies':'';
+ const me=await one('SELECT '+columnsNeeded+deskSummary+',d.id device,d.active,d.desk_grant,d.via_android,d.endpoint IS NOT NULL subscribed FROM devices d JOIN members m ON m.id=d.owner WHERE d.token=? AND d.expires>? AND NOT EXISTS(SELECT 1 FROM account_bans b WHERE b.person=m.id AND (b.until_ms=0 OR b.until_ms>?))',token,t,t);
  assert(me,'Please sign in again.',401);
  const id=me.id,p=getPrefs(me);
+ const owner=id===env.OWNER_ID&&cipher(env.OWNER_KEY_HASH,43)&&env.OWNER_KEY_HASH.length===43;
+ const staff=!!owner&&!!me.desk_grant&&same(me.desk_grant,env.OWNER_KEY_HASH);
+ if(['ownerUnlock','ownerLock','helpNew','helpReply','deskList','deskRead','deskResolve','deskBan','deskUnban'].includes(op))
+  return deskApi({op,q,me,id,t,db,sql,run,one,all,limit,owner,staff,env});
  const blockActions=(other,pair,on)=>[
   sql('INSERT INTO sides(owner,peer,blocked) VALUES(?,?,?) ON CONFLICT(owner,peer) DO UPDATE SET blocked=excluded.blocked',id,other,+!!on),
   sql("UPDATE calls SET status='ended',offer=NULL,answer=NULL WHERE pair=? AND status IN ('ringing','active')",pair),
@@ -731,6 +743,12 @@ async function api(req,env,ctx,u){
   const calls=await all(`SELECT c.id,c.at,c.video,c.caller,CASE WHEN c.status='ringing' AND c.at<=? THEN 'missed' ELSE c.status END status,c.connected,c.updated,CASE WHEN l.src=? THEN l.dst ELSE l.src END peer
    FROM calls c JOIN links l ON l.pair=c.pair WHERE (l.src=? OR l.dst=?) AND NOT EXISTS (SELECT 1 FROM sides WHERE blocked=1 AND ((owner=l.src AND peer=l.dst) OR (owner=l.dst AND peer=l.src))) ORDER BY c.at DESC LIMIT 50`,t-60000,id,id,id);
   const snapshot={me:self(me),contacts,calls};
+  if(q.desk===true){
+   snapshot.desk={replies:me.replies,owner:!!owner,staff};
+   if(staff)Object.assign(snapshot.desk,await one(`SELECT
+    (SELECT count(*) FROM abuse_reports WHERE closed=0 AND reviewed=0) reports,
+    (SELECT count(*) FROM help_threads WHERE closed=0 AND staff_unread=1) requests`));
+  }
   if(q.groups===true){
    if(q.groupRows===true){
     snapshot.rooms=await roomsForInbox();
@@ -1384,3 +1402,146 @@ export default {
   }catch(e){return result({error:e.status?e.message:'Service unavailable. Please retry.',...(e.stepUp?{stepUp:true}:{}),...(e.assistFailure?{reason:e.assistFailure}:{}),...(e.retryMs?{retryMs:e.retryMs}:{})},e.status||503,e.retryMs?{'Retry-After':String(Math.ceil(e.retryMs/1000))}:{})}
  }
 };
+
+
+// Support is deliberately separate from personal chat. No transcript or key
+// is fetched here. A report can contain only the excerpt submitted by its author.
+async function deskApi({op,q,me,id,t,db,sql,run,one,all,limit,owner,staff,env}){
+ const ref=()=>check(Number.isSafeInteger(q.id)&&q.id>0);
+ const requireStaff=()=>assert(staff,'Owner access required.');
+ const message=()=>{
+  check(str(q.body,1500)&&!!q.body.trim()&&!q.body.includes('\0'),'Enter a message of up to 1,500 characters.');
+  return q.body.trim();
+ };
+ if(op==='ownerUnlock'){
+  assert(owner);
+  await limit('owner-unlock:'+id,6,600000);
+  const proof=await hash(text(q.key,120));
+  assert(same(proof,env.OWNER_KEY_HASH),'Check your owner key.');
+  await run('UPDATE devices SET desk_grant=? WHERE id=? AND owner=?',proof,me.device,id);
+  return {};
+ }
+ if(op==='ownerLock'){
+  requireStaff();
+  await run('UPDATE devices SET desk_grant=NULL WHERE id=? AND owner=?',me.device,id);
+  return {};
+ }
+ if(op==='helpNew'){
+  await limit('help-new:'+id,6,3600000);
+  check(['account','chat','call','translation','other'].includes(q.topic));
+  const body=message();
+  const [first]=await db.batch([
+   sql('INSERT INTO help_threads(person,topic,updated) VALUES(?,?,?) RETURNING id',id,q.topic,t),
+   sql('INSERT INTO help_messages(ticket,staff,created,body) SELECT max(id),0,?,? FROM help_threads WHERE person=?',t,body,id)
+  ]);
+  return {id:first.results[0].id};
+ }
+ const mine=q.box==='mine',help=mine||q.box==='help',reports=q.box==='reports';
+ if(!mine)requireStaff();
+ check(help||reports||q.box==='bans');
+ await limit('desk:'+id,120);
+ if(op==='deskList'){
+  const offset=q.offset??0;
+  check(Number.isSafeInteger(offset)&&offset>=0&&offset<=1000000);
+  let rows;
+  if(help){
+   rows=await all(`SELECT h.id,h.topic,h.updated,h.closed,h.${mine?'user':'staff'}_unread unread,m.handle,
+    (SELECT substr(body,1,100) FROM help_messages WHERE ticket=h.id ORDER BY id DESC LIMIT 1) preview
+    FROM help_threads h JOIN members m ON h.person=m.id ${mine?'WHERE h.person=?':''}
+    ORDER BY unread DESC,h.closed,h.updated DESC,h.id DESC LIMIT 21 OFFSET ?`,...(mine?[id]:[]),offset);
+  }else if(reports){
+   rows=await all(`SELECT r.id,r.created updated,r.closed,r.reviewed=0 unread,r.kind,r.reason,a.handle
+    FROM abuse_reports r LEFT JOIN members a ON a.id=CASE WHEN r.kind='user' THEN r.target ELSE r.message_author END
+    ORDER BY r.closed,r.reviewed,r.id DESC LIMIT 21 OFFSET ?`,offset);
+  }else{
+   rows=await all(`SELECT b.person,b.started updated,b.until_ms untilMs,b.source,b.action_id action,m.handle
+    FROM account_bans b JOIN members m ON m.id=b.person WHERE b.until_ms=0 OR b.until_ms>? ORDER BY b.started DESC,b.person LIMIT 21 OFFSET ?`,t,offset);
+  }
+  return {rows:rows.slice(0,20),more:rows.length>20};
+ }
+ if(op==='deskUnban'){
+  requireStaff();check(q.box==='bans'&&str(q.action,50));
+  const [,removed]=await db.batch([
+   sql('INSERT INTO moderation_log(person,at,source) SELECT person,?,source FROM account_bans WHERE action_id=?',t,q.action),
+   sql('DELETE FROM account_bans WHERE action_id=? RETURNING person',q.action)
+  ]);
+  assert(removed.results.length,'This restriction has changed.',409);
+  return {};
+ }
+ ref();
+ if(op==='deskRead'){
+  if(help){
+   const ticket=await one(`UPDATE help_threads SET ${mine?'user':'staff'}_unread=0 WHERE id=? ${mine?'AND person=?':''} RETURNING id,topic,closed,(SELECT handle FROM members WHERE id=help_threads.person) handle`,q.id,...(mine?[id]:[]));
+   assert(ticket,'Request unavailable.');
+   return {...ticket,messages:await all('SELECT created,staff,body FROM help_messages WHERE ticket=? ORDER BY id',q.id)};
+  }
+  check(reports);
+  const entry=await one('UPDATE abuse_reports SET reviewed=1 WHERE id=? RETURNING *',q.id);
+  assert(entry,'Report unavailable.');
+  const subject=entry.kind==='user'?entry.target:entry.message_author;
+  const account=subject&&await one('SELECT id,handle FROM members WHERE id=?',subject);
+  const reporter=await one('SELECT handle FROM members WHERE id=?',entry.reporter);
+  return {...entry,by:reporter?.handle,account,canBan:!!account&&account.id!==id&&account.id!==entry.reporter};
+ }
+ if(op==='helpReply'){
+  check(help);
+  await limit('help-reply:'+id,staff?120:20,600000);
+  const body=message(),receipt=random(20);
+  const [added]=await db.batch([
+   sql(`INSERT INTO help_messages(receipt,ticket,staff,created,body) SELECT ?,id,?,?,? FROM help_threads
+    WHERE id=? AND closed=0 ${mine?'AND person=?':''} AND (SELECT count(*) FROM help_messages WHERE ticket=?)<60 RETURNING id`,
+    receipt,+!mine,t,body,q.id,...(mine?[id]:[]),q.id),
+   sql(`UPDATE help_threads SET updated=?,${mine?'staff':'user'}_unread=1 WHERE id=? AND EXISTS(SELECT 1 FROM help_messages WHERE receipt=?)`,t,q.id,receipt)
+  ]);
+  assert(added.results.length,'Request unavailable or closed. Open a new request.');
+  return {};
+ }
+ requireStaff();
+ if(op==='deskResolve'){
+  check(typeof q.closed==='boolean'&&(reports||help));
+  const row=reports?await one('UPDATE abuse_reports SET closed=?,reviewed=1 WHERE id=? RETURNING id',+q.closed,q.id):
+   await one('UPDATE help_threads SET updated=?,closed=?,staff_unread=0,user_unread=1 WHERE id=? RETURNING id',t,+q.closed,q.id);
+  assert(row,'Request unavailable.');return {};
+ }
+ if(op==='deskBan'){
+  check(reports&&str(q.person,32)&&(q.days==='permanent'||Number.isInteger(q.days)&&q.days>=1&&q.days<=365));
+  await limit('desk-ban:'+id,30);
+  const until=q.days==='permanent'?0:t+q.days*day;
+  const action=random(20),person=q.person;
+  // Re-resolve the reported identity at write time. Never treat a group
+  // owner or reporter as the author of someone else's reported message.
+  const guard='EXISTS(SELECT 1 FROM account_bans WHERE action_id=?)';
+  const [created]=await db.batch([
+   sql(`INSERT INTO account_bans(person,started,until_ms,source,action_id)
+    SELECT m.id,?,?,r.id,? FROM abuse_reports r JOIN members m ON m.id=CASE WHEN r.kind='user' THEN r.target ELSE r.message_author END
+    WHERE r.id=? AND m.id=? AND m.id<>? AND m.id<>r.reporter
+    ON CONFLICT(person) DO UPDATE SET started=excluded.started,until_ms=excluded.until_ms,source=excluded.source,action_id=excluded.action_id RETURNING person`,t,until,action,q.id,person,id),
+   sql('INSERT INTO moderation_log(person,at,source,until_ms) SELECT person,started,source,until_ms FROM account_bans WHERE action_id=?',action),
+   sql('DELETE FROM devices WHERE owner=? AND '+guard,person,action),
+   sql("UPDATE calls SET status='ended',offer=NULL,answer=NULL,updated=? WHERE status IN ('ringing','active') AND pair IN (SELECT pair FROM links WHERE src=? OR dst=?) AND "+guard,t,person,person,action),
+   sql('UPDATE abuse_reports SET closed=1,reviewed=1 WHERE id=? AND '+guard,q.id,action)
+  ]);
+  assert(created.results.length,'This account cannot be restricted.');
+  return {untilMs:until};
+ }
+ check(false);
+}
+
+async function sendGoogleCode(env,email,code,purpose){
+ const key=await crypto.subtle.importKey('raw',enc.encode(env.GOOGLE_MAIL_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ const payload=JSON.stringify({email,code,purpose,time:Date.now(),nonce:random(16)});
+ const signature=pack(await crypto.subtle.sign('HMAC',key,enc.encode(payload)));
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),14000);
+ const options={redirect:'manual',signal:controller.signal};
+ let ok=false;
+ try{
+  let r=await fetch(env.GOOGLE_MAIL_URL,{...options,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({payload,signature})});
+  // ContentService replies through a one-use URL. Only GET the result.
+  if(r.status===302||r.status===303){
+   const url=new URL(r.headers.get('location'));
+   if(url.origin==='https://script.googleusercontent.com')r=await fetch(url.href,options);
+  }
+  ok=r.ok&&(await r.json()).ok===true;
+ }catch{}finally{clearTimeout(timer)}
+ assert(ok,'Unable to send verification email.',503);
+}

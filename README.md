@@ -2,6 +2,16 @@
 
 # Heshlynk
 
+## v77 · Help and account review
+
+Open **Settings → Help** to start a conversation with the owner or follow a reply. The owner can read the submitted text and username. Keep secrets out of requests. A report includes the selected reason, any note and only an excerpt the reporter chooses to submit. Treat excerpts as unverified.
+
+Apply **drizzle/0022_support.sql** after 0021, then deploy the API before the web assets. Set Worker secrets **OWNER_ID** to the owner's immutable member ID and **OWNER_KEY_HASH** to the unpadded base64url SHA-256 digest of an independent, randomly generated 32-byte key encoded as base64url text. Hash the text. Keep the key offline and out of the repo. Rotating the hash revokes inbox grants. With the owner account, open **Settings → Owner inbox** and unlock per session. Use **Lock owner inbox** when finished. Unread reports and support updates appear above All chats on the next sync. Alerts are in-app only.
+
+**Reports** lets you review, resolve, or restrict the reported user for 1–365 days or permanently. A group report requires an attached message with an identifiable author to restrict anyone. A ban signs out the account on all devices. **Bans** lists active restrictions and lets you lift them. Expiry permits a new sign-in. The moderation log stores the action, account, report number and time.
+
+See [email setup](EMAIL-SETUP.md) for the Gmail and Resend options. No Android package change is required for this release.
+
 A messenger for the web and Android. Write a message offline, schedule a time capsule, or turn a conversation into a shared checklist.
 
 [**Open the web app**](https://heshlynk.heshlynk.workers.dev/) · [Android build](android/README.md) · [Technical guide](GUIDE.md) · [Domain migration](MIGRATION.md)
@@ -136,7 +146,7 @@ Use **+** for photos, files and voice notes. The limit is 500 MiB and voice note
 
 1. Back up D1. After migration 0018, apply `drizzle/0019_group_media.sql` then `drizzle/0020_class_board.sql`. The local SQLite preview applies these in order automatically.
 2. Deploy the matching account Worker before the web client. Earlier cleanup code does not recognize group file references. Keep the new cleanup logic if rolling back the UI.
-3. Set `RESEND_API_KEY`, `MAIL_FROM` (verified sender) and an independent `OTP_SECRET` as Worker secrets to enable email verification. Replace the contact placeholder and review draft terms before public launch.
+3. Set `RESEND_API_KEY`, `MAIL_FROM` (verified sender) and an independent `OTP_SECRET` as Worker secrets to enable email verification. Alternatively use the Gmail setup above. Review draft terms before public launch.
 4. Run `node assemble.mjs` and `node --test *checks.mjs`. The v56 group changes work on Android 2.5. Install 2.6 for native translation and Indonesian notification labels.
 
 Network sign-in delays still apply. After 12 recent failures across networks, email-enabled installations require a login-specific eight-digit code and the correct password. Send the code to the account email even when signing in by username. The server never returns the linked address in a challenge. With email disabled the temporary account limit stays in effect to prevent unrestricted distributed attempts. Sign-up checks the email code before disclosing a conflict and preserves the code for a different username.

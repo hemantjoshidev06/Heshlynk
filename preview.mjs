@@ -31,6 +31,7 @@ export function database(filename=process.env.NODE_TEST_CONTEXT?':memory:':proce
   if(!db.prepare("SELECT name FROM pragma_table_info('circle_posts') WHERE name='media'").get())migrate('0019_group_media.sql');
   if(!db.prepare("SELECT name FROM sqlite_master WHERE name='circle_board'").get())migrate('0020_class_board.sql');
   if(!db.prepare("SELECT name FROM pragma_table_info('letters') WHERE name='delivered_at'").get())migrate('0021_delivery_window.sql');
+  if(!db.prepare("SELECT name FROM sqlite_master WHERE name='help_threads'").get())migrate('0022_support.sql');
   db.exec('COMMIT');
  }catch(e){if(db.isTransaction)db.exec('ROLLBACK');db.close();throw e}
  return {

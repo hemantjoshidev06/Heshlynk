@@ -2,6 +2,20 @@
 
 New public accounts need an eight-digit sign-up code, including when starting with Google. Missing mail configuration pauses registration. Existing unverified accounts can sign in with their password while mail is off. Once mail is configured, their next password sign-in also requires a login code. Existing signed-in sessions continue. The local SQLite preview can create offline test accounts.
 
+Set **LOGIN_REQUIRE_CODE=1** on the account Worker to require a new code on every password sign-in once delivery is configured. Email sign-in requests the first code automatically. With a username, enter the associated email after the password check. Test using a second browser while keeping your current session open. Sign-up, sign-in and recovery codes are separate.
+
+## Gmail option without a custom domain
+
+Use a dedicated sender when possible. Recipients can see the sending Gmail address. Google [MailApp](https://developers.google.com/apps-script/reference/mail/mail-app) can send mail without reading your inbox. [Apps Script quotas](https://developers.google.com/apps-script/guides/services/quotas) apply to all scripts under that account. Keep daily budgets below the quota. Do not enable both providers. Gmail takes priority.
+
+1. Create a private [Apps Script project](https://script.google.com/home/projects/create). Replace the starter file with [Code.gs](gmail/Code.gs) and save it. Never put secrets in that file.
+2. Under **Project Settings → Script properties**, set **MAIL_KEY** to a new random 32-byte base64url key. Use a different key from OTP_SECRET and the owner key.
+3. Run **authorize** and approve sending from your chosen account. [Deploy as a web app](https://developers.google.com/apps-script/guides/web), execute as yourself and allow anyone to reach the endpoint. The handler only accepts freshly signed requests with fixed templates. Keep project edit access private.
+4. Use Worker secrets **GOOGLE_MAIL_URL** for the deployment URL ending in /exec, **GOOGLE_MAIL_SECRET** for the same MAIL_KEY, and an independent **OTP_SECRET** of at least 32 characters. On this installation the account Worker is **heshlynk-api**. Keep the existing OTP_SECRET unchanged. In [Cloudflare](https://dash.cloudflare.com/) open **Workers & Pages → heshlynk-api → Settings → Variables and Secrets**. Add both GOOGLE_MAIL values as Secret and deploy together. Do this only after the authorize function succeeds and you confirm the sending address. The endpoint also supports a signed check with purpose **probe** to verify access and available quota without sending mail.
+5. Confirm the live config returns mail enabled and try a real code. If delivery fails remove both GOOGLE_MAIL secrets to pause sign-ups and avoid locking out existing password users. Never share the signing keys, account passwords or verification codes.
+
+## Resend option
+
 ## 1. Verify the sending domain
 
 1. Sign in to [Resend Domains](https://resend.com/domains) and select **Add Domain**. Use a subdomain of a domain you control, such as `mail.example.com`. Substitute your domain wherever this example appears. A personal Gmail address or the shared `workers.dev` hostname cannot serve as the sender domain. The app can keep its current website address. [Resend domain requirements](https://resend.com/docs/dashboard/domains/introduction)
