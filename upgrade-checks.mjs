@@ -93,3 +93,47 @@ test('native immersive controls are confined to the existing checked port and re
  assert.match(android,/void disconnect\(\)\{\s+if\(relayFull\)\{relayFull=false;relayBars\(false\)/);
  assert.match(readFileSync('heshlynk/android.js','utf8'),/build>=29\)save\.fullscreen=active=>\{if\(trusted\(\)\)/);
 });
+
+import {selectionShift,frameSelection} from './heshlynk/gestures.js';
+
+test('selection stays in the visible chat and tall photos keep the checkmark in view',()=>{
+ assert.equal(selectionShift(100,150,60,300),0);
+ assert.equal(selectionShift(600,660,60,310),366);
+ assert.equal(selectionShift(60,460,60,310),-12);
+ assert.equal(selectionShift(200,550,60,310),128);
+ assert.equal(selectionShift(200,230,60,70),0);
+});
+
+test('mobile message sheet follows resizing and restores chat scroll on close',t=>{
+ let resize,disconnected=false;
+ const mocks={
+  matchMedia:()=>({matches:true}),
+  document:{documentElement:{clientHeight:780}},
+  ResizeObserver:class{
+   constructor(fit){resize=fit}
+   observe(){}
+   disconnect(){disconnected=true}
+  }
+ };
+ for(const [key,value] of Object.entries(mocks)){
+  const old=Object.getOwnPropertyDescriptor(globalThis,key);
+  t.after(()=>{if(old)Object.defineProperty(globalThis,key,old);else delete globalThis[key]});
+  Object.defineProperty(globalThis,key,{value,configurable:true});
+ }
+ const styles=new Map(),classes=new Set();
+ const list={scrollTop:40,getBoundingClientRect:()=>({top:60,bottom:710}),
+  style:{setProperty:(k,v)=>styles.set(k,v),removeProperty:k=>styles.delete(k)},
+  classList:{add:k=>classes.add(k),remove:k=>classes.delete(k)}};
+ const node={parentElement:list,isConnected:true,getBoundingClientRect:()=>({top:640-list.scrollTop,bottom:700-list.scrollTop})};
+ const sheet={open:true,offsetHeight:470};
+ const restore=frameSelection(node,sheet);
+ assert.equal(node.getBoundingClientRect().bottom,294);
+ assert.equal(styles.get('--action-space'),'420px');
+ assert.ok(classes.has('selectionSpace'));
+ sheet.offsetHeight+=50;resize();
+ assert.equal(node.getBoundingClientRect().bottom,244);
+ restore();
+ assert.equal(list.scrollTop,40);
+ assert.equal(styles.size+classes.size,0);
+ assert.ok(disconnected);
+});

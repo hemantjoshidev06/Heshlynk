@@ -485,7 +485,7 @@ export function groups({prepareText,clearDraftTranslation,activePair,translation
    for(const label of unused)label.remove();
   }
   const bubble=seq=>log.querySelector('[data-letter="'+seq+'"]');
-  installSwipe(seq=>compose(bubble(seq)),seq=>{const b=bubble(seq);if(b)selectGroup(b)},log);
+  installSwipe(seq=>compose(bubble(seq)),seq=>menu(bubble(seq)),log);
   cancelMode();
   let retryFile;
   const canAttach=()=>{

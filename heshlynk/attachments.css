@@ -59,9 +59,6 @@ html:root body :is(#room,#modal.groupView) .multiHead{
 }
 html:root body :is(#log,.groupLog).multiLog{
  & .bubble[data-letter]{cursor:pointer;transition:box-shadow .15s ease;outline-offset:2px;touch-action:pan-y}
- & .bubble.multiPicked{outline:2px solid color-mix(in srgb,var(--hot) 56%,var(--ink))!important;box-shadow:0 0 0 6px color-mix(in srgb,var(--hot) 19%,transparent)!important}
- & .multiPicked:before{content:'✓'!important;display:grid!important;place-items:center;position:absolute;left:auto;right:-8px;top:-5px;width:22px;height:22px;border-radius:50%;background:var(--ink);color:var(--card);font:700 15px system-ui;z-index:4;pointer-events:none}
- & .multiPicked.mine:before{left:-8px;right:auto}
  & .bubble[data-letter]>*{pointer-events:none}
 }
 
@@ -145,3 +142,39 @@ html:root #chatPhoto::backdrop{background:#000;backdrop-filter:none}
  }
 }
 @keyframes photoAppear{from{opacity:0}to{opacity:1}}
+
+/* Message actions and batch selection share a high-contrast selection mark. */
+html:root body :is(#log,.groupLog){
+ &.selectionSpace:after{content:"";display:block;flex:0 0 var(--action-space);width:1px;pointer-events:none}
+ &.selectionSpace>.bubble:not(.messagePicked){opacity:.55}
+ & >.bubble:is(.messagePicked,.multiPicked){
+  --check-x:calc(100% + 20px);
+  outline:2px solid var(--accent)!important;outline-offset:1px;
+  box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 20%,transparent)!important;
+  &.mine{--check-x:-20px}
+  & :is(.body,.tag,.task,blockquote,.voiceTime,.fileName){font-weight:700}
+  &:before,&:after{content:"";position:absolute;pointer-events:none;z-index:4;left:var(--check-x);top:17px;translate:-50% -50%}
+  &:before{width:24px;height:24px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--card),0 2px 6px #0003}
+  &:after{box-sizing:border-box;width:13px;height:8px;border:solid var(--card);border-width:0 0 3px 3px;rotate:-45deg;top:16px;border-radius:1px}
+ }
+}
+html:root body #messageSheet.messageActions[open]{
+ max-height:min(75dvh,calc(100dvh - var(--page-top,0px) - 60px));
+ &::backdrop{background:rgb(2 13 16 / 22%);backdrop-filter:none}
+ & .messageTool:active{scale:.96;background:var(--tint)}
+}
+@media(min-width:561px){
+ html:root body #messageSheet.messageActions[open]{
+  margin:auto clamp(12px,3vw,44px) auto auto;max-height:calc(100dvh - var(--page-top,0px) - 28px);
+  &.outgoingActions{margin:auto auto auto clamp(12px,3vw,44px)}
+ }
+}
+@keyframes pickCheck{from{scale:.5;opacity:0}70%{scale:1.1}to{scale:1;opacity:1}}
+@media(prefers-reduced-motion:no-preference){
+ html:root:not([data-still]) body{
+  & :is(#log,.groupLog)>.bubble:is(.messagePicked,.multiPicked){
+   &:before,&:after{animation:pickCheck .19s ease-out}
+  }
+  & #messageSheet.messageActions .messageTool{transition:scale .15s,background-color .16s}
+ }
+}

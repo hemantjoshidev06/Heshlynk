@@ -21,7 +21,7 @@ import {reconcile,watchThread,rowStamp,unchanged,activeLook,saveLook,reveal,scro
 import {storeMedia,deviceStorage,protectStorage,purgeMedia,finishDelivery,privateRecord,local,credentials,createKeys,seal,read,contactPins,securityCode,fingerprint,un64,b64,sealNotice} from './crypto.js';
 import {calling,callDetails,importTone,loopTone} from './calls.js';
 import {applyByte,byteBanner,decorateEmpty,byteSwitch,byteSend} from './byte.js';
-import {installSwipe,keepComposerFocus,endSelection,selectMany,runBatch,stampDelivery,canRecall} from './gestures.js';
+import {installSwipe,keepComposerFocus,endSelection,selectMany,runBatch,stampDelivery,canRecall,frameSelection} from './gestures.js';
 const byteColors={jade:'Ember',blue:'Tide',plum:'Bloom',rust:'Moss'};
 const $=id=>document.getElementById(id),main=document.querySelector('main'),modal=$('modal'),content=$('content');
 localizePage();
@@ -2127,8 +2127,9 @@ const sheet=$('messageSheet'),tools=$('messageTools');
 function clearSelection(restore=false){
  endSelection();
  if(!selected)return;
- const {node}=selected;clearTimeout(selected.expiry);selected=null;
- node.classList.remove('messagePicked');
+ const {node,restoreLog}=selected;clearTimeout(selected.expiry);selected=null;
+ node.classList.remove('messagePicked');restoreLog?.();
+ sheet.classList.remove('messageActions','outgoingActions');
  sheet.close();tools.replaceChildren();
  if(restore)node.querySelector('.msgMenu')?.focus({preventScroll:true});
 }
@@ -2139,8 +2140,13 @@ sheet.onclick=e=>{if(pressedBackdrop&&e.target===sheet)clearSelection(true);pres
 function messageSheet(node,title,actions,extra=[]){
  if(!node?.isConnected)return;
  if(selected&&selected.node!==node)clearSelection();
+ selected?.restoreLog?.();
  clearTimeout(selected?.expiry);
  pressedBackdrop=false;selected={node,peer:log.contains(node)?peer.id:null};
+ const options=actions.some(([name])=>name==='multiple');
+ sheet.classList.toggle('messageActions',options);
+ sheet.classList.toggle('outgoingActions',options&&node.classList.contains('mine'));
+ sheet.setAttribute('aria-label',t(title));
  node.classList.add('messagePicked');
  const head=el('div','sheetTitle'),grid=el('div','messageGrid');
  head.append(el('strong','',t(title)),button('Back',()=>clearSelection(true),'plain','back'));
@@ -2161,6 +2167,7 @@ function messageSheet(node,title,actions,extra=[]){
  if(!sheet.open)sheet.showModal();
  else{reveal(tools,'panel');head.querySelector('button').focus({preventScroll:true})}
  sheet.scrollTop=0;
+ if(options)selected.restoreLog=frameSelection(node,sheet);
 }
 function confirmRemoval(node,run,everyone=false,planned=false,until){
  const label=planned?'Cancel scheduled message':everyone?'Delete for everyone':'Delete for me';
@@ -2173,7 +2180,7 @@ function currentMessage(id){
 function selectMessage(id){
  const m=currentMessage(id);
  const node=m&&log.querySelector('[data-letter="'+m.id+'"]');
- if(peer&&node&&!modal.open&&!phone.active&&!rec&&!busy&&!locking)selectDirect(node,peer);
+ if(peer&&node&&!modal.open&&!phone.active&&!rec&&!busy&&!locking)messageActions(m);
 }
 function paintSelection(){
  if(!selected?.peer)return;

@@ -221,16 +221,15 @@ export function selectMany({log,head,node,el,button,t,toast,messageSheet,actions
   quick(single?items[0]:null);
  }
  function toggle(b){
-  const visible=b.getBoundingClientRect(),edge=log.getBoundingClientRect();
   const id=b.dataset.letter;
   if(!picked.delete(id)){
    if(picked.size>=20)return toast('Select up to 20 messages');
    picked.set(id,(b.post||b.letter).body);
   }
   paint();
-  if(picked.has(id)&&visible.bottom<=edge.bottom+2){
-   const over=b.getBoundingClientRect().bottom-log.getBoundingClientRect().bottom;
-   if(over>0)log.scrollTop+=over+6;
+  if(picked.has(id)){
+   const item=b.getBoundingClientRect(),area=log.getBoundingClientRect();
+   log.scrollTop+=selectionShift(item.top,item.bottom,area.top,area.bottom);
   }
  }
  function tap(e){
@@ -250,4 +249,38 @@ export function selectMany({log,head,node,el,button,t,toast,messageSheet,actions
  head.classList.add('multiHead');head.append(bar);log.classList.add('multiLog');
  observer.observe(log,{childList:true});
  toggle(node);cancel.focus({preventScroll:true});
+}
+
+// Keep the actual bubble visible above a mobile action sheet, including
+// the last message in a conversation. No cloned media or message content.
+export function selectionShift(top,bottom,start,end){
+ const first=start+12,last=end-16;
+ if(last<=first)return 0;
+ if(bottom-top>last-first||top<first)return top-first;
+ return Math.max(0,bottom-last);
+}
+export function frameSelection(node,sheet){
+ const list=node.parentElement,previous=list.scrollTop;
+ const mobile=matchMedia('(max-width:560px)');
+ function fit(){
+  if(!node.isConnected||!sheet.open)return;
+  if(!mobile.matches){
+   list.classList.remove('selectionSpace');list.style.removeProperty('--action-space');
+   return;
+  }
+  const area=list.getBoundingClientRect();
+  const end=Math.min(area.bottom,document.documentElement.clientHeight-sheet.offsetHeight);
+  list.style.setProperty('--action-space',Math.ceil(area.bottom-end+20)+'px');
+  list.classList.add('selectionSpace');
+  const item=node.getBoundingClientRect();
+  list.scrollTop+=selectionShift(item.top,item.bottom,area.top,end);
+ }
+ const observer=new ResizeObserver(fit);
+ observer.observe(sheet);observer.observe(list);observer.observe(node);
+ fit();
+ return ()=>{
+  observer.disconnect();
+  list.classList.remove('selectionSpace');list.style.removeProperty('--action-space');
+  list.scrollTop=previous;
+ };
 }

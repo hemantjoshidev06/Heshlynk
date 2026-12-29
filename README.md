@@ -6,6 +6,12 @@ A messenger for the web and Android. Write a message offline, schedule a time ca
 
 [**Open the web app**](https://heshlynk.heshlynk.workers.dev/) · [Android build](android/README.md) · [Technical guide](GUIDE.md) · [Domain migration](MIGRATION.md)
 
+## v74 · Message actions
+
+Long-press a message, photo or file in a chat or group to open reactions and the full action grid. Right-click and keyboard access work too. Choose **Select multiple** for the compact toolbar. Selected messages use bold text, a single outline and a checkmark. The mobile sheet keeps the selected bubble in view and restores the scroll position on close.
+
+Web update only. No database migration or APK rebuild is required.
+
 ## v73 · Full-screen photos
 
 - Tap a photo in a direct chat or group to fit the whole image to the screen. Tap to hide or show controls. Double-tap or pinch to zoom, drag to pan, and swipe down at the original scale to close. On a keyboard, use +, −, 0, the arrow keys and Escape.
