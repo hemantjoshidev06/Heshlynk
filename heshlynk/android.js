@@ -191,7 +191,7 @@ function watchBars(port){
  const sync=()=>{
   scheduled=false;
   const room=q('#room')?.getClientRects().length,login=q('#gate')?.getClientRects().length;
-  const panel=q('dialog.assistantPanel[open],dialog.relayWide[open],dialog.portrait[open],#call[open]');
+  const panel=q('dialog.assistantPanel[open],dialog.relayWide[open],#chatPhoto[open],dialog.portrait[open],#call[open]');
   let top=login?'063d39':color(q(room?'#room header':'aside header'),'063d39');
   let bottom=color(q(login?'.entryForm':room?'#composer':'#nav'),'f4f7f4');
   const page=q('#modal.fullPage[open]');

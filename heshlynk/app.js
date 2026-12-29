@@ -7,7 +7,7 @@ import {overview,initials,avatarTone,chatDate,chatDayLabel,presence} from './ove
 import {inboxRows,reportPayload,parseInvite,inviteHandle,inviteLink,searchMatch,searchPages,firstUnread,filters,chatSnippet,chatAccess,searchLabel,includesChat,toggleMember,updateList,previewIdentity,contactContext,cleanName,resolveNames,pollDelay,refreshThread} from './inbox.js';
 import {autoUpdates,androidUpdate} from './updates.js';
 import {androidFiles} from './android.js';
-import {portrait} from './portrait.js';
+import {portrait,chatPhoto} from './portrait.js';
 import {phraseEngine} from './phrases.js';
 import {installed,install,downloadSize,stopModel,library} from './language-packs.js';
 import {savedTranslationPrefs,translationQueue,translationView,readingKey,draftTranslations,fastPhrase,unavailableText} from './chat-translation.js';
@@ -66,6 +66,7 @@ const icons={
  lock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 5v2',
  eye:'M2 12q10-16 20 0-10 16-20 0M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
  gear:'M10 2h4l1 3 3 1 3-1 2 4-3 3 2 3-2 4-4-1-2 4h-4l-2-4-4 1-2-4 2-3-2-3 2-4 4 1ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+ zoomPhoto:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6M7 10h6',
  plus:'M5 12h14M12 5v14',search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6',
  chat:'M21 11a9 9 0 1 1-17 4L3 21l6-2M3 11a9 9 0 0 1 18 0M8 10h8M8 14h5',
  users:'M15 21v-2a6 5 0 0 0-12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M16 4q6 3 0 7m1 4q5 1 5 6',
@@ -94,7 +95,7 @@ const inView=(p,view)=>!isHidden(p)&&includesChat(p,view,book,hasDraft);
 let rows=[],more=true,filter='',reply=null,editing=null,drafts=draftBook(personal,()=>{draftError=true;toast('Draft kept in this tab. Browser storage is unavailable.')}),overlayCleanup;
 const status=$('status'),log=$('log');
 function toast(msg){
- const dlg=document.querySelector('dialog[open]');
+ const dlg=$('chatPhoto').open?$('chatPhoto'):document.querySelector('dialog[open]');
  (dlg||document.body).append(status);status.hidden=false;status.textContent=t(msg);
  clearTimeout(toast.timer);toast.timer=setTimeout(()=>status.hidden=true,4300);
 }
@@ -2509,9 +2510,9 @@ function mediaNode(file,name,src,once=false,meta={}){
   const film=el('video');film.controls=true;film.playsInline=true;film.preload='metadata';film.src=src;box.append(film);
  }
  if(voice){box.append(player(el('div'),async()=>file,{...meta,downloaded:!meta.composing},report));return box}
- if(!once&&!meta.composing){
+ if(!photo&&!once&&!meta.composing){
   const a=el('a','plain attachmentSave',t('Save to device'));icon(a,'saveMedia');a.href=src;a.download=name;a.rel='noopener';
-  if(!photo)box.append(el('strong','fileTitle',name));
+  box.append(el('strong','fileTitle',name));
   if(saveOnPhone)a.onclick=e=>{e.preventDefault();return meta.onSave?meta.onSave():saveOnPhone(name,file)};
   box.append(a);
  }
@@ -2547,13 +2548,20 @@ new MutationObserver(()=>{
   clean();attachmentNodes.delete(slot);
  }
 }).observe(log,{childList:true,subtree:true});
+function viewChatPhoto(blob,source,list,expires,once=false,onSave){
+ const viewer=$('chatPhoto');
+ if(!ready||locking||viewer.open||!source.isConnected)return;
+ chatPhoto(viewer,blob,{el,button,immersive:saveOnPhone?.fullscreen,source,list,expires,once,onSave});
+ armBack();
+}
 function showAttachment(slot,meta,id,own,expires,at,person,list,load,view){
  const account=user.id;
  const auto=info=>!!saveOnPhone?.album&&user?.id===account&&ready&&!locking&&
   canExport(info,deviceExports,{own,expires,at,protectedChat:!!person&&(lockUnknown||isProtected(person)||isHidden(person))});
  const save=(name,blob)=>saveAttachment({id,meta,name,blob,phone:saveOnPhone,copy:copyToPhone,
   allowed:()=>user?.id===account&&ready&&!locking,download:exportFile,toast});
- return attachmentCard({slot,id,meta,own,stored:key=>local('getKey',key),load,view,save,auto,el,button,icon,t,log:list,
+ return attachmentCard({slot,id,meta,own,stored:key=>local('getKey',key),load,save,auto,el,button,icon,t,log:list,
+  view:(blob,onSave)=>photoType(blob.type)?viewChatPhoto(blob,slot,list,expires,false,onSave):view(blob,onSave),
   exportCopy:(info,blob)=>copyToPhone(id,info,blob,saveOnPhone.album,()=>auto(info))});
 }
 async function mediaButton(slot,m,p){
@@ -2575,7 +2583,7 @@ async function mediaButton(slot,m,p){
    return blob;
   },(blob,onSave)=>{
    const src=URL.createObjectURL(blob);
-   open(photoType(blob.type)?'Photo':'Attachment',mediaNode(blob,m.data.name,src,false,{onSave}));
+   open('Attachment',mediaNode(blob,m.data.name,src,false,{onSave}));
    overlayCleanup=()=>URL.revokeObjectURL(src);
   });
   attachmentNodes.set(slot,clean);return;
@@ -2608,9 +2616,12 @@ async function mediaButton(slot,m,p){
     await storeMedia(keyId,box,m.expires);await api('ack',{peer:p.id,id:m.id});b.textContent=t('Open ')+m.data.name;
    }
    if(peer?.id!==p.id)return;
-   const src=URL.createObjectURL(blob);
-   open(m.onceonly?'View once':'Attachment',mediaNode(blob,m.data.name,src,m.onceonly));
-   overlayCleanup=()=>URL.revokeObjectURL(src);
+   if(photoType(blob.type))viewChatPhoto(blob,slot,log,m.expires,!!m.onceonly);
+   else{
+    const src=URL.createObjectURL(blob);
+    open(m.onceonly?'View once':'Attachment',mediaNode(blob,m.data.name,src,m.onceonly));
+    overlayCleanup=()=>URL.revokeObjectURL(src);
+   }
    if(m.onceonly){box=null;slot.textContent=t('Opened');m.viewed=1;signature=''}
   }finally{b.disabled=false}
  },'outline');
@@ -3508,7 +3519,7 @@ $('voiceCall').onclick=()=>phone.start(peer,false);$('videoCall').onclick=()=>ph
 // Keep one browser step above the inbox. Back always unwinds visible layers,
 // including dialogs opened by a button instead of a route.
 function nested(){
- return shortcuts.open||modal.open||document.querySelector('.studio[open],.portrait[open]')||peer||page||tab||$('filter').value||authMode||phone.active;
+ return shortcuts.open||modal.open||document.querySelector('.studio[open],.portrait[open],#chatPhoto[open]')||peer||page||tab||$('filter').value||authMode||phone.active;
 }
 function armBack(){
  if(nativeAndroid)return;
@@ -3519,6 +3530,7 @@ function stepBack(){
 }
 function goBack(){
  if(phone.expanded)return phone.minimize();
+ if($('chatPhoto').open)return $('chatPhoto').photoBack();
  if(endSelection())return;
  if(selected)return clearSelection(true);
  if(shortcuts.open){shortcuts.close();return}
@@ -3561,7 +3573,7 @@ document.addEventListener('click',()=>queueMicrotask(armBack),true);
 new MutationObserver(armBack).observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});
 $('filter').addEventListener('input',armBack);
 
-window.addEventListener('pagehide',()=>{stopVoice();drafts.flush();cancelRecording();phone.stop()});
+window.addEventListener('pagehide',()=>{$('chatPhoto').close();stopVoice();drafts.flush();cancelRecording();phone.stop()});
 if('serviceWorker'in navigator){
  navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).catch(()=>{});
  const shareLanguage=()=>navigator.serviceWorker.controller?.postMessage('ui:'+language);

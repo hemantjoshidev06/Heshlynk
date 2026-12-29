@@ -1059,6 +1059,7 @@ export const id={
  "View all (":"Lihat semua (",
  "Profile photo of ":"Foto profil ",
  "Zoom out":"Perkecil",
+ "Unable to display photo.":"Foto tidak dapat ditampilkan.",
  "Zoom in":"Perbesar",
  "Reset zoom":"Atur ulang zoom",
  "Original message unavailable":"Pesan asli tidak tersedia",

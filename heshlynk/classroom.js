@@ -289,7 +289,7 @@ export function groupFiles({room,me,api,el,button,mediaNode,showAttachment,log,m
   const clean=showAttachment(slot,meta,ref,post.author===me.id,post.expires,post.created,null,log,fetchMedia,(blob,onSave)=>{
    if(stopped||dead)return;
    url??=URL.createObjectURL(blob);
-   messageSheet(node,photoType(meta.type)?'Photo':'Attachment',[],[mediaNode(blob,meta.name,url,false,{...meta,onSave})]);
+   messageSheet(node,'Attachment',[],[mediaNode(blob,meta.name,url,false,{...meta,onSave})]);
   });
   node.dispose=()=>{dead=true;clean();if(url)URL.revokeObjectURL(url)};
  }

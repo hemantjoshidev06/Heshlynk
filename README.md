@@ -6,6 +6,12 @@ A messenger for the web and Android. Write a message offline, schedule a time ca
 
 [**Open the web app**](https://heshlynk.heshlynk.workers.dev/) · [Android build](android/README.md) · [Technical guide](GUIDE.md) · [Domain migration](MIGRATION.md)
 
+## v73 · Full-screen photos
+
+- Tap a photo in a direct chat or group to fit the whole image to the screen. Tap to hide or show controls. Double-tap or pinch to zoom, drag to pan, and swipe down at the original scale to close. On a keyboard, use +, −, 0, the arrow keys and Escape.
+- Hold the photo in the chat or viewer, then choose **⋮ → Save to device**. The existing **Settings → Storage → Photos and videos** preference handles automatic saving. View-once pictures have no save menu.
+- The installed Android 2.9 shell can hide system bars while viewing. This release needs no new APK or database migration.
+
 ## v72 · Message shortcuts, recall and Gallery
 
 - Hold or right-click a message to select it. The header shows shortcuts and reactions. Tap **+** for every emoji, **⋮** for the full menu or another message to select several. Shift+F10 and the context-menu key also work.

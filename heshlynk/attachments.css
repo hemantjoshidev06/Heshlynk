@@ -114,3 +114,34 @@ html:root body #modal #content .uploadDetails .uploadStats{margin:0;padding:0}
   & .multiBar button:active{scale:.89}
  }
 }
+
+/* The photo owns the viewport. Controls float over it without reserving space. */
+html:root body #chatPhoto[open]{
+ position:fixed;inset:0;display:block;width:100%;height:100dvh;max-width:none;max-height:none;
+ box-sizing:border-box;padding:0;margin:0;border:0;border-radius:0;box-shadow:none;overflow:hidden;
+ background:#000;color:white;overscroll-behavior:none;animation:none;
+ & .photoCanvas{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden;touch-action:none;user-select:none;-webkit-touch-callout:none;cursor:zoom-in}
+ & .photoCanvas.zoomed{cursor:grab}
+ & .photoCanvas.zoomed:active{cursor:grabbing}
+ & .photoCanvas img{position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;display:block;object-fit:contain;pointer-events:none;transform-origin:center;border:0;border-radius:0;margin:0;padding:0}
+ & .photoControls{position:absolute;top:max(var(--page-top,0px),env(safe-area-inset-top));left:0;right:0;display:flex;align-items:center;justify-content:space-between;pointer-events:none;padding:10px max(12px,env(safe-area-inset-right)) 10px max(12px,env(safe-area-inset-left))}
+ & .photoControls[hidden]{display:none!important}
+ & .photoControls span{font-size:.83rem;font-weight:600;padding:7px 14px;background:#111a;border-radius:20px}
+ & .photoControls button{position:relative;display:grid;place-items:center;pointer-events:auto;width:44px;height:44px;min-width:44px;border:0;padding:0;margin:0;border-radius:50%;color:white;background:#202426bf;box-shadow:0 1px 4px #0002}
+ & .photoControls button:focus-visible{outline:2px solid white;outline-offset:2px}
+ & .photoControls button svg{width:24px;height:24px}
+ & .photoControls button[hidden]{display:none!important}
+ & .photoControls .photoSave{position:absolute;top:calc(100% - 4px);right:max(12px,env(safe-area-inset-right));display:flex;align-items:center;width:auto;height:48px;gap:10px;background:#202426;border-radius:16px;padding:0 16px;font-size:.93rem}
+ & #status{position:absolute;bottom:max(22px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);margin:0}
+ & .photoControls button.plain:not(:first-child,.resetPhoto):after{content:'';position:absolute;width:2px;height:7px;border-radius:1px;background:white;top:16.5px;left:19px}
+}
+html:root #chatPhoto::backdrop{background:#000;backdrop-filter:none}
+@media(prefers-reduced-motion:no-preference){
+ html:root:not([data-still]) body #chatPhoto[open]{
+  & .photoCanvas,& .photoControls,& .photoMore,& .photoSave{animation:photoAppear .18s ease-out}
+  & .smoothPhoto img{transition:transform .21s cubic-bezier(.2,.8,.2,1)}
+  & button{transition:scale .15s ease}
+  & button:active{scale:.91}
+ }
+}
+@keyframes photoAppear{from{opacity:0}to{opacity:1}}
