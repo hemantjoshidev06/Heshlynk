@@ -56,14 +56,14 @@ async function forwardApi(req,env,u){
  const headers={'Content-Type':'application/json','X-Heshlynk-Service':env.HESH_GATE,'X-Heshlynk-Visitor':req.headers.get('cf-connecting-ip')||'local',Authorization:req.headers.get('Authorization')||''};
  const r=await fetch(env.HESH_UPSTREAM+'/api',{method:'POST',headers,body:req.body,duplex:'half',signal:req.signal,redirect:'manual'});
  if(!r.headers.get('content-type')?.includes('application/json'))return waitForService();
- return new Response(r.body,{status:r.status,headers:{...security,'Content-Type':'application/json',...(r.headers.has('Retry-After')?{'Retry-After':r.headers.get('Retry-After')}:{})}});
+ return new Response(r.body,{status:r.status,headers:{...security,'Content-Type':'application/json',...(r.headers.get('X-Hesh-Listen')==='1'?{'Content-Encoding':'identity','Cache-Control':'no-store, no-transform'}:{}),...(r.headers.has('Retry-After')?{'Retry-After':r.headers.get('Retry-After')}:{})}});
 }
 async function accountApi(req,env,ctx,u){
  if(!allows(req,env.HESH_GATE)||u.pathname!=='/api'||req.method!=='POST')return noService();
  const headers=new Headers({'Content-Type':req.headers.get('Content-Type')||'','cf-connecting-ip':req.headers.get('X-Heshlynk-Visitor')||'local',Authorization:req.headers.get('Authorization')||''});
  const url=new URL('/api',env.HESH_SITE);
  const clean=new Request(url,{method:'POST',headers,body:req.body,duplex:'half',signal:req.signal});
- return result(await api(clean,{DB:env.DB,requireMail:true,BUCKET:connectedFiles(env),AI:env.AI,
+ return result(await api(clean,{DB:env.DB,HUB:env.HUB,requireMail:true,BUCKET:connectedFiles(env),AI:env.AI,
   ...Object.fromEntries(Object.entries(env).filter(([name])=>/^(MAIL_|LOGIN_|RECOVERY_|SIGNUP_IP_)/.test(name)&&name!=='MAIL_FROM')),
   OWNER_ID:env.OWNER_ID,OWNER_KEY_HASH:env.OWNER_KEY_HASH,GOOGLE_MAIL_URL:env.GOOGLE_MAIL_URL,GOOGLE_MAIL_SECRET:env.GOOGLE_MAIL_SECRET,
   OTP_SECRET:env.OTP_SECRET,RESEND_API_KEY:env.RESEND_API_KEY,MAIL_FROM:env.MAIL_FROM,

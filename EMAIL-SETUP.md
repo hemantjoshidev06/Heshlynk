@@ -2,7 +2,11 @@
 
 New public accounts need an eight-digit sign-up code, including when starting with Google. Missing mail configuration pauses registration. Existing unverified accounts can sign in with their password while mail is off. Once mail is configured, their next password sign-in also requires a login code. Existing signed-in sessions continue. The local SQLite preview can create offline test accounts.
 
-Set **LOGIN_REQUIRE_CODE=1** on the account Worker to require a new code on every password sign-in once delivery is configured. Email sign-in requests the first code automatically. With a username, enter the associated email after the password check. Test using a second browser while keeping your current session open. Sign-up, sign-in and recovery codes are separate.
+The production setting is **LOGIN_REQUIRE_CODE=0**. Verified users log in with their username or email and password. A high-risk login can still require an email challenge after repeated failures. New sign-ups and the first login for an older unverified account require verification. The Gmail option below works without a custom domain.
+
+In Settings → Security, an unlocked device can use **Reset by email** to rewrap its key and revoke other sessions. A fresh device needs a saved recovery key. By default it also needs an email code when delivery is enabled. A user can explicitly allow key-only reset when generating a new key. Protect it like a password. Resetting consumes that key. A mailbox by itself cannot unlock encrypted messages on a fresh device.
+
+For deployments requiring a stricter login policy, set **LOGIN_REQUIRE_CODE=1** on the account Worker to require a new code on every password sign-in once delivery is configured. Email sign-in requests the first code automatically. With a username, enter the associated email after the password check. Test using a second browser while keeping your current session open. Sign-up, sign-in and recovery codes are separate.
 
 ## Gmail option without a custom domain
 

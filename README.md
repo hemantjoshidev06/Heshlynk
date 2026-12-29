@@ -2,6 +2,21 @@
 
 # Heshlynk
 
+## v78 · Sign-in and live updates
+
+Verified members can sign in by username or email and password. Password reset works with a signed-in device and email code, or a saved recovery key on a new device. See [email setup](EMAIL-SETUP.md) for opt-in key-only recovery and risk challenges. The Gmail relay can send codes without a custom domain.
+
+Set the public build variable **HESH_SUPPORT_EMAIL** before running `node assemble.mjs`. The address is embedded in the English and Indonesian privacy pages. Without it the pages direct users to Settings → Help. Check provider names before deploying on different infrastructure.
+
+### Deployment
+
+- No D1 schema changes after 0022. The existing Android 2.9 shell reads the streamed alert response without an APK change.
+- Configure **LOGIN_REQUIRE_CODE=0** on the account Worker. Apply the **HUB** binding and **live-v1** SQLite-backed Durable Object migration in [wrangler.example.toml](wrangler.example.toml) on that Worker only. Keep it accessible through the existing private service binding. Deploy the account Worker before the web bundle. When forwarding a response with `X-Hesh-Listen: 1`, stream its body unchanged and preserve identity encoding and no-transform.
+- HeshHub uses the original server password derivation in an isolated request with its own CPU budget. Authenticated connections carry wake hints, while existing authorized history queries fetch messages. Hints carry no text or file bytes. Session tokens stay in request headers. The Android stream delivers whitespace heartbeats before its usual JSON alert. The existing poll path handles unsupported environments. Removing the HUB binding disables both optimizations. Preserve the migration history.
+- Keep the beta small. [Workers Free](https://developers.cloudflare.com/workers/platform/limits/) allows 100,000 dynamic requests per day and 10 ms of CPU per request. [Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/) have separate request and duration quotas. [D1](https://developers.cloudflare.com/d1/platform/pricing/) permits 5 million rows read and 100,000 written per day. Monitor each dashboard and pause invitations before reaching a limit. A burst of 500 local connections says little about a full day of traffic. There is no automatic plan upgrade in this release.
+- Heshlynk budgets 60 sign-up and 30 existing-account emails per day by default. [Consumer Apps Script](https://developers.google.com/apps-script/guides/services/quotas) allows 100 recipients per day, shared with other scripts. Use staged invitations. Leave TURN unset for zero billing exposure. Some carrier or restricted networks require a relay.
+- Before expanding, test a new mailbox on two phones, password login twice, both recovery methods and session revocation. Send files including a large attachment, reconnect after airplane mode, verify group edits and receipts, and test incoming calls on the lock screen in both Wi-Fi and mobile data directions. Check [Android developer verification](https://developer.android.com/developer-verification) before distribution.
+
 ## v77 · Help and account review
 
 Open **Settings → Help** to start a conversation with the owner or follow a reply. The owner can read the submitted text and username. Keep secrets out of requests. A report includes the selected reason, any note and only an excerpt the reporter chooses to submit. Treat excerpts as unverified.

@@ -3,7 +3,7 @@ const security={
  'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
  'Permissions-Policy':'microphone=(self), camera=(self), geolocation=()','X-Frame-Options':'DENY'
 };
-const result=(o,status=200,extra={})=>Response.json(o,{status,headers:{...security,...extra}});
+const result=(o,status=200,extra={})=>o instanceof Response?o:Response.json(o,{status,headers:{...security,...extra}});
 const enc=new TextEncoder(), day=86400000;
 const pack=x=>btoa(String.fromCharCode(...new Uint8Array(x))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
 const random=(n=24)=>pack(crypto.getRandomValues(new Uint8Array(n)));
@@ -17,7 +17,7 @@ const getPrefs=row=>JSON.parse(row.prefs);
 const allowed=(value,contact)=>value==='everyone'||(contact&&value!=='nobody');
 const text=(v,n)=>String(v||'').trim().slice(0,n);
 const same=(x,y)=>{let d=x.length^y.length;for(let i=0;i<x.length;i++)d|=x.charCodeAt(i)^y.charCodeAt(i);return !d};
-async function verifier(proof,id){
+async function passwordHash(proof,id){
  check(cipher(proof,43)&&proof.length===43,'Invalid sign-in');
  const k=await crypto.subtle.importKey('raw',enc.encode(proof),'PBKDF2',false,['deriveBits']);
  return pack(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:enc.encode(id),iterations:100000},k,256));
@@ -169,7 +169,7 @@ async function signalDevice(db,keys,origin,endpoint,ttl){
  }
  return false;
 }
-async function wake(db,peer,origin,caller,letter=null,call=null,preview=null,background=null){
+async function wake(db,peer,origin,caller,letter=null,call=null,preview=null,background=null,hubBinding=null){
  const prefs=getPrefs(peer);
  if(!prefs.push||isQuiet(prefs))return;
  const allowed=await db.prepare(`SELECT 1 FROM sides s JOIN sides b ON b.owner=s.peer AND b.peer=s.owner
@@ -187,6 +187,7 @@ async function wake(db,peer,origin,caller,letter=null,call=null,preview=null,bac
   if(d.via_android===2){
    const marker=call?'call:'+call:'message:'+random(12);
    await db.prepare('UPDATE devices SET native_signal=? WHERE id=? AND alert_hash=? AND via_android=2').bind(marker,d.id,d.alert_hash).run();
+   await notifyHub(hubBinding,[peer.id],'n');
   }else{
    const push=signalDevice(db,keys,origin,d.endpoint,letter?86400:55);
    if(background)background(push);else await push;
@@ -219,6 +220,9 @@ async function api(req,env,ctx,u){
  check(Number(req.headers.get('Content-Length'))<9600000,'Upload too large');
  const raw=await req.text();check(raw.length<9600000);
  const q=JSON.parse(raw),op=q.op;
+ const verifier=(proof,id)=>offloadVerifier(env.HUB,proof,id);
+ let actor='',scheduled=false;
+ const tell=(ids,kind='a',close=false)=>{if(env.HUB)defer(notifyHub(env.HUB,ids,kind,close))};
  async function limit(key,n,ms=60000){
   const bucket='h:'+await hash(key+':'+Math.floor(t/ms));
   const x=await one('INSERT INTO quotas(bucket,count,expires) VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET count=count+1 RETURNING count',bucket,t+ms);
@@ -230,6 +234,10 @@ async function api(req,env,ctx,u){
  }
  const defer=p=>ctx?.waitUntil?ctx.waitUntil(p.catch(()=>{})):p.catch(()=>{});
  if(Math.random()<.006)defer(cleanup(db,env.BUCKET));
+ const answer=await execute();
+ if(env.HUB&&actor&&!scheduled&&q.uploadPart===undefined)defer(signalChange(env,db,q,actor));
+ return answer;
+ async function execute(){
  const gmail=/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(env.GOOGLE_MAIL_URL)&&
   typeof env.GOOGLE_MAIL_SECRET==='string'&&env.GOOGLE_MAIL_SECRET.length>=32&&env.GOOGLE_MAIL_SECRET!==env.OTP_SECRET;
  const mail=!!((gmail||env.RESEND_API_KEY&&env.MAIL_FROM)&&typeof env.OTP_SECRET==='string'&&env.OTP_SECRET.length>=32&&env.OTP_SECRET!==env.RESEND_API_KEY);
@@ -288,15 +296,19 @@ async function api(req,env,ctx,u){
   }
   await limit('recover:'+email,cap('RECOVERY_ADDRESS_10MIN',10),600000);
   const row=await one('SELECT * FROM members WHERE email=?',email);
-  const digest=await hash('recovery/'+q.proof);
+  const solo=await hash('recovery/solo/'+q.proof);
+  const independent=row?.rescue_hash&&same(row.rescue_hash,solo);
+  const digest=independent?solo:await hash('recovery/'+q.proof);
+  const requireCode=mail&&!independent;
   assert(cipher(q.proof,43)&&row?.rescue_hash&&same(row.rescue_hash,digest),'Check your email and recovery key.');
-  if(op==='recover')return {pub:row.pub,handle:row.handle,wrapped:row.rescue_box,mail};
+  if(op==='recover')return {pub:row.pub,handle:row.handle,wrapped:row.rescue_box,mail:requireCode};
   check(cipher(q.wrapped,1800));
   const newHash=await verifier(q.next,row.id),alias=await verifier(q.alias,row.id);
-  if(mail)await verifyMail(email,'reset');
-  const changed=await one('UPDATE members SET verifier=?,alias_hash=?,wrapped=?,rescue_hash=NULL,rescue_box=NULL,verified=max(verified,?) WHERE id=? AND rescue_hash=? RETURNING id',newHash,alias,q.wrapped,+mail,row.id,digest);
+  if(requireCode)await verifyMail(email,'reset');
+  const changed=await one('UPDATE members SET verifier=?,alias_hash=?,wrapped=?,rescue_hash=NULL,rescue_box=NULL,verified=max(verified,?) WHERE id=? AND rescue_hash=? RETURNING id',newHash,alias,q.wrapped,+requireCode,row.id,digest);
   assert(changed,'Recovery key already used.');
   await run('DELETE FROM devices WHERE owner=?',row.id);
+  tell([row.id],'a',true);tell([row.id],'n',true);
   return {};
  }
  if(['register','login','googleInfo'].includes(op)){
@@ -408,6 +420,19 @@ async function api(req,env,ctx,u){
   // Keep a bounded request open between updates instead of waking the phone
   // for each check. Only a live native subscription can wait here.
   if(op==='alertInbox'&&q.wait===true&&str(q.since,80)){
+   if(env.HUB&&q.ringState===true){
+    const subscription=await one('SELECT owner,native_signal FROM devices WHERE alert_hash=? AND via_android=2 AND endpoint IS NOT NULL AND expires>?',proof,t);
+    assert(subscription,'Direct alerts disabled.',410);
+    if(subscription.native_signal===q.since){
+     try{
+      const pending=async()=>!await one(`SELECT 1 FROM devices d WHERE d.alert_hash=? AND d.native_signal=? AND d.via_android=2 AND d.expires>?
+       AND NOT EXISTS(SELECT 1 FROM links l JOIN calls c ON c.pair=l.pair WHERE (l.src=d.owner OR l.dst=d.owner)
+        AND l.accepted=1 AND c.caller<>d.owner AND c.status='ringing' AND c.at>?)`,proof,q.since,Date.now(),Date.now()-55000);
+      const stream=await watchInbox(env.HUB,subscription.owner,req.signal,()=>{q.wait=false;return execute()},pending);
+      if(stream)return stream;
+     }catch{/* Older clients can fall back to the bounded wait below. */}
+    }
+   }
    // Check an indexed marker, never fetch the conversation in this loop.
    // Keep well inside the Android read timeout even with slow D1 round trips.
    const until=Date.now()+20000;
@@ -446,9 +471,9 @@ async function api(req,env,ctx,u){
      JOIN sides b ON b.owner=s.peer AND b.peer=s.owner WHERE k.pair=calls.pair
      AND k.accepted=1 AND (k.src=s.owner OR k.dst=s.owner)
      AND s.blocked=0 AND b.blocked=0 AND s.muted=0)
-    AND EXISTS(SELECT 1 FROM devices WHERE id=? AND alert_hash=? AND via_android=2) RETURNING id`,
+    AND EXISTS(SELECT 1 FROM devices WHERE id=? AND alert_hash=? AND via_android=2) RETURNING id,caller`,
     clock,q.ring,clock-60000,d.owner,d.owner,d.id,proof);
-   assert(ended,'Call unavailable.');return {};
+   assert(ended,'Call unavailable.');tell([ended.caller,d.owner]);return {};
   }
   if(op==='alertInbox'){
    const previews=d.via_android===2&&q.previews===true;
@@ -483,6 +508,7 @@ async function api(req,env,ctx,u){
   const delivered=await all('SELECT l.author,max(l.at) at'+allowed+' AND l.id IN ('+ids+') GROUP BY l.author',...args,...q.ids);
   await db.batch([...delivered.map(r=>sql('UPDATE sides SET got=max(coalesce(got,0),?) WHERE owner=? AND peer=? AND EXISTS(SELECT 1 FROM devices WHERE id=? AND alert_hash=?)',r.at,d.owner,r.author,d.id,proof)),
    sql('DELETE FROM alert_queue WHERE device=? AND proof=? AND letter IN ('+ids+')',d.id,proof,...q.ids)]);
+  tell(delivered.map(r=>r.author));
   return {};
  }
  const token=await hash(req.headers.get('Authorization')||'');
@@ -492,6 +518,12 @@ async function api(req,env,ctx,u){
  const me=await one('SELECT '+columnsNeeded+deskSummary+',d.id device,d.active,d.desk_grant,d.via_android,d.endpoint IS NOT NULL subscribed FROM devices d JOIN members m ON m.id=d.owner WHERE d.token=? AND d.expires>? AND NOT EXISTS(SELECT 1 FROM account_bans b WHERE b.person=m.id AND (b.until_ms=0 OR b.until_ms>?))',token,t,t);
  assert(me,'Please sign in again.',401);
  const id=me.id,p=getPrefs(me);
+ actor=id;
+ if(op==='watch'){
+  if(!env.HUB)return {stream:false};
+  await limit('watch:'+id,15);
+  return await watchInbox(env.HUB,id,req.signal)||{stream:false};
+ }
  const owner=id===env.OWNER_ID&&cipher(env.OWNER_KEY_HASH,43)&&env.OWNER_KEY_HASH.length===43;
  const staff=!!owner&&!!me.desk_grant&&same(me.desk_grant,env.OWNER_KEY_HASH);
  if(['ownerUnlock','ownerLock','helpNew','helpReply','deskList','deskRead','deskResolve','deskBan','deskUnban'].includes(op))
@@ -642,8 +674,24 @@ async function api(req,env,ctx,u){
   if(op==='enableAlias')await run('UPDATE members SET alias_hash=? WHERE id=? AND verifier=?',await verifier(q.alias,id),id,me.verifier);
   else{
    check(cipher(q.rescue,43)&&cipher(q.wrapped,1800));
-   await run('UPDATE members SET rescue_hash=?,rescue_box=? WHERE id=? AND verifier=?',await hash('recovery/'+q.rescue),q.wrapped,id,me.verifier);
+   await run('UPDATE members SET rescue_hash=?,rescue_box=? WHERE id=? AND verifier=?',await hash((q.independent===true?'recovery/solo/':'recovery/')+q.rescue),q.wrapped,id,me.verifier);
   }
+  return {};
+ }
+ // An unlocked device holds the private key. The email code alone can never
+ // unwrap history or authorize a password change on a new device.
+ if(op==='deviceReset'){
+  assert(mail,'Email delivery is unavailable.',503);
+  await limit('pwd:'+id,6);
+  check(cipher(q.wrapped,1800)&&cipher(q.next,43)&&cipher(q.alias,43));
+  const account=await one('SELECT email FROM members WHERE id=?',id);
+  await verifyMail(account.email,'reset');
+  const next=await verifier(q.next,id),alias=await verifier(q.alias,id);
+  const [change]=await db.batch([
+   sql('UPDATE members SET verifier=?,wrapped=?,alias_hash=?,verified=1,rescue_hash=NULL,rescue_box=NULL WHERE id=? AND verifier=? AND EXISTS(SELECT 1 FROM devices WHERE token=? AND owner=? AND expires>?) RETURNING id',next,q.wrapped,alias,id,me.verifier,token,id,Date.now()),
+   sql('DELETE FROM devices WHERE owner=? AND token<>? AND EXISTS(SELECT 1 FROM members WHERE id=? AND verifier=?)',id,token,id,next)
+  ]);
+  assert(change.results.length,'Please sign in again.',401);
   return {};
  }
  if(op==='password'||op==='erase'){
@@ -739,10 +787,13 @@ async function api(req,env,ctx,u){
     typing:prefs.typing!==false&&r.typing>t-4800,read:prefs.read!==false?(r.receipt??r.opened):0,got:r.got};
   });
   // Advance this user's delivery cursor only when incoming messages exist.
-  if(changes.length)await db.batch(changes.slice(0,30));
+  if(changes.length){
+   await db.batch(changes.slice(0,30));
+   tell(list.filter(r=>r.unread&&(!r.delivered||r.delivered<r.latest)).slice(0,30).map(r=>r.id));
+  }
   const calls=await all(`SELECT c.id,c.at,c.video,c.caller,CASE WHEN c.status='ringing' AND c.at<=? THEN 'missed' ELSE c.status END status,c.connected,c.updated,CASE WHEN l.src=? THEN l.dst ELSE l.src END peer
    FROM calls c JOIN links l ON l.pair=c.pair WHERE (l.src=? OR l.dst=?) AND NOT EXISTS (SELECT 1 FROM sides WHERE blocked=1 AND ((owner=l.src AND peer=l.dst) OR (owner=l.dst AND peer=l.src))) ORDER BY c.at DESC LIMIT 50`,t-60000,id,id,id);
-  const snapshot={me:self(me),contacts,calls};
+  const snapshot={me:self(me),contacts,calls,mail,...(env.HUB?{live:true}:{})};
   if(q.desk===true){
    snapshot.desk={replies:me.replies,owner:!!owner,staff};
    if(staff)Object.assign(snapshot.desk,await one(`SELECT
@@ -763,7 +814,7 @@ async function api(req,env,ctx,u){
   }
   if(typeof q.stamp==='string'){
    const stamp=await hash(JSON.stringify(snapshot,(key,value)=>key==='body'?undefined:key==='photo'&&(value===null||String(value).startsWith('data:'))?true:value)+me.photo_rev);
-   if(stamp===q.stamp)return {unchanged:true,now:t};
+   if(stamp===q.stamp)return {unchanged:true,now:t,...(env.HUB?{live:true}:{})};
    // Stamp the complete snapshot before omitting ciphertext the client already has.
    for(const person of contacts)if(person.preview&&q.previews[person.id]===person.preview.key)delete person.preview.body;
    return {...snapshot,stamp,now:t};
@@ -1013,13 +1064,16 @@ async function api(req,env,ctx,u){
    if(post.deliveredAt==null)received.push(post.seq);
    delete post.deliveredAt;
   }
-  if(received.length)await run(`UPDATE circle_posts SET delivered_at=?
+  if(received.length){
+   await run(`UPDATE circle_posts SET delivered_at=?
    WHERE room=? AND author<>? AND delivered_at IS NULL AND seq IN (SELECT value FROM json_each(?))`,t,room,id,JSON.stringify(received));
+   tell(data.filter(post=>received.includes(post.seq)).map(post=>post.author));
+  }
   // New clients acknowledge an already displayed post, never the unread page
   // returned by this poll. A stale acknowledgment after deletion is a no-op.
   const seen=q.deferSeen?q.seenThrough:!q.before&&data[0]?.seq;
-  if(seen)await run('UPDATE circle_members SET seen=? WHERE room=? AND person=? AND joined=1 AND seen<? AND EXISTS(SELECT 1 '+source+')',
-   seen,room,id,seen,id,room,seen,t);
+  if(seen&&await one('UPDATE circle_members SET seen=? WHERE room=? AND person=? AND joined=1 AND seen<? AND EXISTS(SELECT 1 '+source+') RETURNING person',
+   seen,room,id,seen,id,room,seen,t))tell([id]);
   const targets=Array.isArray(q.reactions)?q.reactions.filter(Number.isSafeInteger).slice(-80):[];
   const reactions=q.reactions?await all(`SELECT r.seq,r.person,r.version,r.body FROM circle_reactions r
     JOIN circle_posts p ON p.seq=r.seq JOIN circles c ON c.id=p.room JOIN circle_members m ON m.room=p.room AND m.person=? AND m.joined=1
@@ -1186,6 +1240,7 @@ async function api(req,env,ctx,u){
  if(op==='side'){
   const options={favorite:+!!q.value,theme:text(q.value,20),muted:+!!q.value,archived:+!!q.value,cleared:t,typing:p.typing===false?0:t,opened:Math.min(t,Number(q.value)||t)};
   check(Object.hasOwn(options,q.key));
+  if(q.key==='typing'&&p.typing===false||q.key==='opened'&&p.read===false)actor='';
   if(q.key==='opened'){
    await run("UPDATE sides SET opened=max(opened,?),receipt=CASE WHEN (SELECT json_extract(prefs,'$.read') FROM members WHERE id=?)=0 THEN 0 ELSE max(coalesce(receipt,0),?) END WHERE owner=? AND peer=?",options.opened,id,options.opened,id,other);
   }else await run('UPDATE sides SET '+q.key+'=? WHERE owner=? AND peer=?',options[q.key],id,other);
@@ -1219,7 +1274,7 @@ async function api(req,env,ctx,u){
   }
   // History can reach an open chat before the next inbox sync.
   const received=data.find(m=>m.author===other&&m.at>(rel.got||0));
-  if(received)await run('UPDATE sides SET got=? WHERE owner=? AND peer=? AND coalesce(got,0)<?',received.at,id,other,received.at);
+  if(received){await run('UPDATE sides SET got=? WHERE owner=? AND peer=? AND coalesce(got,0)<?',received.at,id,other,received.at);tell([other])}
   if(typeof q.stamp==='string'){
    const stamp=await hash(JSON.stringify(data));
    if(stamp===q.stamp)return {unchanged:true};
@@ -1271,7 +1326,8 @@ async function api(req,env,ctx,u){
   let posted;
   try{posted=(await db.batch(parts))[0].results[0]}
   catch(error){if(object)await abandon(db,env.BUCKET,object).catch(()=>{});const retry=await existing();if(retry)return retry;throw error}
-  if(at===t&&!q.silent)defer(wake(db,peer,u.origin,id,posted.id,null,nonce&&cipher(q.preview,1400)?q.preview:null));
+  scheduled=at!==t;
+  if(at===t&&!q.silent)defer(wake(db,peer,u.origin,id,posted.id,null,nonce&&cipher(q.preview,1400)?q.preview:null,null,env.HUB));
   return {id:posted.id,expires:ttl?at+ttl:null};
  }
  if(op==='call'||op==='signal'){
@@ -1281,7 +1337,7 @@ async function api(req,env,ctx,u){
    assert(allowed(prefs.calls,true),'Calls are disabled.');check(cipher(q.data,90000));
    const newId=random(16);
    await run("INSERT INTO calls(id,pair,caller,video,at,status,offer,updated) VALUES(?,?,?,?,?,'ringing',?,?)",newId,pair,id,+!!q.video,t,q.data,t);
-   await wake(db,peer,u.origin,id,null,newId,null,defer).catch(()=>{});return {id:newId};
+   await wake(db,peer,u.origin,id,null,newId,null,defer,env.HUB).catch(()=>{});return {id:newId};
   }
   const c=await one('SELECT * FROM calls WHERE pair=? AND id=?',pair,cid);
   assert(c);
@@ -1370,6 +1426,7 @@ async function api(req,env,ctx,u){
  }else if(op==='pin'||op==='save')await run('UPDATE letters SET '+(op==='pin'?'pinned':'s'+side)+'=? WHERE id=?',+!!q.value,m.id);
  else check(false);
  return {};
+}
 }
 export default {
  async scheduled(event,env){

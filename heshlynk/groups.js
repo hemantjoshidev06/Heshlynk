@@ -196,7 +196,7 @@ export function groupSearch({log,top,el,button,older,now}){
  bar.hidden=true;bar.setAttribute('role','search');bar.append(close,input,previous,next,controls);top.append(launch);
  return {bar,refresh,get engaged(){return !bar.hidden&&!!input.value.trim()}};
 }
-export function groups({icon,prepareText,clearDraftTranslation,activePair,translationPanel,makeView,translated=async data=>data,avatar,mediaNode,showAttachment,reportAbuse,encryptionMark,messageSheet,confirmRemoval,clearSelection,me,contacts,crypt,api,el,open,button,toast,cleanup,showGroups,rotationIssues,reviewKey},start='list'){
+export function groups({live=()=>false,icon,prepareText,clearDraftTranslation,activePair,translationPanel,makeView,translated=async data=>data,avatar,mediaNode,showAttachment,reportAbuse,encryptionMark,messageSheet,confirmRemoval,clearSelection,me,contacts,crypt,api,el,open,button,toast,cleanup,showGroups,rotationIssues,reviewKey},start='list'){
  let dirty=false;
  const hint=text=>el('p','detail',text);
  function create(){
@@ -695,8 +695,12 @@ export function groups({icon,prepareText,clearDraftTranslation,activePair,transl
    }catch(e){if(e.status===409)load();toast(e.message+' Draft kept here.')}finally{sending=false;updateBanner(verify.issue)}
   };
   draft.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&innerWidth>740){e.preventDefault();form.requestSubmit()}};
-  const interval=setInterval(()=>{if(!document.hidden&&navigator.onLine&&log.isConnected)load()},2000);
-  cleanup(()=>{preferences?.dismiss();clearDraftTranslation?.();closed=true;dirty=true;stopWatching();emojis.close();translatedView.close();files.close();clearInterval(interval);resetLog()});load();
+  let checked=0;
+  const refresh=()=>{if(!document.hidden&&navigator.onLine&&log.isConnected){checked=Date.now();load()}};
+  window.addEventListener('heshlynk:wake',refresh);
+  document.addEventListener('visibilitychange',refresh);
+  const interval=setInterval(()=>{if(!live()||latest>seen&&document.hasFocus()||Date.now()-checked>=180000)refresh()},2000);
+  cleanup(()=>{preferences?.dismiss();clearDraftTranslation?.();closed=true;dirty=true;stopWatching();emojis.close();translatedView.close();files.close();clearInterval(interval);window.removeEventListener('heshlynk:wake',refresh);document.removeEventListener('visibilitychange',refresh);resetLog()});load();
  }
  if(start?.room){
   return currentRoom(start.room,{me,crypt,api}).then(room=>{

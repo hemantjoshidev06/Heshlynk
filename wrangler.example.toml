@@ -16,3 +16,12 @@ migrations_dir = "drizzle"
 # [[r2_buckets]]
 # binding = "BUCKET"
 # bucket_name = "your-private-bucket"
+
+# Internal hibernating connections and password verification. No public object route.
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "HeshHub"
+
+[[migrations]]
+tag = "live-v1"
+new_sqlite_classes = ["HeshHub"]

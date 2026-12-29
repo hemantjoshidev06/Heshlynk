@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {existsSync,readFileSync as read,writeFileSync as write,mkdirSync} from 'node:fs';
 import {deflateSync,crc32} from 'node:zlib';
 const assets={'/Heshlynk.apk':read('android/Heshlynk.apk').toString('base64'),'/.well-known/assetlinks.json':read('android/assetlinks.json','utf8')};
-for(const file of ['index.html','privacy.html','privacy.css','alerts.html','alerts.js','enable-alerts.js','app.js','app.css','refresh.css','default.css','interactions.css','extras.css','portrait.js','android.js','media.js','desk.js','help.js','provider.js','updates.js','ink.js','match.js','relay.css','finish.css','polish.css','inbox.css','launch.css','ribbon.svg','composer-emoji.css','composer-emoji.js','pixels.js','phrases.js','agreement.js','group-search.css','overview.js','inbox.js','motion.js','quotes.js','groups.js','group-settings.js','support.js','classroom.js','translation.js','chat-translation.js','language-packs.js','model-index.js','translation-worker.js','local-model.js','i18n.js','indonesian.js','language.css','privacy-id.html','classroom.css','nearby.js','qr-code.js','qr-read.js','studio.js','composition.js','delivery.js','transfers.js','attachments.js','attachments.css','byte.js','gestures.js','byte.css','crypto.js','calls.js','call-window.js','mark.svg','manifest.webmanifest','sw.js'])assets['/'+file]=read('heshlynk/'+file,'utf8');
+for(const file of ['index.html','privacy.html','privacy.css','alerts.html','alerts.js','enable-alerts.js','app.js','app.css','refresh.css','default.css','interactions.css','extras.css','portrait.js','android.js','media.js','desk.js','help.js','provider.js','updates.js','ink.js','match.js','relay.css','finish.css','polish.css','inbox.css','launch.css','ribbon.svg','composer-emoji.css','composer-emoji.js','pixels.js','phrases.js','agreement.js','group-search.css','overview.js','inbox.js','motion.js','quotes.js','groups.js','group-settings.js','support.js','live.js','classroom.js','translation.js','chat-translation.js','language-packs.js','model-index.js','translation-worker.js','local-model.js','i18n.js','indonesian.js','language.css','privacy-id.html','classroom.css','nearby.js','qr-code.js','qr-read.js','studio.js','composition.js','delivery.js','transfers.js','attachments.js','attachments.css','byte.js','gestures.js','byte.css','crypto.js','calls.js','call-window.js','mark.svg','manifest.webmanifest','sw.js'])assets['/'+file]=read('heshlynk/'+file,'utf8');
 for(const font of ['anton','archivo-black','kaushan-script','space-mono']){
  assets['/'+font+'.woff2']=read('heshlynk/fonts/'+font+'.woff2').toString('base64');
  assets['/'+font+'.txt']=read('heshlynk/fonts/'+font+'.txt','utf8');
@@ -23,6 +23,11 @@ function icon(n,maskable=false){
 }
 for(const size of [192,512])assets['/'+size+'.png']=icon(size);
 assets['/maskable.png']=icon(512,true);
+const supportEmail=process.env.HESH_SUPPORT_EMAIL;
+if(supportEmail){
+ if(!/^[\w.+-]+@[\w.-]+\.[a-z]{2,}$/i.test(supportEmail))throw Error('Invalid public support address');
+ for(const page of ['/privacy.html','/privacy-id.html'])assets[page]=assets[page].replace('<!--support-contact-->','<p>Email <a href="mailto:'+supportEmail+'">'+supportEmail+'</a></p>');
+}
 // Every change to the web bundle gets a new version, including service worker edits.
 const build=createHash('sha256').update(JSON.stringify(assets)).digest('hex').slice(0,16);
 for(const file of ['/index.html','/sw.js'])assets[file]=assets[file].replaceAll('__HESH_BUILD__',build);
@@ -40,7 +45,7 @@ if(existsSync('.openai/hosting.json'))write('dist/.openai/hosting.json',read('.o
 // Preserve already open, time-limited Orbit conversations during a hosted upgrade.
 const legacy=process.argv.includes('--upgrade')?"const legacy=(()=>{"+read('worker/relay.js','utf8').replace("if(q.op==='create'||","if(q.op==='create'||q.op==='join')return fail(410,'Please use Heshlynk.'); if(").replace('export default {','return {')+"})();":"const legacy=null;";
 const backend=read('worker/heshlynk.js','utf8').replace("import {instructions} from '../heshlynk/provider.js';",()=>assets['/provider.js'].replace(/^export /gm,''));
-const runtime=read('worker/continuity.js','utf8')+'\n'+backend;
+const runtime=read('worker/continuity.js','utf8')+'\n'+backend+'\n'+read('worker/live.js','utf8');
 // Validate individual public assets so a CSS edit doesn't invalidate the fonts
 // or scanner. HTML, update metadata, the APK and API responses stay uncached.
 const assetTags={};

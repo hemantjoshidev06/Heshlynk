@@ -1,5 +1,9 @@
 // UI copy only. Never apply the catalogue to user messages or contact names.
 export const id={
+ "Reset by email":"Atur ulang lewat email",
+ "Allow this key to reset without an email code":"Izinkan kunci ini mengatur ulang sandi tanpa kode email",
+ "Request an email code to finish recovery.":"Minta kode email untuk menyelesaikan pemulihan.",
+ "Use the key you saved in Settings → Security. Without it or your password we cannot unlock your history. On a signed-in device, use Settings → Security → Reset by email.":"Gunakan kunci dari Pengaturan → Keamanan. Tanpa kunci atau sandi, riwayat tidak dapat dibuka. Di perangkat yang sudah masuk, pilih Pengaturan → Keamanan → Atur ulang lewat email.",
  "Help":"Bantuan",
  "New report in Owner inbox":"Laporan baru di kotak masuk pemilik",
  "New help request":"Permintaan bantuan baru",
@@ -842,7 +846,7 @@ export const id={
  "This device":"Perangkat ini",
  "App updates · New version":"Pembaruan aplikasi · Versi baru",
  "App updates · Ready":"Pembaruan aplikasi · Siap",
- "Privacy notice · Draft":"Pemberitahuan privasi · Draf",
+ "Privacy notice":"Pemberitahuan privasi",
  "Sign out":"Keluar",
  "Group details":"Detail grup",
  "Update ready. It will apply when the chat list is idle.":"Pembaruan siap. Akan diterapkan saat daftar obrolan tidak aktif.",

@@ -1,4 +1,5 @@
 import './alerts.js';
+import {liveUpdates} from './live.js';
 import {attachmentCard,saveAttachment,canExport,autoExports,fileSize,uploadMeter} from './attachments.js';
 import {transfer,uploadRequest,sealUpload,readUpload,fileLimit,appendBackupFile,backupBlob,backupIndex,backupFile} from './transfers.js';
 import {directRef,directQuote,paintQuote,quoteLoader,unavailable} from './quotes.js';
@@ -484,6 +485,8 @@ $('auth').elements.email.addEventListener('input',()=>{
  $('auth').elements.otp.value='';$('getCode').textContent=t('Send code');$('codeHint').hidden=true;
 });
 function recoverySettings(){
+ let independent=false;
+ const keyOnly=toggle('Allow this key to reset without an email code',false,on=>{independent=on});
  const current=field('Current password','','password');
  current.controlEl.autocomplete='current-password';
  const make=button('Create new key',async()=>{
@@ -492,7 +495,7 @@ function recoverySettings(){
    const code=b64(crypto.getRandomValues(new Uint8Array(24)));
    const {proof}=await credentials(me.email,current.controlEl.value);
    const k=await credentials('rescue/'+me.email,code);
-   await api('recoveryKey',{proof,rescue:k.proof,wrapped:await seal(k.key,me.pub,user.privateKey)});
+   await api('recoveryKey',{proof,independent,rescue:k.proof,wrapped:await seal(k.key,me.pub,user.privateKey)});
    me.recovery=true;
    if(!make.isConnected)return;
    const key=el('code','rescueKey',code);
@@ -501,13 +504,15 @@ function recoverySettings(){
     button('I saved my key',securitySettings,'primary wide'));
   }finally{make.disabled=false}
  },'primary wide');
- open('Recovery key',el('p','',t('Use a one-time key to reset a forgotten password and keep your encrypted history. Creating a key or changing your password invalidates any earlier key.')),current,make);
+ open('Recovery key',el('p','',t('Use a one-time key to reset a forgotten password and keep your encrypted history. Creating a key or changing your password invalidates any earlier key.')),current,keyOnly,make);
 }
 $('forgot').onclick=()=>{
  const email=field('Email address','','email'),secret=field('Recovery key','','password'),password=field('New password','','password'),otp=field('Email code');
  password.controlEl.autocomplete='new-password';password.controlEl.maxLength=160;otp.controlEl.inputMode='numeric';
  if($('auth').elements.email.value.includes('@'))email.controlEl.value=$('auth').elements.email.value;
  const get=button('Email me a code',()=>sendCode(email.controlEl.value.trim().toLowerCase(),false,get),'outline wide');
+ const needCode=()=>{get.hidden=false;otp.hidden=false;otp.controlEl.focus()};
+ get.hidden=otp.hidden=true;
  const apply=button('Reset password',async()=>{
   const address=email.controlEl.value.trim().toLowerCase(),code=secret.controlEl.value.trim(),next=password.controlEl.value;
   if(!email.controlEl.validity.valid||!address||code.length!==32||next.length<12)return toast('Enter your email, 32-character recovery key and at least 12 password characters.');
@@ -515,6 +520,7 @@ $('forgot').onclick=()=>{
   try{
    const rescue=await credentials('rescue/'+address,code);
    const info=await api('recover',{email:address,proof:rescue.proof});
+   if(info.mail&&!/^\d{8}$/.test(otp.controlEl.value.trim())){needCode();return toast('Request an email code to finish recovery.')}
    const original=await read(rescue.key,info.pub,info.wrapped);
    const k=await credentials(address,next);
    if(!apply.isConnected)return;
@@ -523,7 +529,7 @@ $('forgot').onclick=()=>{
    toast('Password reset. Sign in and create a new recovery key.');
   }finally{apply.disabled=false}
  },'primary wide');
- open('Reset password',el('p','detail',t('Use the key you saved in Settings → Security. Without it or your password we cannot unlock your history. If you are still signed in, back up your chats before signing out.')),email,secret,...(mailEnabled?[get,otp]:[]),password,apply);
+ open('Reset password',el('p','detail',t('Use the key you saved in Settings → Security. Without it or your password we cannot unlock your history. On a signed-in device, use Settings → Security → Reset by email.')),email,secret,get,otp,password,apply);
 };
 let invited=parseInvite(location.hash);
 function showInvite(){
@@ -664,6 +670,7 @@ $('auth').onsubmit=async e=>{
  finally{$('submit').disabled=$('switch').disabled=false;$('submit').removeAttribute('aria-busy');joinSubmit()}
 };
 async function reset(){
+ updates.stop();
  draftTranslation.clear();
  directView?.close();directView=null;languageChoices=null;translations.close();stopModel();roomRows=[];
  if(directAndroid)saveOnPhone.alerts('stop').catch(()=>{});
@@ -850,7 +857,7 @@ window.addEventListener('pageshow',e=>{if(e.persisted)visibility()});
 async function lock(){
  draftTranslation.clear();endSelection();
  if(!user?.pin||locking)return;
- locking=true;stopModel();cover(true);
+ locking=true;updates.stop();stopModel();cover(true);
  try{
   // The PIN-protected record is already stored. Avoid restoring a session revoked in another tab.
   await drafts.flush();const current=await local('get','session');
@@ -1345,6 +1352,19 @@ function refreshPeer(){
 }
 let syncing=false,lastBell=0,syncStamp='',lastPurge=Date.now(),nameVersion=0;
 let lastInteraction=Date.now(),lastThreadCheck=0,pollTimer;
+let lastSnapshot=0;
+const updates=liveUpdates({
+ token:()=>user?.token,
+ enabled:()=>ready&&!locking&&navigator.onLine&&(!document.hidden||phone.active),
+ wake:()=>{
+  lastThreadCheck=0;
+  window.dispatchEvent(new Event('heshlynk:wake'));
+  if(Date.now()>=reconnectAt)sync();
+ }
+});
+document.addEventListener('visibilitychange',()=>updates.start());
+for(const name of ['offline','online','pageshow'])window.addEventListener(name,()=>updates.start());
+window.addEventListener('pagehide',()=>updates.start(false));
 function wakeInbox(){
  lastInteraction=Date.now();lastThreadCheck=0;
  if(!ready||locking||document.hidden)return;
@@ -1409,7 +1429,9 @@ async function sync(){
   const cached=new Map(contacts.filter(p=>p.preview&&p.snippet&&!isProtected(p)).map(p=>[p.id,p]));
   const previews=bookError||book.hidePreviews?undefined:Object.fromEntries([...cached].map(([id,p])=>[id,p.preview.key]));
   const x=await api('sync',{desk:true,groups:true,groupRows:true,previews,stamp:offline?'':syncStamp,photos:Object.fromEntries([...cachedPhotos].map(([id,p])=>[id,p.photoRev]))});if(!ready)return;
-  connection(false);retryDelay=0;reconnectAt=0;
+  connection(false);retryDelay=0;reconnectAt=0;lastSnapshot=Date.now();
+  updates.start(!!x.live);
+  if(typeof x.mail==='boolean')mailEnabled=x.mail;
   if(x.unchanged){
    deliveries?.flush();
    if(!page&&tab==='groups'&&!modal.open)groupPanel?.view?.refresh();
@@ -1484,7 +1506,9 @@ function poll(){
    if(peer&&filter!=='planned'&&rows.some(m=>m.expires&&m.expires<=Date.now())){
     rows=rows.filter(m=>!m.expires||m.expires>Date.now());signature='';renderRows();
    }
-   if(Date.now()>=reconnectAt)await sync();
+   const now=Date.now(),busy=now-lastInteraction<60000;
+   const safety=contacts.some(p=>p.typing)?5000:phone.active?15000:busy?45000:900000;
+   if(now>=reconnectAt&&(!updates.healthy()||offline||now-lastSnapshot>=safety))await sync();
   }
   poll();
  },Math.min(pollDelay(phone.active,!!peer,Date.now()-lastInteraction),
@@ -1557,7 +1581,7 @@ let protectedChats=new Set(),lockUnknown=false;
 const access=p=>chatAccess(p.id,!!user?.pin,lockUnknown,protectedChats);
 const isHidden=p=>access(p).hidden;
 const isProtected=p=>access(p).locked;
-const toolContext=()=>({icon,prepareText,clearDraftTranslation:draftTranslation.clear,translated,activePair,translationPanel,makeView,avatar,mediaNode,showAttachment,reportAbuse,el,button,encryptionMark,messageSheet,confirmRemoval,clearSelection,api,crypt,me,reviewKey,rotationIssues,contacts:contacts.filter(p=>!isHidden(p)),toast,open,cleanup:fn=>overlayCleanup=fn});
+const toolContext=()=>({live:updates.healthy,icon,prepareText,clearDraftTranslation:draftTranslation.clear,translated,activePair,translationPanel,makeView,avatar,mediaNode,showAttachment,reportAbuse,el,button,encryptionMark,messageSheet,confirmRemoval,clearSelection,api,crypt,me,reviewKey,rotationIssues,contacts:contacts.filter(p=>!isHidden(p)),toast,open,cleanup:fn=>overlayCleanup=fn});
 const nearbyTools=async()=> (await import('./nearby.js')).nearby({...toolContext(),me:{...me,pub:user.pub}});
 async function scanFriend(){
  (await nearbyTools()).scanContact((handle,fp,camera)=>findHandle(handle,fp,camera));
@@ -3421,14 +3445,19 @@ function securitySettings(){
   open('Sessions',...x.devices.map(d=>d.id===x.current?el('p','',d.label+' · This device'):button('Sign out '+d.label+' · '+stamp(d.active),()=>act('revoke',{device:d.id}),'line')),
    button('Sign out everywhere',()=>logout(true),'danger line'),backSettings());
  },'line'),button('Change password',()=>passwordForm(false),'line'),
+ ...(mailEnabled?[button('Reset by email',()=>passwordForm(false,true),'line','shield')]:[]),
  button(me.recovery?'Replace recovery key':'Set up recovery key',recoverySettings,'line','lock'),
  button('Delete account and data',()=>passwordForm(true),'line danger'),backSettings());
 }
-function passwordForm(erase){
+function passwordForm(erase,byMail=false){
  const current=field('Current password','','password'),next=field('New password','','password');
- open(erase?'Delete account?':'Change password',el('p','',erase?t('Your account and shared message history will be permanently removed. Exported or downloaded copies may still exist.'):t('Other sessions will be signed out. Create a fresh recovery key afterward.')),current,...(erase?[]:[next]),
+ const otp=field('Email code');
+ otp.controlEl.inputMode='numeric';otp.controlEl.maxLength=8;
+ const get=button('Email me a code',()=>sendCode(me.email,false,get),'outline wide');
+ open(erase?'Delete account?':byMail?'Reset by email':'Change password',el('p','',erase?t('Your account and shared message history will be permanently removed. Exported or downloaded copies may still exist.'):t('Other sessions will be signed out. Create a fresh recovery key afterward.')),...(byMail?[get,otp]:[current]),...(erase?[]:[next]),
  button(erase?'Permanently delete':'Change password',async()=>{
-  const {proof}=await credentials(me.email,current.controlEl.value);
+  if(byMail&&!/^\d{8}$/.test(otp.controlEl.value.trim()))return toast('Enter the eight-digit code sent to your email.');
+  const {proof}=byMail?{}:await credentials(me.email,current.controlEl.value);
   if(erase){
    await drafts.flush();await api('erase',{proof});
    for(const k of await local('getAllKeys'))if(k.startsWith(me.id+'/'))await local('delete',k);
@@ -3436,7 +3465,7 @@ function passwordForm(erase){
   }
   if(next.controlEl.value.length<12)return toast('Use at least 12 characters.');
   const k=await credentials(me.email,next.controlEl.value);
-  await api('password',{proof,next:k.proof,alias:await aliasProof(me.handle,next.controlEl.value),wrapped:await seal(k.key,me.pub,user.privateKey)});
+  await api(byMail?'deviceReset':'password',{proof,otp:byMail?otp.controlEl.value.trim():undefined,next:k.proof,alias:await aliasProof(me.handle,next.controlEl.value),wrapped:await seal(k.key,me.pub,user.privateKey)});
   me.recovery=false;close();toast('Password updated');
  },erase?'red wide':'primary wide'));
 }
@@ -3576,7 +3605,7 @@ function settings(){
  selectPref('ttl','My new messages',timers,0),button('Open encrypted backup',openBackup,'line','saved'),
  ...(oldCopies.length?[button('Open saved Orbit chats',oldChats,'line')]:[]),
  el('h3','sectionTitle',t('This device')),button('Storage',storageSettings,'line','file'),button(androidUpdate(navigator.userAgent,releases.android).available?'App updates · New version':releases.available?'App updates · Ready':'App updates',showUpdates,'line','restore'),...(!nativeAndroid?[button('Get Heshlynk',installOptions,'line','down')]:[]),
- ...support.entries(),button('Privacy notice · Draft',()=>location.assign(language==='id'?'/privacy-id.html':'/privacy.html'),'line','shield'),
+ ...support.entries(),button('Privacy notice',()=>location.assign(language==='id'?'/privacy-id.html':'/privacy.html'),'line','shield'),
  button('Restore default settings',restoreSettings,'line','restore'),
  button('Sign out',()=>logout(),'line danger'));
 }
