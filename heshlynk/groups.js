@@ -1,3 +1,4 @@
+import {groupSettings} from './group-settings.js';
 import {paintPixels} from './pixels.js';
 import {composerEmoji} from './composer-emoji.js';
 import {originalText} from './translation.js';
@@ -128,7 +129,6 @@ export function rotationBanner(node,send,pending,sending=false){
  if(node.textContent!==text)node.textContent=text;
  send.disabled=!!pending||sending;
 }
-const timers=[[0,'Off'],[3600,'1 hour'],[86400,'1 day'],[604800,'7 days']];
 export function visibleGroupPost(node,{covered,bottom,height,now}){
  if(covered||height<=0||bottom>12||!node?.content)return;
  const {seq,expires}=node.post;
@@ -196,7 +196,7 @@ export function groupSearch({log,top,el,button,older,now}){
  bar.hidden=true;bar.setAttribute('role','search');bar.append(close,input,previous,next,controls);top.append(launch);
  return {bar,refresh,get engaged(){return !bar.hidden&&!!input.value.trim()}};
 }
-export function groups({prepareText,clearDraftTranslation,activePair,translationPanel,makeView,translated=async data=>data,avatar,mediaNode,showAttachment,reportAbuse,encryptionMark,messageSheet,confirmRemoval,clearSelection,me,contacts,crypt,api,el,open,button,toast,cleanup,showGroups,rotationIssues,reviewKey},start='list'){
+export function groups({icon,prepareText,clearDraftTranslation,activePair,translationPanel,makeView,translated=async data=>data,avatar,mediaNode,showAttachment,reportAbuse,encryptionMark,messageSheet,confirmRemoval,clearSelection,me,contacts,crypt,api,el,open,button,toast,cleanup,showGroups,rotationIssues,reviewKey},start='list'){
  let dirty=false;
  const hint=text=>el('p','detail',text);
  function create(){
@@ -301,65 +301,32 @@ export function groups({prepareText,clearDraftTranslation,activePair,translation
   }
   return {root,refresh,search(value){query=value;paint()}};
  }
- async function details(room,participants=[]){
-  const invite=!room.joined,owner=!invite&&room.creator===me.id;
-  const controls=[],ctx={me,crypt,api};
+ function details(room){
+  const invite=!room.joined,controls=[];
   if(room.issue)controls.push(button(room.issue.message+' · Review',()=>reviewKey(room.issue),'line'));
-  function confirmed(b,label){
-   if(b.dataset.confirm==='yes')return true;
-   const text=b.textContent;b.dataset.confirm='yes';b.textContent=t(label);
-   setTimeout(()=>{b.textContent=text;b.dataset.confirm=''},5000);return false;
-  }
-  if(owner&&room.key){
-   const state=await api('circleRoster',{room:room.id});
-   if(state.version!==room.version)return details(await currentRoom(room.id,ctx));
-   participants=state.people;Object.assign(room,{ttl:state.ttl,roster:state.roster,total:participants.length});
-   const timer=el('select'),line=el('label','line',t('New messages disappear'));
-   for(const [seconds,label] of timers){
-    const option=el('option','',t(label));option.value=seconds;timer.append(option);
-   }
-   timer.value=room.ttl;line.append(timer);controls.push(line);
-   timer.onchange=async()=>{
-    timer.disabled=true;
-    try{room.ttl=(await api('circleTimer',{room:room.id,ttl:Number(timer.value)})).ttl;toast('Timer updated for new messages')}
-    catch(e){timer.value=room.ttl;toast(e.message)}finally{timer.disabled=false}
-   };
-   const change=async(b,options)=>{
-    b.disabled=true;
-    try{
-     await api('circleRotate',await rotateRoom(room,participants,crypt,options));
-     if(b.isConnected)await details(await currentRoom(room.id,ctx));
-    }catch(e){if(e.issue)reviewKey(e.issue);else toast(e.message);b.disabled=false}
-   };
-   const available=contacts.filter(p=>p.state==='friend'&&!participants.some(m=>m.id===p.id));
-   if(available.length&&participants.length<12)controls.push(button('Add member',()=>{
-    open('Add member',hint('New members can read messages from their invitation onward.'),
-     ...available.map(p=>button(p.name+' · @'+p.handle,e=>change(e.currentTarget,{add:p}),'line')),
-     button('Back',()=>details(room),'plain wide'));
-   },'line','plus'));
-   for(const p of participants){
-    const row=el('div','line');row.append(el('span','grow','@'+p.handle+(p.joined?'':' · Invited')));
-    if(p.id!==me.id&&participants.length>3)row.append(button('Remove',e=>{
-     const b=e.currentTarget;if(confirmed(b,'Confirm removal'))change(b,{remove:p.id});
-    },'danger plain'));
-    controls.push(row);
-   }
-  }else if(!invite){
-   controls.push(hint('New message timer · '+timers.find(([s])=>s===room.ttl)?.[1]),...participants.map(p=>hint('@'+p.handle+(p.joined?'':' · Invited'))));
-  }
+  if(invite&&room.key)controls.push(button('Join group',async e=>{
+   const b=e.currentTarget;b.disabled=true;
+   try{
+    await api('circleJoin',{room:room.id});
+    const joined=await currentRoom(room.id,{me,crypt,api});
+    if(b.isConnected)chat(joined);
+   }finally{b.disabled=false}
+  },'primary wide'));
   const action=button(invite?'Decline invitation':'Leave group',async e=>{
-   if(!invite&&!confirmed(e.currentTarget,'Confirm leaving group'))return;
-   await api('circleLeave',{room:room.id});list();
+   const b=e.currentTarget;
+   if(!invite&&!b.dataset.confirm){
+    b.dataset.confirm='yes';b.textContent=t('Confirm leaving group');
+    setTimeout(()=>{b.textContent=t('Leave group');delete b.dataset.confirm},5000);return;
+   }
+   await api('circleLeave',{room:room.id});if(b.isConnected)list();
   },'danger line');
-  open('Group details',el('h3','',room.name),hint(room.total+' people · Owner @'+(room.handle||'deleted')),
-   ...controls,...(invite&&room.key?[button('Join group',async()=>{await api('circleJoin',{room:room.id});chat(await currentRoom(room.id,ctx))},'primary wide')]:[]),
-   ...(!invite&&room.key?[button('Back to chat',()=>chat(room),'primary wide')]:[]),
-   button('Report',()=>reportAbuse('group',room.id,room.name),'line','shield'),
-   hint('Leaving removes your access. Earlier messages remain with the group.'),action,button('All groups',()=>list(),'plain wide'));
+  open('Group details',el('h3','',room.name||t('Encrypted group')),hint(room.total+' '+t('people')+' · '+t('Owner')+' @'+(room.handle||'deleted')),
+   ...controls,button('Report',()=>reportAbuse('group',room.id,room.name),'line','shield'),
+   ...(invite?[]:[hint('Leaving removes your access. Earlier messages remain with the group.')]),action,button('All groups',()=>list(),'plain wide'));
  }
  function chat(room,restored=''){
   const log=el('section','groupLog'),info=el('p','groupStatus'),form=el('form','groupForm'),draft=el('textarea'),top=el('div','groupHeading');
-  let members=[],closed=false,fetching=false,latest=0,first=0,again=false,more=false,pending;
+  let preferences,closed=false,fetching=false,latest=0,first=0,again=false,more=false,pending;
   log.setAttribute('role','log');draft.maxLength=2000;draft.rows=1;draft.placeholder='Message group';draft.setAttribute('aria-label','Message group');
   draft.value=restored;
   const send=button('Send',null,'primary groupSend','send');send.type='submit';send.setAttribute('aria-label','Send');
@@ -368,7 +335,9 @@ export function groups({prepareText,clearDraftTranslation,activePair,translation
    keys:entries=>oldKeys(room,entries,me,crypt),back:()=>chat(room,draft.value)});
   const reactions=roomReactions({room,me,el,button,api,clearSelection,toast,load});
   const back=button('',()=>list(),'plain','back');back.setAttribute('aria-label','Groups');
-  const title=button('',()=>details(room,members),'plain groupName');
+  const title=button('',settings,'plain groupName');
+  const gear=button('',settings,'plain groupGear','gear');
+  gear.title=t('Group settings');gear.setAttribute('aria-label',gear.title);
   const scope='group/'+room.id,subtitle=el('small');
   draft.addEventListener('input',()=>prepareText?.(scope,draft));
   let pair=activePair(scope),translatedView=makeView(log,paintPixels);
@@ -382,6 +351,50 @@ export function groups({prepareText,clearDraftTranslation,activePair,translation
   const earlier=button('Earlier messages',()=>load(true),'plain wide');
   let clockOffset=0;
   const search=groupSearch({log,top,el,button,now:()=>Date.now()+clockOffset,older:()=>load(true)});
+  top.append(gear);
+  function settings(){
+   if(preferences||closed)return;
+   if(sending||files.recording)return toast('Finish sending or recording first.');
+   emojis.close();
+   const host=top.closest('dialog'),content=top.parentElement,trigger=document.activeElement===title?title:gear;
+   const ctx={api,me,crypt};
+   function dismiss(){
+    panel.remove();content.inert=false;preferences=null;
+   }
+   function resume(){
+    dismiss();trigger.focus({preventScroll:true});load();
+   }
+   async function refresh(){
+    // The member query requests no posts, delivery receipts or read marks.
+    const owner=room.creator===me.id;
+    const state=owner?await api('circleRoster',{room:room.id}):
+     await api('circleHistory',{room:room.id,before:1,deferSeen:true});
+    if(!panel.isConnected)return [];
+    if(state.version!==room.version||state.roster!==room.roster||state.creator!==room.creator){
+     const latestRoom=await currentRoom(room.id,ctx);
+     if(!panel.isConnected)return [];
+     const previous=room.keys;
+     Object.assign(room,latestRoom);
+     for(const [v,k] of previous)room.keys.set(v,k);
+     subtitleText();
+     if(state.creator!==room.creator||state.version!==room.version||state.roster!==room.roster||!owner&&room.creator===me.id)
+      throw Error('Group changed. Refresh and try again.');
+    }
+    Object.assign(room,{ttl:state.ttl,ownerOnly:state.ownerOnly,total:state.people.length});
+    frozen=!!state.pending;updateBanner(verify.issue);subtitleText();
+    return state.people;
+   }
+   const {panel,reload}=groupSettings({room,me,contacts,el,button,icon,avatar,api,toast,reviewKey,
+    back:resume,board:board.show,activePair:()=>activePair(scope),translate:translateRoom,refresh,all:()=>list(),
+    report:()=>reportAbuse('group',room.id,room.name),
+    leave:async()=>{await api('circleLeave',{room:room.id});if(panel.isConnected)list()},
+    change:async(people,options)=>{
+     const data=await rotateRoom(room,people,crypt,options);
+     if(panel.isConnected)await api('circleRotate',data);
+    }
+   });
+   preferences={dismiss};content.inert=true;host.append(panel);reload();
+  }
   const banner=el('div','securityNotice'),verify=button('Review security code',()=>reviewKey(verify.issue),'line');
   banner.setAttribute('role','status');verify.hidden=true;
   let frozen=!!room.pending,sending=false;
@@ -492,9 +505,9 @@ export function groups({prepareText,clearDraftTranslation,activePair,translation
    if(mode?.edit){toast('Finish editing first.');return false}
    return !closed&&!sending&&!frozen&&!verify.issue;
   };
-  function translateRoom(){
+  function translateRoom(returnToSettings){
    return translationPanel(scope,changed=>{
-    files.hide();
+    if(returnToSettings)returnToSettings();else files.hide();
     if(!changed||closed)return;
     pair=activePair(scope);subtitleText();
     translatedView.close();translatedView=makeView(log,paintPixels);
@@ -548,7 +561,7 @@ export function groups({prepareText,clearDraftTranslation,activePair,translation
    expiry.clear();log.replaceChildren();latest=first=0;more=false;refreshing=true;search.refresh(false);
   }
   async function load(older=false){
-   if(closed)return;if(fetching){if(older)again='earlier';else if(!again)again=true;return}
+   if(closed||preferences)return;if(fetching){if(older)again='earlier';else if(!again)again=true;return}
    fetching=true;
    try{
     const seenThrough=!older&&latest>seen&&visibleGroupPost(log.lastElementChild,{
@@ -561,7 +574,7 @@ export function groups({prepareText,clearDraftTranslation,activePair,translation
     const targets=visible.map(n=>n.post.seq);
     const deliveryFor=visible.filter(n=>n.post.author===me.id&&!n.post.deliveredAt).map(n=>n.post.seq);
     const page=await api('circleHistory',{room:room.id,deferSeen:true,reactions:targets,deliveryFor,...(seenThrough>seen?{seenThrough}:{}),...(older?{before:first}:{after:latest})});
-    if(closed)return;
+    if(closed||preferences)return;
     if(seenThrough>seen)seen=seenThrough;
     clockOffset=page.now-Date.now();
     for(const receipt of page.deliveries||[]){
@@ -585,7 +598,6 @@ export function groups({prepareText,clearDraftTranslation,activePair,translation
      resetLog();revision=page.revision;again=true;return;
     }
     revision=page.revision;room.ttl=page.ttl;room.ownerOnly=page.ownerOnly;
-    if(people)members=people;
     await oldKeys(room,page.keys,me,crypt);
     const nodes=await Promise.all(data.slice().reverse().map(async post=>{
      const mine=post.author===me.id;
@@ -684,7 +696,7 @@ export function groups({prepareText,clearDraftTranslation,activePair,translation
   };
   draft.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&innerWidth>740){e.preventDefault();form.requestSubmit()}};
   const interval=setInterval(()=>{if(!document.hidden&&navigator.onLine&&log.isConnected)load()},2000);
-  cleanup(()=>{clearDraftTranslation?.();closed=true;dirty=true;stopWatching();emojis.close();translatedView.close();files.close();clearInterval(interval);resetLog()});load();
+  cleanup(()=>{preferences?.dismiss();clearDraftTranslation?.();closed=true;dirty=true;stopWatching();emojis.close();translatedView.close();files.close();clearInterval(interval);resetLog()});load();
  }
  if(start?.room){
   return currentRoom(start.room,{me,crypt,api}).then(room=>{

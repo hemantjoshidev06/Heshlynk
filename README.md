@@ -6,6 +6,12 @@ A messenger for the web and Android. Write a message offline, schedule a time ca
 
 [**Open the web app**](https://heshlynk.heshlynk.workers.dev/) · [Android build](android/README.md) · [Technical guide](GUIDE.md) · [Domain migration](MIGRATION.md)
 
+## v75 · Group settings
+
+Tap the gear or the group name to see members, pending invitations and the group rules. Search by name or @handle. Owners can invite contacts, cancel invitations, remove members, set a timer for new messages and choose who can add to the Class Board. Auto translate applies to this group on your device.
+
+Back returns to your chat with your unsent draft and scroll position. Leaving the group or removing someone requires confirmation. Existing group encryption, membership limits and history rules still apply. No APK rebuild or database migration is required.
+
 ## v74 · Message actions
 
 Long-press a message, photo or file in a chat or group to open reactions and the full action grid. Right-click and keyboard access work too. Choose **Select multiple** for the compact toolbar. Selected messages use bold text, a single outline and a checkmark. The mobile sheet keeps the selected bubble in view and restores the scroll position on close.

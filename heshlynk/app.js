@@ -1463,7 +1463,7 @@ let protectedChats=new Set(),lockUnknown=false;
 const access=p=>chatAccess(p.id,!!user?.pin,lockUnknown,protectedChats);
 const isHidden=p=>access(p).hidden;
 const isProtected=p=>access(p).locked;
-const toolContext=()=>({prepareText,clearDraftTranslation:draftTranslation.clear,translated,activePair,translationPanel,makeView,avatar,mediaNode,showAttachment,reportAbuse,el,button,encryptionMark,messageSheet,confirmRemoval,clearSelection,api,crypt,me,reviewKey,rotationIssues,contacts:contacts.filter(p=>!isHidden(p)),toast,open,cleanup:fn=>overlayCleanup=fn});
+const toolContext=()=>({icon,prepareText,clearDraftTranslation:draftTranslation.clear,translated,activePair,translationPanel,makeView,avatar,mediaNode,showAttachment,reportAbuse,el,button,encryptionMark,messageSheet,confirmRemoval,clearSelection,api,crypt,me,reviewKey,rotationIssues,contacts:contacts.filter(p=>!isHidden(p)),toast,open,cleanup:fn=>overlayCleanup=fn});
 const nearbyTools=async()=> (await import('./nearby.js')).nearby({...toolContext(),me:{...me,pub:user.pub}});
 async function scanFriend(){
  (await nearbyTools()).scanContact((handle,fp,camera)=>findHandle(handle,fp,camera));
@@ -3544,6 +3544,8 @@ function goBack(){
  const studio=document.querySelector('.portrait[open],.studio[open]');
  if(studio)studio.close();
  else if(modal.open){
+  const groupPreferences=modal.querySelector('.groupPreferences');
+  if(groupPreferences)return groupPreferences.back();
   if(content.querySelector('.groupAttachments .translationPanel'))return content.querySelector('.groupAttach').click();
   if($('groupEmojiPanel')?.hidden===false)return $('groupEmoji').click();
   if($('settingQuery'))return settingsSearch();

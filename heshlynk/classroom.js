@@ -293,7 +293,7 @@ export function groupFiles({room,me,api,el,button,mediaNode,showAttachment,log,m
   });
   node.dispose=()=>{dead=true;clean();if(url)URL.revokeObjectURL(url)};
  }
- return {attach,panel,file,photo,render,hide,remember:(seq,box,expires)=>storeMedia(cache(seq),box,expires),
+ return {attach,panel,file,photo,render,hide,get recording(){return !!rec||requesting},remember:(seq,box,expires)=>storeMedia(cache(seq),box,expires),
   forget:seq=>local('delete',cache(seq)).catch(()=>{}),close:()=>{stopped=true;hide()}};
 }
 

@@ -1,5 +1,16 @@
 // UI copy only. Never apply the catalogue to user messages or contact names.
 export const id={
+ "Who can post to Board":"Yang bisa menulis di papan","Keep invitation":"Pertahankan undangan",
+ "Group settings":"Pengaturan grup","Board permissions updated":"Izin papan diperbarui","Search members":"Cari anggota",
+ "Owner":"Pemilik","Invited":"Diundang","Remove member":"Hapus anggota","Cancel invitation":"Batalkan undangan",
+ "They will no longer receive new group messages.":"Orang ini tidak akan menerima pesan grup baru.",
+ "They will no longer be able to join with this invitation.":"Undangan ini tidak bisa digunakan lagi untuk bergabung.",
+ "All your eligible contacts are already here.":"Semua kontak yang bisa diundang sudah ada di sini.",
+ "Invitation sent":"Undangan terkirim","Member list updated":"Daftar anggota diperbarui",
+ "member":"anggota","members":"anggota","invited":"diundang","Members":"Anggota","Group preferences":"Preferensi grup",
+ "Safety":"Keamanan","This group is full.":"Grup ini penuh.","Loading members…":"Memuat anggota…",
+ "Finish sending or recording first.":"Selesaikan pengiriman atau rekaman dulu.","people":"orang",
+ "Group changed. Refresh and try again.":"Grup berubah. Muat ulang dan coba lagi.",
  "Select multiple":"Pilih beberapa","Select up to 20 messages":"Pilih hingga 20 pesan","Some messages could not be updated.":"Beberapa pesan tidak dapat diperbarui.",
  "Match chat":"Obrolan permainan","Also appears in your chat":"Juga muncul di obrolan Anda","Message your teammate":"Kirim pesan ke teman bermain",
  "Auto-save to phone":"Simpan otomatis ke ponsel","Photos and videos":"Foto dan video","Documents":"Dokumen",
