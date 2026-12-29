@@ -6,6 +6,12 @@ A messenger for the web and Android. Write a message offline, schedule a time ca
 
 [**Open the web app**](https://heshlynk.heshlynk.workers.dev/) · [Android build](android/README.md) · [Technical guide](GUIDE.md) · [Domain migration](MIGRATION.md)
 
+## v76 · Sign-up and everyday chat
+
+Create an account in two steps. Preview your display name and username, then set your password and enter the emailed code. Going back to edit your profile keeps your entries in the current form. Public sign-up still requires working email delivery.
+
+Direct chats and groups check a shared on-device phrase list before loading a translation model. It covers English, Indonesian, Hindi (including Roman Hindi), German and Spanish. Exact spellings take priority, followed by shortened repeats and then a single edit in a longer word. Ambiguous matches and unlisted one- or two-word messages stay unchanged. Longer messages still use the selected on-device translator. No APK rebuild or database changes are required.
+
 ## v75 · Group settings
 
 Tap the gear or the group name to see members, pending invitations and the group rules. Search by name or @handle. Owners can invite contacts, cancel invitations, remove members, set a timer for new messages and choose who can add to the Class Board. Auto translate applies to this group on your device.

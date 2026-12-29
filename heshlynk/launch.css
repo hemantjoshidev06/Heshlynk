@@ -307,3 +307,81 @@ html:root:is([data-mode=system],[data-mode=night]){
   & #modal.groupView #content .groupHeading{gap:1px}
  }
 }
+
+/* Registration keeps one form so autofill, Google and email challenges
+   use the same native inputs as sign-in. */
+#accountFields:not([hidden]){display:contents}
+html:root #gate.joining{
+ & .entryForm{padding-block:clamp(20px,3.8vh,38px) max(18px,env(safe-area-inset-bottom))}
+ & .login{width:100%;max-width:414px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+ & .login>*{grid-column:1/-1;min-width:0}
+ & .login #interfaceLanguage{grid-column:2;grid-row:1;width:auto;max-width:128px;margin:0;min-height:38px;padding:6px 9px;background:var(--surface);font-size:.81rem}
+ & #joinProgress{grid-column:1;grid-row:1;display:flex;align-items:center;gap:8px;min-height:42px;padding-right:12px}
+ & .joinStep{display:flex;align-items:center;gap:6px;color:var(--mute);font-size:.82rem;font-weight:600}
+ & .joinStep b{display:grid;place-items:center;border:1px solid var(--line);border-radius:50%;width:23px;height:23px;background:var(--surface);font-size:.76rem}
+ & .joinStep[aria-current]{color:var(--accent)}
+ & .joinStep[aria-current] b{background:var(--accent);border-color:transparent;color:var(--card)}
+ & #joinProgress i{width:22px;height:2px;background:var(--line);border-radius:2px;flex-shrink:1}
+ & #joinBack{width:38px;height:38px;min-width:38px;padding:0;margin:0;border:1px solid var(--line);border-radius:50%;background:none;color:var(--ink)}
+ & #joinBack svg{width:19px}
+ & .login #title{margin:23px 0 0;font-size:clamp(1.72rem,3vw,2.08rem);outline:none;letter-spacing:-.045em;text-wrap:balance}
+ & .login #hint{margin:7px 0 18px;line-height:1.4;font-size:.93rem}
+ & #auth #signup:not([hidden]){display:block}
+ & .joinPreview{display:flex;align-items:center;gap:15px;padding:16px;border-radius:21px;background:linear-gradient(110deg,var(--tint),color-mix(in srgb,var(--tint) 42%,var(--card)));position:relative;isolation:isolate;overflow:hidden}
+ & .joinPreview:after{content:'';position:absolute;inset:0;background:url('/ribbon.svg') right center / 72% 120% no-repeat;mask-image:linear-gradient(90deg,transparent 52%,#000);opacity:.54;z-index:-1}
+ & #joinAvatar{display:grid;place-items:center;flex:none;width:52px;height:52px;border-radius:50%;background:linear-gradient(125deg,#0b8974,#06554d);color:white;font-size:1.13rem;font-weight:690}
+ & #joinAvatar svg{height:26px;width:26px}
+ & .joinPreview div{display:grid;min-width:0;gap:4px}
+ & .joinPreview :is(strong,span){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ & #joinName{font-size:1.06rem;letter-spacing:-.02em}
+ & #joinHandle{color:var(--accent);font-size:.9rem;line-height:1.35}
+ & .login #auth label{display:block;margin:15px 0 0;font-size:.9rem}
+ & .login #auth input{display:block;width:100%;margin-top:6px;min-height:48px;padding-block:11px;border-radius:14px}
+ & .joinInput{position:relative;display:block}
+ & .joinInput b{position:absolute;left:14px;top:50%;translate:0 -50%;font-weight:600;color:var(--mute)}
+ & .login .joinInput input[name=handle]{padding-left:35px}
+ & .login #auth small{font-size:.81rem;line-height:1.45;color:var(--mute);margin-top:7px}
+ & #joinFormat{display:block}
+ & #auth .joinInvalid{color:light-dark(#a12936,#ffa8ab)!important}
+ & #auth #submit{margin-top:18px;border-radius:15px;min-height:50px;font-size:1rem}
+ & #auth #submit svg{rotate:180deg;width:20px;margin-left:8px}
+ & #joinPrivacy{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px 6px;color:var(--mute);margin-top:14px;font-size:.78rem;line-height:1.55}
+ & #joinPrivacy a{color:var(--accent);text-underline-offset:3px;min-height:0;margin:0;padding:3px 1px}
+ & #joinPrivacy svg{width:14px;height:14px}
+ & #pwHelp{display:flex;align-items:center;flex-wrap:wrap;gap:5px 14px}
+ & #pwHelp span{display:flex;align-items:center;gap:6px}
+ & #pwHelp span:before{content:"";width:8px;height:8px;box-sizing:border-box;border:1.5px solid currentColor;border-radius:50%}
+ & #pwHelp .met{color:var(--accent)}
+ & #pwHelp .met:before{width:11px;height:6px;rotate:-45deg;border-width:0 0 2px 2px;border-radius:0}
+ & #joinPaused{padding:10px 12px;background:var(--surface);font-size:.86rem;line-height:1.45;color:var(--ink);border-left:3px solid var(--accent);margin:0 0 14px;border-radius:4px 12px 12px 4px}
+ & #verifySignup{display:flex;flex-wrap:wrap;gap:0 8px}
+ & #verifySignup input{letter-spacing:.12em;font-variant-numeric:tabular-nums}
+ & #verifySignup #getCode{margin:0;background:var(--tint);border-radius:14px;color:var(--accent);padding:0 13px;min-height:48px}
+ & #codeHint{width:100%}
+ & .switch{margin-top:12px;padding-top:6px}
+ & #install{margin-top:4px}
+ & footer{padding-top:10px}
+ & [hidden]{display:none!important}
+}
+html:root #gate.joining.securing .login #hint{margin-bottom:0}
+html:root #gate.joining.securing #joinPaused{margin:12px 0 0}
+@media(max-width:780px){
+ html:root #gate.joining{
+  & .mast{padding-top:max(16px,var(--phone-top,0px),env(safe-area-inset-top));padding-bottom:40px}
+  & .mast .intro{display:none}
+  & .entryForm{padding-top:20px}
+  & .login{margin-top:0}
+  & .login #title{margin-top:18px}
+ }
+}
+@media(max-width:420px){
+ html:root #gate.joining #joinProgress{gap:6px}
+ html:root #gate.joining #joinProgress i{width:15px}
+ html:root #gate.joining.securing .joinStep:not([aria-current]){font-size:0;gap:0}
+}
+@media(max-width:375px){
+ html:root #gate.joining #joinProgress .joinStep:not([aria-current]){font-size:0;gap:0}
+ html:root #gate.joining .login #interfaceLanguage{max-width:107px;padding-inline:6px}
+ html:root #gate.joining.securing #joinProgress .joinStep:not([aria-current]),html:root #gate.joining.securing #joinProgress i{display:none}
+ html:root #gate.joining .joinStep{white-space:nowrap}
+}

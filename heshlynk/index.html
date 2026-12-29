@@ -21,22 +21,33 @@
 <div class="entryForm">
 <section class="login">
 <select id="interfaceLanguage" aria-label="App language"><option value="en">English</option><option value="id">Bahasa Indonesia</option></select>
-<h1 id="title">Sign in</h1>
+<div id="joinProgress" hidden>
+<button type="button" id="joinBack" class="plain" data-i="back" aria-label="Back" hidden></button>
+<span class="joinStep"><b>1</b> Profile</span><i></i><span class="joinStep"><b>2</b> Security</span>
+</div>
+<h1 id="title" tabindex="-1">Sign in</h1>
 <p id="hint">Welcome back to Heshlynk.</p>
 <p hidden id="pendingInvite"></p>
+<p id="joinPaused" role="status" hidden>New sign-ups are paused until email verification is available.</p>
 <form id="auth">
 <div id="signup" hidden>
-<a href="/privacy.html">Privacy notice · Draft</a>
-<label>Display name<input name="name" maxlength="48" autocomplete="name" placeholder="Your name"></label>
-<label>Username<input name="handle" maxlength="24" autocomplete="username" pattern="[a-z][a-z0-9_]{2,23}" placeholder="alex_23"></label>
+<div class="joinPreview" aria-hidden="true">
+<span id="joinAvatar"><i data-i="profile"></i></span><div><strong id="joinName" dir="auto">Your name</strong><span id="joinHandle">@username</span></div>
 </div>
+<label>Display name<input name="name" maxlength="48" autocomplete="name" placeholder="Your name"></label>
+<label>Username<span class="joinInput"><b aria-hidden="true">@</b><input name="handle" maxlength="24" autocomplete="username" pattern="[a-z][a-z0-9_]{2,23}" autocapitalize="none" spellcheck="false" placeholder="alex_23" aria-describedby="joinFormat"></span></label>
+<small id="joinFormat">Start with a letter. Use 3–24 lowercase letters, numbers or underscores.</small>
+</div>
+<div id="accountFields">
 <label><span id="addressLabel">Email or username</span><input name="email" type="text" required autocapitalize="none" spellcheck="false" autocomplete="username" placeholder="you@example.com or @username" maxlength="254"></label>
-<div hidden id="verifySignup"><label hidden id="challengeAddress">Account email<input type="email" name="challengeEmail" autocomplete="email" disabled></label><label>Email code<input name="otp" inputmode="numeric" maxlength="8" autocomplete="one-time-code"></label><button type="button" class="plain" id="getCode">Send code</button></div>
+<div hidden id="verifySignup"><label hidden id="challengeAddress">Account email<input type="email" name="challengeEmail" autocomplete="email" disabled></label><label>Email code<input name="otp" inputmode="numeric" maxlength="8" autocomplete="one-time-code"></label><button type="button" class="plain" id="getCode">Send code</button><small id="codeHint" role="status" hidden></small></div>
 <label>Password<span class="password"><input name="password" id="pass" type="password" required minlength="12" maxlength="160" autocomplete="current-password" placeholder="Enter your password"><button type="button" id="reveal" title="Show password" data-i="eye"></button></span></label>
 <label id="repeatLabel" hidden>Confirm password<input id="repeatPassword" type="password" autocomplete="new-password" maxlength="160" placeholder="Enter it again" disabled></label>
-<small id="pwHelp" hidden>Use at least 12 characters. Keep your password safe. Set up a recovery key after joining. Your activity is hidden by default.</small>
+<small id="pwHelp" aria-live="polite" hidden><span id="passwordLength">12+ characters</span><span id="passwordMatch">Matching passwords</span></small>
+</div>
 <p role="alert" id="authError"></p>
 <button class="primary wide" id="submit">Sign in</button>
+<div id="joinPrivacy" hidden><i data-i="lock"></i><span>Your activity is hidden by default.</span><a href="/privacy.html">Privacy notice · Draft</a></div>
 </form>
 <button class="plain" id="forgot">Forgot password?</button>
 <div id="google" hidden><div class="or">or</div><a href="/google" class="outline wide">Continue with Google</a></div>

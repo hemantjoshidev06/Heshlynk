@@ -11,7 +11,7 @@ import {portrait,chatPhoto} from './portrait.js';
 import {phraseEngine} from './phrases.js';
 import {installed,install,downloadSize,stopModel,library} from './language-packs.js';
 import {savedTranslationPrefs,translationQueue,translationView,readingKey,draftTranslations,fastPhrase,unavailableText} from './chat-translation.js';
-import {translator,languages,validPair,originalText} from './translation.js';
+import {translator,languages,validPair,originalText,reviewMessage} from './translation.js';
 import {t,language,languagePicker,localizePage} from './i18n.js';
 import {linked,player,stopVoice,photoType,originalPhoto,reactionPicker} from './media.js';
 import {forwardPacket,forwardable,copyText,messageStatus,outbox,capsuleDate,anniversaries,draftBook} from './delivery.js';
@@ -113,11 +113,13 @@ const nativeChannels=nativeAndroid&&Number(navigator.userAgent.match(/HeshlynkBu
 const saveOnPhone=nativeAndroid?androidFiles(toast):null;
 const copyToPhone=autoExports(local);
 let deviceExports={};
-const translations=translationQueue(()=>translator({native:()=>saveOnPhone?.translate,installed,fallback:phraseEngine,cancel:stopModel}));
+const translations=translationQueue(()=>translator({chat:true,native:()=>saveOnPhone?.translate,installed,fallback:phraseEngine,cancel:stopModel}));
 const draftTranslation=draftTranslations({queue:translations,installed,translator});
 function prepareText(scope,input){
  const text=input.value.trim(),owner=user?.id;
- draftTranslation.prepare(scope,text,activePair(scope),()=>ready&&!locking&&!document.hidden&&
+ const pair=activePair(scope);
+ if(reviewMessage(text,pair))return draftTranslation.clear();
+ draftTranslation.prepare(scope,text,pair,()=>ready&&!locking&&!document.hidden&&
   user?.id===owner&&input.isConnected&&input.value.trim()===text);
 }
 let languageChoices;
@@ -131,7 +133,7 @@ async function translated(data,max,scope,live){
  const {original,from,to,...plain}=data;
  if(!pair)return plain;
  try{
-  const quick=await fastPhrase(plain.text,pair,translator);
+  const quick=reviewMessage(plain.text,pair)||await fastPhrase(plain.text,pair,translator);
   if(quick)draftTranslation.clear();
   const prepared=quick||await draftTranslation.take(scope,plain.text,pair);
   if(!live()||locking||!ready)return null;
@@ -442,13 +444,13 @@ function appearance(){
  else delete root.dataset.byteColor;
  main.dataset.wall=p.wall||'plain';main.dataset.font=p.font||'medium';
 }
-let mailEnabled=false;
+let mailEnabled=false,joinStep=0,configReady=false;
 const aliasProof=async(handle,password)=>(await credentials('@'+handle,password)).proof;
 async function sendCode(email,signup,button,login=false){
  button.disabled=true;
  try{
   await api('mailCode',{email,signup,login});
-  toast('Check your inbox for a code valid for 10 minutes.');
+  if(!signup)toast('Check your inbox for a code valid for 10 minutes.');
  }finally{button.disabled=false}
 }
 function loginCode(show){
@@ -460,9 +462,19 @@ function loginCode(show){
 $('getCode').onclick=()=>{
  const form=$('auth').elements;
  const address=(form.challengeEmail.disabled?form.email:form.challengeEmail).value.trim().toLowerCase();
- sendCode(address,authMode,$('getCode'),!authMode).catch(e=>$('authError').textContent=e.message);
+ if(authMode&&!form.email.reportValidity())return;
+ $('authError').textContent='';
+ sendCode(address,authMode,$('getCode'),!authMode).then(()=>{
+  if(!authMode||joinStep!==2||form.email.value.trim().toLowerCase()!==address)return;
+  $('getCode').textContent=t('Resend code');
+  $('codeHint').hidden=false;$('codeHint').textContent=t('Check your inbox. Your code expires in 10 minutes.');
+  form.otp.focus();
+ }).catch(e=>$('authError').textContent=e.message);
 };
-$('auth').elements.email.addEventListener('input',()=>{if(!authMode)loginCode(false)});
+$('auth').elements.email.addEventListener('input',()=>{
+ if(!authMode)return loginCode(false);
+ $('auth').elements.otp.value='';$('getCode').textContent=t('Send code');$('codeHint').hidden=true;
+});
 function recoverySettings(){
  const current=field('Current password','','password');
  current.controlEl.autocomplete='current-password';
@@ -515,30 +527,93 @@ window.addEventListener('hashchange',()=>{
  invited=parseInvite(location.hash);showInvite();
  if(ready)renderList();
 });
+function joinPreview(){
+ const fields=$('auth').elements,name=fields.name.value.trim(),handle=fields.handle.value;
+ const avatar=$('joinAvatar');
+ $('joinName').textContent=name||handle||t('Your name');
+ $('joinHandle').textContent='@'+(handle||'username');
+ avatar.replaceChildren();
+ if(name||handle)avatar.textContent=initials(name||handle);
+ else icon(avatar,'profile');
+ $('joinFormat').classList.toggle('joinInvalid',!!handle&&!fields.handle.validity.valid);
+}
+function passwordFeedback(){
+ const value=$('pass').value,repeat=$('repeatPassword').value,match=repeat===value&&!!value;
+ $('passwordLength').classList.toggle('met',value.length>=12);
+ $('passwordMatch').classList.toggle('met',match);
+ $('passwordMatch').classList.toggle('joinInvalid',!!repeat&&!match);
+ $('passwordMatch').textContent=t(match?'Passwords match':repeat?'Passwords differ':'Matching passwords');
+}
+function joinMail(){
+ const verify=authMode&&mailEnabled;
+ $('verifySignup').hidden=!verify;
+ const code=$('auth').elements.otp;
+ code.required=verify&&joinStep===2;
+ if(code.required)code.pattern='[0-9]{8}';else code.removeAttribute('pattern');
+ $('joinPaused').hidden=!(authMode&&configReady&&!mailEnabled&&location.protocol==='https:'&&!['localhost','127.0.0.1','[::1]'].includes(location.hostname));
+}
+function joinSubmit(){
+ $('submit').textContent=t(joinStep===1?'Continue':authMode?'Create account':'Sign in');
+ if(joinStep===1){const next=el('i');icon(next,'back');$('submit').append(next)}
+}
+function joinPage(step){
+ joinStep=step;
+ const profile=step===1,security=step===2,form=$('auth').elements;
+ $('gate').classList.toggle('joining',!!step);
+ $('interfaceLanguage').querySelector('[value=id]').textContent=step?'Indonesia':'Bahasa Indonesia';
+ $('gate').classList.toggle('securing',security);
+ $('joinProgress').hidden=$('joinPrivacy').hidden=!step;
+ $('joinBack').hidden=!security;
+ $('joinProgress').querySelectorAll('.joinStep').forEach((item,i)=>{
+  if(i+1===step)item.setAttribute('aria-current','step');else item.removeAttribute('aria-current');
+ });
+ $('signup').hidden=!profile;$('accountFields').hidden=profile;
+ form.email.disabled=$('pass').disabled=profile;
+ form.otp.disabled=profile;
+ $('repeatLabel').hidden=$('repeatPassword').disabled=$('pwHelp').hidden=!security;
+ $('repeatPassword').required=security;
+ $('authError').textContent='';
+ $('title').textContent=t(profile?'Create account':security?'Secure your account':'Sign in');
+ joinSubmit();
+ $('hint').textContent=profile?t('Friends can find you by your username.'):security?t('After joining, save a recovery key in Settings.'):google?t('Your password unlocks your encrypted history.'):t('Welcome back to Heshlynk.');
+ joinMail();joinPreview();passwordFeedback();
+ $('gate').scrollTop=0;
+ if(step){$('title').focus({preventScroll:true});reveal(profile?$('signup'):$('accountFields'),'panel',profile?-1:1)}
+}
+$('auth').elements.handle.oninput=e=>{
+ const field=e.currentTarget,pos=field.selectionStart;
+ const clean=field.value.replace(/^@/,'').replace(/[A-Z]/g,c=>c.toLowerCase());
+ if(clean!==field.value){
+  const cursor=Math.max(0,pos+clean.length-field.value.length);
+  field.value=clean;field.setSelectionRange(cursor,cursor);
+ }
+ joinPreview();
+};
+$('auth').elements.name.oninput=joinPreview;
+for(const field of [$('pass'),$('repeatPassword')])field.addEventListener('input',passwordFeedback);
+$('joinBack').onclick=()=>{if(!$('submit').disabled)joinPage(1)};
 function auth(create){
- $('repeatLabel').hidden=$('repeatPassword').disabled=!create;
- $('repeatPassword').required=create;
  $('repeatPassword').value='';
+ $('pass').type=$('repeatPassword').type='password';
+ $('reveal').title=t('Show password');$('reveal').setAttribute('aria-label',t('Show password'));
+ $('codeHint').hidden=true;$('getCode').textContent=t('Send code');
+ $('auth').elements.email.autocomplete=create?'email':'username';
  $('addressLabel').textContent=create?t('Email address'):t('Email or username');
  $('auth').elements.email.type=create?'email':'text';
  $('auth').elements.email.placeholder=create?'you@example.com':'you@example.com or @username';
  $('forgot').hidden=create||google;
- loginCode(false);$('verifySignup').hidden=!(create&&mailEnabled);
- authMode=create;
- $('title').textContent=$('submit').textContent=create?t('Create account'):t('Sign in');
- $('hint').textContent=google?t('Your password unlocks your encrypted history.'):create?t('Friends can find you by your username.'):t('Welcome back to Heshlynk.');
- $('signup').hidden=$('pwHelp').hidden=!create;
+ loginCode(false);authMode=create;
  $('auth').elements.handle.required=create;
  $('auth').elements.handle.disabled=!create;
  $('ask').textContent=create?t('Already a member?'):t('New to Heshlynk?');
  $('switch').textContent=create?t('Sign in'):t('Create account');
  $('pass').autocomplete=create?'new-password':'current-password';
  $('pass').placeholder=create?'At least 12 characters':'Enter your password';
- $('authError').textContent='';
+ joinPage(create?1:0);
 }
 $('reveal').onclick=()=>{
  const visible=$('pass').type==='text';
- $('pass').type=visible?'password':'text';$('repeatPassword').type=$('pass').type;$('reveal').title=visible?'Show password':'Hide password';$('reveal').setAttribute('aria-label',$('reveal').title);
+ $('pass').type=visible?'password':'text';$('repeatPassword').type=$('pass').type;$('reveal').title=t(visible?'Show password':'Hide password');$('reveal').setAttribute('aria-label',$('reveal').title);
 };
 $('switch').onclick=()=>{if(google){location.replace('/');return}auth(!authMode)};
 $('privacy').onclick=()=>open('Privacy',el('p','',t('Message text, file contents and call signaling are encrypted in your browser. Compare contact codes by another trusted method before sharing anything sensitive.')),
@@ -546,7 +621,10 @@ $('privacy').onclick=()=>open('Privacy',el('p','',t('Message text, file contents
  el('p','',t('Text stays until deleted or set to expire. Files stay on the first receiving device after download. Unsaved files expire from the relay after three days. Clearing browser storage removes local copies.')),
  el('p','',t('Never reuse a password. Save a recovery key in Settings → Security. This app has not had an independent security audit.')));
 $('auth').onsubmit=async e=>{
- e.preventDefault();const data=Object.fromEntries(new FormData(e.target));
+ e.preventDefault();
+ if($('submit').disabled)return;
+ if(authMode&&joinStep===1)return joinPage(2);
+ const data=Object.fromEntries(new FormData(e.target));
  const email=data.email.trim().toLowerCase(),password=data.password;
  if(authMode&&$('repeatPassword').value!==password){
   $('authError').textContent=t('Passwords don’t match. Check the second entry.');
@@ -567,9 +645,10 @@ $('auth').onsubmit=async e=>{
   if(authMode)auth(false);
  }catch(e){
   if(e.stepUp&&!authMode){loginCode(true);($('challengeAddress').hidden?$('getCode'):$('auth').elements.challengeEmail).focus()}
+  if(authMode&&e.message.includes('username'))joinPage(1);
   $('authError').textContent=e.message;
  }
- finally{$('submit').disabled=$('switch').disabled=false;$('submit').removeAttribute('aria-busy');$('submit').textContent=authMode?t('Create account'):t('Sign in')}
+ finally{$('submit').disabled=$('switch').disabled=false;$('submit').removeAttribute('aria-busy');joinSubmit()}
 };
 async function reset(){
  draftTranslation.clear();
@@ -838,12 +917,12 @@ async function init(){
  const authResult=new URLSearchParams(location.search).get('auth');
  if(authResult)history.replaceState({},'','/');
  if(authResult==='google'){
-  const x=await api('googleInfo',{google:true});google=true;mailEnabled=x.mail;
+  const x=await api('googleInfo',{google:true});google=true;mailEnabled=x.mail;configReady=true;
   $('auth').elements.email.value=x.email;$('auth').elements.email.readOnly=true;
   auth(!x.exists);$('ask').hidden=true;$('switch').textContent=t('Cancel Google sign-in');
  }else{
   if(authResult)$('authError').textContent=t('Google sign-in unavailable.');
-  const config=await api('config');mailEnabled=config.mail;$('google').hidden=nativeAndroid||!config.google;$('verifySignup').hidden=!(authMode&&mailEnabled);
+  const config=await api('config');mailEnabled=config.mail;configReady=true;$('google').hidden=nativeAndroid||!config.google;if(authMode)joinMail();
  }
 }
 let installPrompt;
@@ -3569,7 +3648,7 @@ function goBack(){
  else if(peer)choose(null);
  else if($('filter').value)clearSearch();
  else if(tab||page)pages(0);
- else if(authMode)auth(false);
+ else if(authMode&&!$('submit').disabled){if(joinStep===2)joinPage(1);else if(google)location.replace('/');else auth(false)}
  else if(phone.active)phone.expand();
 }
 if(nativeAndroid)window.heshlynkBack=()=>{

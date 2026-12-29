@@ -1,12 +1,41 @@
 import {subjectPhrase,keepMeaning} from './agreement.js';
-import {conversational,everydayText,chatWording} from './phrases.js';
+import {conversational,everydayText,chatWording,slangText,phraseEngine} from './phrases.js';
 // Text is translated before sealing. This module has no transport to a server.
 export const languages=Object.freeze({hi:'हिन्दी',en:'English',id:'Bahasa Indonesia',de:'Deutsch',es:'Español',ne:'नेपाली'});
 const probes={hi:'नमस्ते',en:'Hello',id:'Halo',de:'Hallo',es:'Hola',ne:'नमस्ते'};
 export function validPair(p){
  return !!p&&Object.hasOwn(languages,p.from)&&Object.hasOwn(languages,p.to)&&p.from!==p.to;
 }
-export function translator({native=()=>null,browser=()=>globalThis.Translator,installed,fallback,cancel}={}){
+// A chat can decide locally before starting any model. Keep the lower-level
+// converter available for engine probes and non-chat translation work.
+const dictionaries=new Map();
+export function reviewMessage(text,p,keepShort=true){
+ if(!validPair(p)||typeof text!=='string'||!text.trim()||/[⟦⟧]/u.test(text))return null;
+ const saved=[];
+ const masked=text.replace(protectedText,value=>'⟦'+(saved.push(value)-1)+'⟧');
+ const before=masked.match(/^(?:\s|⟦\d+⟧)*/u)[0],after=masked.match(/(?:\s|⟦\d+⟧)*$/u)[0];
+ const body=masked.slice(before.length,masked.length-after.length);
+ let out=slangText(body,p.from,p.to);
+ if(!out){
+  if(!keepShort)return null;
+  const words=body.match(/[\p{L}\p{M}]+(?:['’\-][\p{L}\p{M}]+)*/gu);
+  if(!words)return {text};
+  if(words.length>2)return null;
+  // No guessing short names, links, part numbers or incomplete phrases.
+  if(!/^[¿¡]?[\p{L}\p{M} ’'\t-]+[.!?…।]*$/u.test(body))return {text};
+  const natural=conversational(body,p.from);
+  out=subjectPhrase(natural,p.from,p.to)??everydayText(natural,p.from,p.to);
+  if(!out){
+   const key=p.from+'-'+p.to;
+   if(!dictionaries.has(key))dictionaries.set(key,phraseEngine(p));
+   try{out=dictionaries.get(key).translate(body)}catch{return {text}}
+  }
+  if(p.style!=='standard')out=chatWording(out,p.to);
+ }
+ const result=(before+out+after).replace(/⟦(\d+)⟧/g,(_,n)=>saved[n]);
+ return result===text?{text}:{text:result,original:text,from:p.from,to:p.to};
+}
+export function translator({chat=false,native=()=>null,browser=()=>globalThis.Translator,installed,fallback,cancel}={}){
  let session,pair,generation=0;
  function close(){generation++;session?.destroy?.();session=null;pair=null}
  async function prepare(p,skipNative=false,retryBrowser=true){
@@ -60,6 +89,8 @@ export function translator({native=()=>null,browser=()=>globalThis.Translator,in
   const original=value.text;
   const {original:old,from,to,...base}=value;
   if(!validPair(p)||!original?.trim())return base;
+  const reviewed=reviewMessage(original,p,chat);
+  if(reviewed)return {...base,...reviewed};
   let engine=await prepare(p);
   const casual=p.style!=='standard';
   const common=casual&&engine.local&&fallback?.(p);
@@ -110,7 +141,7 @@ export function translator({native=()=>null,browser=()=>globalThis.Translator,in
   },!engine.limited);
   return text===original?base:{...base,text,original,from:p.from,to:p.to};
  }
- return {check,convert,close,cancel};
+ return {check,convert,close,cancel,chat};
 }
 export function originalText(data){
  return validPair(data)&&typeof data.original==='string'&&data.original.length<=10000?data.original:'';

@@ -243,6 +243,8 @@ export function phraseEngine({from,to}){
   return out[0].toUpperCase()+out.slice(1);
  }
  return {limited:true,translate(text){
+  const reviewed=slangText(text,from,to);
+  if(reviewed)return reviewed;
   if(/\d/.test(text.replace(/⟦\d+⟧/gu,''))){
    const plain=text.replace(/[?!.]+$/,'');
    const out=lookup(plain);
@@ -393,4 +395,84 @@ export function chatWording(text,lang){
   return 'Tolong beri tahu ⟦0⟧ untuk cek link ⟦1⟧ sebelum kelas'+marks;
  const value=chatForms.get(lang)?.get(line);
  return value?value+marks:text;
+}
+
+// Whole-message chat vocabulary. The first form is the output. Additional
+// spellings (including Roman Hindi) are input aliases, never substitutions
+// inside a sentence. Columns follow en, id, hi, de, es.
+const slang=[
+ ['You can do it|you got this|you’ve got this','Semangat|semangat ya','तुमसे हो जाएगा|tumse ho jayega|tum kar sakte ho|tum kar sakti ho|हिम्मत रखो|himmat rakho','Du schaffst das|du packst das','Tú puedes|tu puedes|ánimo|animo'],
+ ['Awesome|amazing|so cool','Mantap|mantul|keren|keren banget','कमाल है|kamal hai|kamaal hai|mast|मस्त|badhiya|badiya|बढ़िया','Super|mega|klasse','Genial|qué guay|que guay|buenísimo'],
+ ['Ex-partner','Mantan','एक्स पार्टनर|ex partner','Ex-Partner','Expareja'],
+ ['Take it easy|relax|chill','Santai|santai aja|santuy','आराम से|aaram se|aram se','Ganz entspannt|bleib locker','Con calma|tranqui'],
+ ["No worries|no problem|it's okay|it's ok|no prob","Gapapa|gpp|nggak apa-apa|gak apa-apa|ga apa apa|nggak papa|gak papa|ga papa|gapapa kok",'कोई बात नहीं|koi baat nahi|koi bat nahi|koi baat nhi|koi baat nahin|koi baat nai','Kein Problem|kein Ding','No pasa nada|sin problema'],
+ ["I'm on my way|on my way|omw|otw",'Lagi di jalan|otw|aku lagi di jalan|dalam perjalanan','रास्ते में हूँ|raste mein hu|raaste mein hoon|raste me hu|raaste mein hu|otw','Bin unterwegs|ich bin unterwegs','Ya voy|voy de camino|en camino'],
+ ['Haha|hahaha|lol','Wkwk|wkwkwk|wkwkwkwk|haha|hahaha','हाहा|haha|hahaha|हाहाहा','Haha|hahaha|lol','Jaja|jajaja|jajajaja'],
+ ['Good luck','Semoga berhasil|sukses ya','ऑल द बेस्ट|all the best|शुभकामनाएँ','Viel Glück|viel glueck','Suerte|mucha suerte'],
+ ['Thanks|thx|ty','Makasih|makasih ya|makasi|trims','शुक्रिया|shukriya|shukria','Danke|dank dir','Gracias'],
+ ['Sure|of course','Tentu|boleh|boleh banget','बिलकुल|बिल्कुल|bilkul|zaroor|ज़रूर','Klar|na klar','Claro|por supuesto'],
+ ['Okay|ok|alright','Oke|oke deh|ok','ठीक है|theek hai|thik hai|thik h|theek h|theek|ठीक','Okay|ok|alles klar','Vale|de acuerdo|ok'],
+ ['Really|for real','Serius|beneran|masa sih','सच में|sach mein|sach me|sach mai','Echt|wirklich','En serio|de verdad'],
+ ['Wait a sec|one sec|hold on','Bentar|sebentar|bentar ya','एक सेकंड रुको|ek second|ek sec|ruko|रुको','Warte kurz|moment mal','Un segundo|espera'],
+ ['See you later|see ya|cya','Sampai nanti|sampai jumpa','बाद में मिलते हैं|baad mein milte hain|baad me milte hain','Bis später|bis spaeter','Hasta luego|nos vemos luego'],
+ ["Let's go|lets go",'Ayo|yuk|gas yuk','चलो|chalo|chalo na','Los geht’s|auf geht’s','Vamos|vámonos'],
+ ['Sorry|my bad','Maaf|maaf ya','सॉरी|sorry|maaf karna|माफ़ करना','Tut mir leid|sorry','Perdón|perdon|lo siento'],
+ ['Nice work|well done','Kerja bagus|hebat','शाबाश|shabash|shaabaash','Gut gemacht','Bien hecho'],
+ ["Don't worry|dont worry",'Jangan khawatir|tenang aja','चिंता मत करो|chinta mat karo|tension mat lo','Mach dir keine Sorgen','No te preocupes'],
+ ["I don't know|idk",'Nggak tahu|gak tau|gatau|nggak tau|nggak tahu deh','मुझे नहीं पता|pata nahi|pata nhi|pta nhi|पता नहीं','Keine Ahnung|weiß nicht|weiss nicht','No sé|no se'],
+ ['Exactly','Betul|bener banget','बिलकुल सही|bilkul sahi','Genau','Exacto'],
+ ['How’s it going|sup','Gimana kabarnya|gimana kabar','क्या हाल है|kya haal hai|kya haal|kya hal hai','Wie läuft’s|wie geht’s','Qué tal|que tal'],
+ ['Not yet','Belum|belum nih','अभी नहीं|abhi nahi|abhi nhi','Noch nicht','Todavía no|aún no'],
+ ['Take care','Jaga diri|jaga diri ya','अपना ख्याल रखना|apna khayal rakhna|apna khyal rakhna','Pass auf dich auf','Cuídate|cuidate'],
+ ['Talk later|ttyl','Ngobrol nanti|nanti ngobrol','बाद में बात करते हैं|baad me baat karte hain','Bis nachher','Hablamos luego'],
+ ['All good','Aman|semua baik','सब ठीक है|sab theek hai|sab thik hai','Alles gut','Todo bien']
+];
+const chatKey=s=>s.normalize('NFC').toLowerCase().replaceAll('’',"'").replace(/\s+/gu,' ').trim();
+const shorten=s=>s.replace(/([a-zäöüßáéíóúñ])\1+/gu,'$1');
+const indexes=new Map();
+function slangIndex(lang){
+ if(indexes.has(lang))return indexes.get(lang);
+ const col=columns.indexOf(lang),exact=new Map(),variants=[];
+ for(const row of slang){
+  for(const alias of row[col].split('|')){
+   const key=chatKey(alias);
+   exact.set(key,exact.has(key)&&exact.get(key)!==row?null:row);
+   variants.push({row,words:shorten(key).split(' ')});
+  }
+ }
+ const index={exact,variants};indexes.set(lang,index);return index;
+}
+// One insertion, deletion, substitution or neighboring transposition. Never
+// correct short tokens, join words, remove accents or change two words.
+function oneEdit(a,b){
+ if(b.length<6||a.length<5||Math.abs(a.length-b.length)>1)return false;
+ let i=0;
+ while(i<a.length&&a[i]===b[i])i++;
+ if(a.length!==b.length)return a.slice(i+Number(a.length>b.length))===b.slice(i+Number(b.length>a.length));
+ return a.slice(i+1)===b.slice(i+1)||
+  a[i]===b[i+1]&&a[i+1]===b[i]&&a.slice(i+2)===b.slice(i+2);
+}
+function matchSlang(key,lang){
+ const {exact,variants}=slangIndex(lang);
+ if(exact.has(key))return exact.get(key);
+ const words=shorten(key).split(' ');
+ const folded=new Set(),matches=new Set();
+ for(const candidate of variants){
+  if(words.length!==candidate.words.length)continue;
+  let edits=0;
+  if(words.every((word,i)=>word===candidate.words[i]||++edits===1&&oneEdit(word,candidate.words[i]))){
+   (edits?matches:folded).add(candidate.row);
+  }
+ }
+ const best=folded.size?folded:matches;
+ return best.size===1?best.values().next().value:null;
+}
+export function slangText(input,from,to){
+ if(!input||input.length>96||from===to||![from,to].every(lang=>columns.slice(0,5).includes(lang)))return;
+ const part=input.match(/^([¿¡]?)([\p{L}\p{M}]+(?:[ ’'\t-]+[\p{L}\p{M}]+)*)([?!.।…]*)$/u);
+ if(!part)return;
+ const key=chatKey(part[2]),row=matchSlang(key,from);
+ if(!row)return;
+ const value=row[columns.indexOf(to)].split('|')[0];
+ return (to==='es'?part[1]:'')+value+part[3];
 }

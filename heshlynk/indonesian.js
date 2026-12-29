@@ -1,5 +1,12 @@
 // UI copy only. Never apply the catalogue to user messages or contact names.
 export const id={
+ "Secure your account":"Amankan akunmu","After joining, save a recovery key in Settings.":"Setelah bergabung, simpan kunci pemulihan di Pengaturan.",
+ "12+ characters":"Minimal 12 karakter","Passwords match":"Kata sandi cocok","Matching passwords":"Kata sandi sama","Passwords differ":"Kata sandi berbeda",
+ "Your activity is hidden by default.":"Aktivitasmu disembunyikan secara bawaan.",
+ "Start with a letter. Use 3–24 lowercase letters, numbers or underscores.":"Awali dengan huruf. Gunakan 3–24 huruf kecil, angka, atau garis bawah.",
+ "New sign-ups are paused until email verification is available.":"Pendaftaran dijeda hingga verifikasi email tersedia.",
+ "Check your inbox. Your code expires in 10 minutes.":"Cek kotak masuk. Kode berlaku selama 10 menit.",
+ "Resend code":"Kirim ulang kode",
  "Who can post to Board":"Yang bisa menulis di papan","Keep invitation":"Pertahankan undangan",
  "Group settings":"Pengaturan grup","Board permissions updated":"Izin papan diperbarui","Search members":"Cari anggota",
  "Owner":"Pemilik","Invited":"Diundang","Remove member":"Hapus anggota","Cancel invitation":"Batalkan undangan",

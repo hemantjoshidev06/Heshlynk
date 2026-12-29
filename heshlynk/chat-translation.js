@@ -1,4 +1,4 @@
-import {validPair,originalText,languageSample,translationToggle} from './translation.js';
+import {validPair,originalText,languageSample,translationToggle,reviewMessage} from './translation.js';
 import {phraseEngine,conversational} from './phrases.js';
 
 export const unavailableText="Translation isn't available on this device";
@@ -84,8 +84,11 @@ export async function received(data,p,engine,detect){
  if(source&&data.from===p.from)return {text:source};
  const text=source||data.text;
  const from=source?data.from:p.to;
+ const reverse={from,to:p.from,style:p.style,preferDevice:p.preferDevice};
+ const quick=reviewMessage(text,reverse,!!engine.chat);
+ if(quick)return quick.original||source?quick:data;
  if(!source&&await inLanguage(text,p.from,from,detect))return data;
- return engine.convert({text},{from,to:p.from,style:p.style,preferDevice:p.preferDevice});
+ return engine.convert({text},reverse);
 }
 
 // WebMessagePort supports one native job at a time. Start with visible rows,
@@ -182,7 +185,11 @@ export function translationView({log,queue,button,t,notify,paint,display}){
   async function start(){
    if(!live())return;
    try{
-    const value=await queue.request(engine=>received(data,pair,engine),false,live);
+    // A busy or unavailable language model must not block a short message.
+    const source=originalText(data);
+    const quick=reviewMessage(source||data.text,{from:source?data.from:pair.to,to:pair.from,style:pair.style});
+    if(quick&&!quick.original&&!source)return;
+    const value=quick||await queue.request(engine=>received(data,pair,engine),false,live);
     if(!live()||value===data)return;
     cache.set(data,{key,value});
     if(body.nextElementSibling?.classList.contains('translationToggle'))body.nextElementSibling.remove();
@@ -292,6 +299,8 @@ export function draftTranslations({queue,installed,translator,delay=480}){
 // Avoid a cold model start for complete, known chat phrases. Anything with
 // slots, digits or mixed content follows the regular protected-text path.
 export async function fastPhrase(text,pair,translator){
+ const reviewed=reviewMessage(text,pair,false);
+ if(reviewed)return reviewed;
  if(!validPair(pair)||pair.style==='standard'||!text||text.length>96||
     !/^[\p{L}\p{M} ’'¿¡!?।.…-]+$/u.test(text)||!known(text,pair.from,pair.to))return null;
  const engine=translator({browser:()=>null,fallback:phraseEngine});
