@@ -560,16 +560,19 @@ export function groups({live=()=>false,icon,prepareText,clearDraftTranslation,ac
    for(const node of log.querySelectorAll('article'))node.dispose?.();
    expiry.clear();log.replaceChildren();latest=first=0;more=false;refreshing=true;search.refresh(false);
   }
-  async function load(older=false){
-   if(closed||preferences)return;if(fetching){if(older)again='earlier';else if(!again)again=true;return}
-   fetching=true;
-   try{
-    const seenThrough=!older&&latest>seen&&visibleGroupPost(log.lastElementChild,{
+  function readThrough(){
+   return latest>seen&&visibleGroupPost(log.lastElementChild,{
      covered:document.hidden||!document.hasFocus()||!log.isConnected||!log.closest('dialog[open]')||
       !search.bar.hidden||!verify.hidden||document.documentElement.hasAttribute('data-covered')||
       document.querySelector('dialog[open]:not(#modal),#call:not([hidden])'),
      height:log.clientHeight,bottom:log.scrollHeight-log.scrollTop-log.clientHeight,now:Date.now()+clockOffset
     });
+  }
+  async function load(older=false){
+   if(closed||preferences)return;if(fetching){if(older)again='earlier';else if(!again)again=true;return}
+   fetching=true;
+   try{
+    const seenThrough=!older&&readThrough();
     const visible=[...log.querySelectorAll('article[data-letter]')].filter(node=>node.offsetTop+node.offsetHeight>=log.scrollTop).slice(0,80);
     const targets=visible.map(n=>n.post.seq);
     const deliveryFor=visible.filter(n=>n.post.author===me.id&&!n.post.deliveredAt).map(n=>n.post.seq);
@@ -699,7 +702,7 @@ export function groups({live=()=>false,icon,prepareText,clearDraftTranslation,ac
   const refresh=()=>{if(!document.hidden&&navigator.onLine&&log.isConnected){checked=Date.now();load()}};
   window.addEventListener('heshlynk:wake',refresh);
   document.addEventListener('visibilitychange',refresh);
-  const interval=setInterval(()=>{if(!live()||latest>seen&&document.hasFocus()||Date.now()-checked>=180000)refresh()},2000);
+  const interval=setInterval(()=>{if(!closed&&!preferences&&!fetching&&(!live()||readThrough()>seen||Date.now()-checked>=180000))refresh()},2000);
   cleanup(()=>{preferences?.dismiss();clearDraftTranslation?.();closed=true;dirty=true;stopWatching();emojis.close();translatedView.close();files.close();clearInterval(interval);window.removeEventListener('heshlynk:wake',refresh);document.removeEventListener('visibilitychange',refresh);resetLog()});load();
  }
  if(start?.room){

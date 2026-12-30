@@ -54,14 +54,22 @@ async function forwardApi(req,env,u){
  if(req.method!=='POST'||req.headers.get('Content-Type')!=='application/json'||(req.headers.get('Origin')&&req.headers.get('Origin')!==u.origin))return result({error:'Invalid request.'},400);
  if(!env.HESH_GATE||!env.HESH_UPSTREAM?.startsWith('https://'))return waitForService();
  const headers={'Content-Type':'application/json','X-Heshlynk-Service':env.HESH_GATE,'X-Heshlynk-Visitor':req.headers.get('cf-connecting-ip')||'local',Authorization:req.headers.get('Authorization')||''};
+ if(req.headers.get('X-Hesh-Transfer')==='1')headers['X-Hesh-Transfer']='1';
  const r=await fetch(env.HESH_UPSTREAM+'/api',{method:'POST',headers,body:req.body,duplex:'half',signal:req.signal,redirect:'manual'});
  if(!r.headers.get('content-type')?.includes('application/json'))return waitForService();
  return new Response(r.body,{status:r.status,headers:{...security,'Content-Type':'application/json',...(r.headers.get('X-Hesh-Listen')==='1'?{'Content-Encoding':'identity','Cache-Control':'no-store, no-transform'}:{}),...(r.headers.has('Retry-After')?{'Retry-After':r.headers.get('Retry-After')}:{})}});
+}
+async function transferRequest(req,env,headers){
+ const channel=await hash('transfer/'+headers.Authorization);
+ return hub(env.HUB,'transfer:'+channel).fetch('https://hub/transfer',{method:'POST',headers,body:req.body,duplex:'half',signal:req.signal});
 }
 async function accountApi(req,env,ctx,u){
  if(!allows(req,env.HESH_GATE)||u.pathname!=='/api'||req.method!=='POST')return noService();
  const headers=new Headers({'Content-Type':req.headers.get('Content-Type')||'','cf-connecting-ip':req.headers.get('X-Heshlynk-Visitor')||'local',Authorization:req.headers.get('Authorization')||''});
  const url=new URL('/api',env.HESH_SITE);
+ if(env.HUB&&req.headers.get('X-Hesh-Transfer')==='1'&&headers.Authorization){
+  return transferRequest(req,env,headers);
+ }
  const clean=new Request(url,{method:'POST',headers,body:req.body,duplex:'half',signal:req.signal});
  return result(await api(clean,{DB:env.DB,HUB:env.HUB,requireMail:true,BUCKET:connectedFiles(env),AI:env.AI,
   ...Object.fromEntries(Object.entries(env).filter(([name])=>/^(MAIL_|LOGIN_|RECOVERY_|SIGNUP_IP_)/.test(name)&&name!=='MAIL_FROM')),

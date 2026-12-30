@@ -177,7 +177,8 @@ async function wake(db,peer,origin,caller,letter=null,call=null,preview=null,bac
  if(!allowed)return;
  const devices=(await db.prepare('SELECT id,endpoint,alert_hash,via_android FROM devices WHERE owner=? AND expires>? AND endpoint IS NOT NULL ORDER BY active DESC LIMIT 8').bind(peer.id,Date.now()).all()).results;
  if(!devices.length)return;
- const keys=devices.some(d=>d.via_android!==2)?await vapid(db):null;
+ const web=[];
+ let keys,nativeReady=false;
  await Promise.allSettled(devices.map(async d=>{
   if(letter&&d.alert_hash){
    await db.prepare(`INSERT OR IGNORE INTO alert_queue(device,proof,letter,expires,preview)
@@ -187,12 +188,16 @@ async function wake(db,peer,origin,caller,letter=null,call=null,preview=null,bac
   if(d.via_android===2){
    const marker=call?'call:'+call:'message:'+random(12);
    await db.prepare('UPDATE devices SET native_signal=? WHERE id=? AND alert_hash=? AND via_android=2').bind(marker,d.id,d.alert_hash).run();
-   await notifyHub(hubBinding,[peer.id],'n');
+   nativeReady=true;
   }else{
-   const push=signalDevice(db,keys,origin,d.endpoint,letter?86400:55);
-   if(background)background(push);else await push;
+   keys??=vapid(db);
+   const push=keys.then(value=>signalDevice(db,value,origin,d.endpoint,letter?86400:55)).catch(()=>false);
+   if(background)background(push);else web.push(push);
   }
  }));
+ // One account wake, after every Android device has its own queue entry and marker.
+ if(nativeReady)await notifyHub(hubBinding,[peer.id],'n');
+ await Promise.all(web);
 }
 const cookie=(req,name)=>req.headers.get('cookie')?.split(';').map(s=>s.trim()).find(x=>x.startsWith(name+'='))?.split('=')[1];
 async function google(req,env,u){
@@ -213,13 +218,14 @@ async function google(req,env,u){
  return redirect('/?auth=google','oauth='+grant);
 }
 import {instructions} from '../heshlynk/provider.js';
-async function api(req,env,ctx,u){
+async function api(req,env,ctx,u,transferOnly=false){
  const db=env.DB,t=Date.now(),sql=(s,...args)=>args.length?db.prepare(s).bind(...args):db.prepare(s);
  const one=(...a)=>sql(...a).first(),all=async(...a)=>(await sql(...a).all()).results,run=(...a)=>sql(...a).run();
  assert(req.method==='POST'&&req.headers.get('Content-Type')==='application/json'&&(!req.headers.get('Origin')||req.headers.get('Origin')===u.origin||req.headers.get('Origin')===env.FRONTEND_ORIGIN));
  check(Number(req.headers.get('Content-Length'))<9600000,'Upload too large');
  const raw=await req.text();check(raw.length<9600000);
  const q=JSON.parse(raw),op=q.op;
+ if(transferOnly)check(op==='file'||op==='circleFile'||(op==='send'||op==='circleSend')&&!!q.file);
  const verifier=(proof,id)=>offloadVerifier(env.HUB,proof,id);
  let actor='',scheduled=false;
  const tell=(ids,kind='a',close=false)=>{if(env.HUB)defer(notifyHub(env.HUB,ids,kind,close))};
@@ -473,7 +479,7 @@ async function api(req,env,ctx,u){
      AND s.blocked=0 AND b.blocked=0 AND s.muted=0)
     AND EXISTS(SELECT 1 FROM devices WHERE id=? AND alert_hash=? AND via_android=2) RETURNING id,caller`,
     clock,q.ring,clock-60000,d.owner,d.owner,d.id,proof);
-   assert(ended,'Call unavailable.');tell([ended.caller,d.owner]);return {};
+   assert(ended,'Call unavailable.');tell([ended.caller,d.owner]);tell([ended.caller],'c');return {};
   }
   if(op==='alertInbox'){
    const previews=d.via_android===2&&q.previews===true;
@@ -654,8 +660,9 @@ async function api(req,env,ctx,u){
     assert(target);
     defer((async()=>{
      await new Promise(resolve=>setTimeout(resolve,6000));
-     await run('UPDATE devices SET native_signal=? WHERE id=? AND via_android=2 AND alert_hash=? AND native_signal=?',
+     const set=await one('UPDATE devices SET native_signal=? WHERE id=? AND via_android=2 AND alert_hash=? AND native_signal=? RETURNING id',
       'ringtest:'+Date.now(),me.device,target.alert_hash,target.native_signal);
+     if(set)await notifyHub(env.HUB,[id],'n');
     })());
     return {accepted:true,native:true,ringTest:true};
    }
@@ -1298,7 +1305,12 @@ async function api(req,env,ctx,u){
   const nonce=q.nonce??null;
   check(nonce===null||typeof nonce==='string'&&/^[a-f0-9-]{36}$/.test(nonce));
   const existing=async()=>nonce&&await one('SELECT id,expires FROM letters WHERE author=? AND nonce=? AND pair=?',id,nonce,pair);
-  const prior=await existing();if(prior)return prior;
+  const prior=await existing();
+  if(prior){
+   // A retry of a future message must not wake its recipient early.
+   scheduled=true;
+   return prior;
+  }
   if(q.uploadPart===undefined)await limit('send:'+id,85);
   else await limit('file-piece:'+id,240);
   const at=Math.max(t,Number(q.at)||0),ttl=rel.ttl??(Number(q.ttl)||0),file=q.file||'';
@@ -1327,6 +1339,7 @@ async function api(req,env,ctx,u){
   try{posted=(await db.batch(parts))[0].results[0]}
   catch(error){if(object)await abandon(db,env.BUCKET,object).catch(()=>{});const retry=await existing();if(retry)return retry;throw error}
   scheduled=at!==t;
+  if(scheduled&&env.HUB)defer(scheduleDelivery(env.HUB,posted.id,at,u.origin));
   if(at===t&&!q.silent)defer(wake(db,peer,u.origin,id,posted.id,null,nonce&&cipher(q.preview,1400)?q.preview:null,null,env.HUB));
   return {id:posted.id,expires:ttl?at+ttl:null};
  }
@@ -1357,6 +1370,13 @@ async function api(req,env,ctx,u){
    assert(c.caller===id);
    await limit('wait-call:'+id,24);
    let status=c.status;
+   if(env.HUB&&status==='ringing'){
+    const query=async()=>(await one('SELECT status FROM calls WHERE id=? AND pair=?',cid,pair))?.status||'ended';
+    try{
+     const next=await waitForCall(env.HUB,id,req.signal,query);
+     if(next)return {status:next==='ringing'&&Date.now()-c.at>=55000?'missed':next};
+    }catch{/* Use the bounded legacy wait when the notification service is unavailable. */}
+   }
    for(let i=0;i<12&&status==='ringing'&&!req.signal?.aborted&&Date.now()-c.at<55000;i++){
     await new Promise(resolve=>setTimeout(resolve,320));
     status=(await one('SELECT status FROM calls WHERE id=? AND pair=?',cid,pair))?.status||'ended';
@@ -1414,10 +1434,11 @@ async function api(req,env,ctx,u){
  }else if(op==='edit'||op==='delete'){
   assert(m.author===id);
   if(op==='delete'){
+   if(m.at>t)scheduled=true;
    assert(await one('DELETE FROM letters WHERE id=? AND author=? AND (delivered_at IS NULL OR delivered_at>?) RETURNING id',m.id,id,t-600000),'The 10-minute deletion window has closed.');
    if(m.media&&env.BUCKET)defer(reclaim(db,env.BUCKET));
   }
-  else{check(!m.media&&cipher(q.body,26000));await run('UPDATE letters SET body=?,edited=1 WHERE id=?',q.body,m.id)}
+  else{check(!m.media&&cipher(q.body,26000));if(m.at>t)scheduled=true;await run('UPDATE letters SET body=?,edited=1 WHERE id=?',q.body,m.id)}
  }else if(op==='react'){
   // Only one emoji sequence, including flags, skin tones and joined families.
   check(typeof q.value==='string'&&q.value.length<=48&&(!q.value||
@@ -1441,6 +1462,10 @@ export default {
    if(u.pathname.startsWith('/_objects/'))return await relayObject(req,env,u.pathname);
    if(env.HESH_UPSTREAM&&u.pathname==='/api')return await forwardApi(req,env,u);
    if(legacy&&u.pathname==='/room'&&req.method==='POST')return legacy.fetch(req,env);
+   if(u.pathname==='/api'&&env.HUB&&req.headers.get('X-Hesh-Transfer')==='1'&&req.headers.has('Authorization')){
+    assert(req.method==='POST'&&(!req.headers.get('Origin')||req.headers.get('Origin')===u.origin));
+    return await transferRequest(req,env,{'Content-Type':req.headers.get('Content-Type')||'',Authorization:req.headers.get('Authorization')});
+   }
    if(u.pathname==='/api')return result(await api(req,env,ctx,u));
    if(['/google','/callback'].includes(u.pathname))return await google(req,env,u);
    const name=u.pathname==='/'?'/index.html':u.pathname;
@@ -1456,9 +1481,12 @@ export default {
     if(tags.includes('*')||tags.includes(headers.ETag.slice(2)))return new Response(null,{status:304,headers});
    }
    return new Response(req.method==='HEAD'?null:binary?Uint8Array.from(atob(assets[name]),c=>c.charCodeAt(0)):assets[name],{headers});
-  }catch(e){return result({error:e.status?e.message:'Service unavailable. Please retry.',...(e.stepUp?{stepUp:true}:{}),...(e.assistFailure?{reason:e.assistFailure}:{}),...(e.retryMs?{retryMs:e.retryMs}:{})},e.status||503,e.retryMs?{'Retry-After':String(Math.ceil(e.retryMs/1000))}:{})}
+  }catch(e){return apiFailure(e)}
  }
 };
+function apiFailure(e){
+ return result({error:e.status?e.message:'Service unavailable. Please retry.',...(e.stepUp?{stepUp:true}:{}),...(e.assistFailure?{reason:e.assistFailure}:{}),...(e.retryMs?{retryMs:e.retryMs}:{})},e.status||503,e.retryMs?{'Retry-After':String(Math.ceil(e.retryMs/1000))}:{});
+}
 
 
 // Support is deliberately separate from personal chat. No transcript or key

@@ -144,3 +144,170 @@ test('web stream catches up on connect, coalesces bursts and restores polling on
   assert.equal(stream.healthy(),false);
  }finally{stream.stop()}
 });
+
+async function launchPair(t){
+ const context=setup(t),{req}=context;
+ const account=handle=>req('register',{handle,email:handle+'@example.test',proof:rand(32),pub:rand(65),wrapped:rand(90)});
+ const a=await account('first'),b=await account('second');
+ const ab={peer:b.me.id},ba={peer:a.me.id};
+ await req('request',ab,a.token);await req('respond',{...ba,accept:true},b.token);
+ return {...context,a,b,ab,ba};
+}
+
+test('the delayed ring test wakes an already waiting Android only after its marker is committed',{timeout:12000},async t=>{
+ const {raw,req,b}=await launchPair(t),proof=rand(32);
+ await req('enableNative',{proof},b.token);
+ const {marker:since}=await req('alertInbox',{proof,ringState:true});
+ const r=await raw('alertInbox',{proof,since,wait:true,ringState:true}),reader=r.body.getReader();
+ t.after(()=>reader.cancel());
+ assert.equal(await line(reader),' \n');
+ const pending=line(reader);
+ await req('testAlert',{ringTest:true},b.token);
+ const frame=JSON.parse(await pending);
+ assert.equal(frame.testRing,true);assert.equal(frame.call,false);
+ assert.equal((await req('alertInbox',{proof,ringState:true,since:frame.marker})).testRing,undefined);
+});
+
+test('call status waiter observes answers, notification declines and changes before subscription', {timeout:10000},async t=>{
+ const {raw,req,channels,a,b,ab,ba}=await launchPair(t),proof=rand(32);
+ await req('enableNative',{proof},b.token);
+ for(const action of ['answer','decline']){
+  const {id:call}=await req('call',{...ab,data:rand(80)},a.token);
+  const query={...ab,call,action:'wait'};
+  const waiting=raw('signal',query,a.token);
+  const listener='c:'+a.me.id;
+  for(let i=0;i<100&&!channels.get(listener)?.size;i++)await new Promise(r=>setTimeout(r,5));
+  assert.equal(channels.get(listener)?.size,1);
+  if(action==='answer')await req('signal',{...ba,call,action,data:rand(90)},b.token);
+  else await req('alertDecline',{proof,ring:call});
+  const status=action==='answer'?'active':'declined';
+  assert.equal((await (await waiting).json()).status,status);
+  assert.equal(channels.get(listener).size,0);
+  assert.equal((await req('signal',query,a.token)).status,status);
+  await req('signal',{...ab,call,action:'end'},a.token);
+ }
+});
+
+test('scheduled delivery wakes at the correct time and respects cancellation, silent send and block',async t=>{
+ const {DB,env,req,raw,a,b,ab,ba}=await launchPair(t);
+ const {HUB}=env,objects=new Map(),proof=rand(32);
+ env.HUB={idFromName:x=>x,get(name){
+  if(!name.startsWith('delivery:'))return HUB.get(name);
+  const values=new Map(),storage={get:k=>values.get(k),put:(k,v)=>values.set(k,v),delete:k=>values.delete(k),setAlarm:at=>{storage.at=at}};
+  const handler=new HeshHub({storage},env);
+  objects.set(name,{storage,handler});
+  return {fetch:(url,opts)=>handler.fetch(new Request(url,opts))};
+ }};
+ await req('enableNative',{proof},b.token);
+ const reader=(await raw('watch',{},b.token)).body.getReader();
+ t.after(()=>reader.cancel());assert.equal(await line(reader),'ready\n');
+ const at=Date.now()+60000,scheduled=[];
+ for(let i=0;i<4;i++){
+  const {id}=await req('send',{...ab,at,body:rand(90),silent:i===1,nonce:crypto.randomUUID()},a.token);
+  const job=objects.get('delivery:'+id+':'+at);
+  assert.equal(job.storage.at,at);
+  await job.handler.alarm();
+  assert.equal(job.storage.at,at);
+  scheduled.push({id,...job});
+ }
+ await req('delete',{...ab,id:scheduled[2].id},a.token);
+ const initial=await req('alertInbox',{proof,ringState:true});
+ assert.equal(initial.packets.length,0);
+ const clock=t.mock.method(Date,'now',()=>at+1);
+ try{
+  for(let i=0;i<4;i++){
+   if(i===3)await req('block',{...ba,on:true},b.token);
+   const {handler,storage}=scheduled[i];
+   await handler.alarm();await handler.alarm();
+   assert.equal(storage.get('due'),undefined);
+   if(i<2){
+    assert.equal(await line(reader),'w\n');
+    const frame=await req('alertInbox',{proof,ringState:true});
+    assert.deepEqual(frame.packets.map(p=>p.id),[scheduled[0].id]);
+   }
+  }
+  const count=await DB.prepare('SELECT count(*) n FROM alert_queue WHERE letter<>?').bind(scheduled[0].id).first();
+  assert.equal(count.n,0);
+ }finally{clock.mock.restore()}
+});
+
+import {transfer} from './heshlynk/transfers.js';
+
+test('failed download retries only the missing piece, and never retries a revoked or consumed attachment',async()=>{
+ const size=5*1024*1024+1,first=3*1024*1024,requests=[];
+ const chunks=[Buffer.alloc(first+28,3),Buffer.alloc(size-first+28+73,7)];
+ for(const op of ['file','circleFile']){
+  requests.length=0;
+  const result=await transfer(async(action,{part})=>{
+   assert.equal(action,op);requests.push(part);
+   if(requests.length===2)throw TypeError('Network interruption');
+   return {large:true,size,index:part,file:chunks[part].toString('base64url')};
+  },op,{});
+  assert.deepEqual(requests,[0,1,1]);
+  for(const [i,blob] of result.file.parts.entries())assert.deepEqual(Buffer.from(await blob.arrayBuffer()),chunks[i]);
+  for(const status of [401,403,409,410,429]){
+   let count=0;
+   await assert.rejects(transfer(async()=>{count++;throw Object.assign(Error('Denied'),{status})},op,{}),/Denied/);
+   assert.equal(count,1);
+  }
+ }
+});
+
+test('private attachment path checks origin, session, operation and membership before returning bytes',async t=>{
+ const {a,b,ab,ba,env}=await launchPair(t);
+ const state={getWebSockets:()=>[]},object=new HeshHub(state,env);
+ const calls=[];
+ env.HUB={idFromName:n=>n,get:()=>({fetch(url,options){calls.push(url);return object.fetch(new Request(url,options))}})};
+ const call=async(user,q,status,origin='https://example.test')=>{
+  const r=await worker.fetch(new Request('https://example.test/api',{method:'POST',headers:{Origin:origin,Authorization:user.token,'X-Hesh-Transfer':'1','Content-Type':'application/json'},body:JSON.stringify(q)}),env);
+  assert.equal(r.status,status);return r.json();
+ };
+ await call(a,{op:'file'},403,'https://invalid.test');
+ assert.equal(calls.length,0);
+ await call(a,{op:'config'},400);
+ await call({token:rand(32)},{op:'file'},401);
+ const file=rand(600),body=rand(128);
+ const {id}=await call(a,{op:'send',...ab,body,file,nonce:crypto.randomUUID()},200);
+ await call(a,{op:'file',...ab,id},403);
+ assert.equal((await call(b,{op:'file',...ba,id},200)).file,file);
+ assert.ok(calls.filter(url=>url==='https://hub/transfer').length>=5);
+});
+
+test('a failed wake retries with a new hub stub, without repeating the message write',async t=>{
+ const {env,req,a,b,ab,ba}=await launchPair(t);
+ const original=env.HUB;let tries=0;
+ env.HUB={...original,get(name){
+  const target=original.get(name);
+  return {fetch(url,opts){
+   if(url.endsWith('/wake')&&++tries===1)throw Error('temporary disconnect');
+   return target.fetch(url,opts);
+  }};
+ }};
+ await req('send',{...ab,body:rand(80)},a.token);
+ assert.equal(tries,2);
+ assert.equal((await req('history',ba,b.token)).data.length,1);
+});
+
+test('Android delivery does not wait for a slow web push on a second device',{timeout:6000},async t=>{
+ const {DB,raw,req,a,b,ab}=await launchPair(t);
+ const token=rand(32),proof=rand(32),now=Date.now();
+ await DB.prepare('INSERT INTO devices(token,id,owner,label,active,expires) VALUES(?,?,?,?,?,?)')
+  .bind(digest(token),rand(12),b.me.id,'Second',now,now+60000).run();
+ await req('enableNative',{proof},b.token);
+ const endpoint='https://fcm.googleapis.com/fcm/send/fixture';
+ await req('subscribe',{endpoint,proof:rand(32)},token);
+ let finish,started;
+ const pending=new Promise(resolve=>{finish=resolve}),sent=new Promise(resolve=>{started=resolve});
+ t.mock.method(globalThis,'fetch',async url=>{
+  assert.equal(url,endpoint);started();await pending;return new Response(null,{status:201});
+ });
+ const {marker:since}=await req('alertInbox',{proof,ringState:true});
+ const reader=(await raw('alertInbox',{proof,since,wait:true,ringState:true})).body.getReader();
+ t.after(()=>{finish();return reader.cancel()});
+ assert.equal(await line(reader),' \n');
+ const body=rand(100),sending=req('send',{...ab,body},a.token);
+ await sent;
+ const frame=JSON.parse(await line(reader));
+ assert.equal(frame.packets[0].body,body);
+ finish();await sending;
+});

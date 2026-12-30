@@ -353,6 +353,7 @@ async function api(op,args={},cancel,progress){
 }
 async function requestApi(op,args,cancel,reportBytes){
  const options={method:'POST',headers:{'Content-Type':'application/json',Authorization:user?.token||''},body:JSON.stringify({op,...args}),signal:cancel||AbortSignal.timeout(reportBytes||args.uploadPart!==undefined||op==='file'||op==='circleFile'?120000:35000)};
+ if(op==='file'||op==='circleFile'||(op==='send'||op==='circleSend')&&args.file)options.headers['X-Hesh-Transfer']='1';
  const r=await (reportBytes&&typeof XMLHttpRequest==='function'?uploadRequest(options,reportBytes):fetch('/api',options));
  const x=await r.json().catch(()=>null);
  if(!x)throw Object.assign(Error('The server did not return a usable response. Try again.'),{status:503});
@@ -1955,7 +1956,7 @@ async function allRows(p,mode='',timeline=false){
  }while(cursor);
  return items;
 }
-let fetching=false;
+let fetching=false,refreshPending=false;
 async function markVisible(p){
  if(!p.unread||peer?.id!==p.id||pins.issue(p.id))return;
  const at=visibleReceipt(rows,me.id,{
@@ -1965,7 +1966,8 @@ async function markVisible(p){
  if(at)await side('opened',at);
 }
 async function historyPage(older=false){
- if(!peer||fetching||filter||offline||pins.issue(peer.id))return;
+ if(!peer||filter||offline||pins.issue(peer.id))return;
+ if(fetching){if(!older)refreshPending=true;return}
  const p=peer,id=ticket;
  fetching=true;
  try{
@@ -2002,7 +2004,11 @@ async function historyPage(older=false){
    revealThread(log);
   }
   await markVisible(p);
- }finally{fetching=false;if(ticket!==id&&peer&&!filter&&!offline)historyPage().catch(()=>connection(true))}
+ }finally{
+  fetching=false;
+  const follow=refreshPending||ticket!==id;refreshPending=false;
+  if(follow&&peer&&!filter&&!offline)historyPage().catch(()=>connection(true));
+ }
 }
 function writeMoment(){
  const note=field('Share a song, a quote or a thought','','textarea');

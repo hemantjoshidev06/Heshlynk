@@ -2,6 +2,14 @@
 
 # Heshlynk
 
+## v79 · Delivery and call reliability
+
+- The Android test alert now wakes the receiver after its marker is saved. Browser push runs independently so a slow push endpoint cannot delay an Android device.
+- The caller subscribes before rechecking the call status. Answer and decline wake the status check. A bounded check still runs if the notification is missed. Brief failures retrieving an encrypted answer are retried without starting another call.
+- Newly scheduled messages get a Durable Object alarm. It stores a message ID, due time and service origin. At delivery the server checks the live row, membership, blocking, visibility, expiry and notification preferences. Cancellation deletes the message, so an alarm left behind has no message to deliver. Older scheduled messages remain available through normal sync.
+- Forward the **X-Hesh-Transfer** header with value **1** through a custom gateway. It moves media conversion to the existing private HUB binding. Session, membership, file and rate checks still apply. Download retries keep completed chunks and stop on authorization or expiry errors.
+- The beta uses the existing SQLite-backed HUB binding and Android 2.9. No new D1 migration, key or paid service is required. Run `node assemble.mjs` and `node --test *checks.mjs` before publishing. The local 500-stream regression test simulates socket transport.
+
 ## v78 · Sign-in and live updates
 
 Verified members can sign in by username or email and password. Password reset works with a signed-in device and email code, or a saved recovery key on a new device. See [email setup](EMAIL-SETUP.md) for opt-in key-only recovery and risk challenges. The Gmail relay can send codes without a custom domain.

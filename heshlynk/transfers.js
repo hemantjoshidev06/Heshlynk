@@ -86,11 +86,23 @@ export async function transfer(request,op,args,progress){
   progress(0);return accepted(await request(op,args,segment(0,1)));
  }
  if(op!=='file'&&op!=='circleFile')return request(op,args);
- const first=await request(op,{...args,part:0});
+ // Keep already authenticated chunks in memory across a brief network failure.
+ // Always use the same message and index. The server still checks every read.
+ async function download(part){
+  for(let attempt=0;;attempt++){
+   try{return await request(op,{...args,part})}
+   catch(e){
+    const temporary=e.status===408||e.status>=500||!e.status&&(e instanceof TypeError||e.name==='TimeoutError');
+    if(!temporary||attempt>=2)throw e;
+    await new Promise(resolve=>setTimeout(resolve,300*3**attempt));
+   }
+  }
+ }
+ const first=await download(0);
  if(!first.large)return first;
  const size=first.size,n=count(size),parts=[];
  for(let i=0;i<n;i++){
-  const part=i?await request(op,{...args,part:i}):first;
+  const part=i?await download(i):first;
   if(part.size!==size||part.index!==i||typeof part.file!=='string')throw Error('Invalid download.');
   const blob=new Blob([un64(part.file)]);
   if(blob.size!==partSize(size,i))throw Error('Incomplete download.');

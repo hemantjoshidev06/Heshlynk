@@ -292,7 +292,7 @@ export function calling({nativeCall,api,crypt,me,quiet,toast,ding,avatar,refresh
   const c=active;if(!c)return;
   active=null;
   globalThis.window?.HeshlynkAudio?.reset?.()?.catch(()=>{});
-  nativeCall?.('end');document.documentElement?.removeAttribute?.('data-pip');lastEnded=c.id;c.stopRing?.();clearTimeout(c.timeout);clearInterval(c.clock);
+  nativeCall?.('end');document.documentElement?.removeAttribute?.('data-pip');lastEnded=c.id;c.stopRing?.();clearTimeout(c.timeout);clearTimeout(c.answerRetry);clearInterval(c.clock);
   c.wait?.abort();c.pc?.close();c.stream?.getTracks().forEach(t=>t.stop());
   remote.onplaying=remote.onresize=null;
   local.srcObject=remote.srcObject=null;
@@ -394,9 +394,10 @@ export function calling({nativeCall,api,crypt,me,quiet,toast,ding,avatar,refresh
  }
  async function applyAnswer(c){
   if(c!==active||c.answered||c.applying)return;
+  clearTimeout(c.answerRetry);
   c.applying=true;c.wait?.abort();
   try{
-   const [{data,status},{key}]=await Promise.all([api('signal',{peer:c.person.id,call:c.id,action:'get'}),crypt(c.person)]);
+   const [{data,status},{key}]=await Promise.all([api('signal',{peer:c.person.id,call:c.id,action:'get'},AbortSignal.timeout(6500)),crypt(c.person)]);
    if(c!==active)return;
    if(status!=='active'){stop(false);return}
    const description=await read(key,'call/'+c.person.id,data);
@@ -404,8 +405,12 @@ export function calling({nativeCall,api,crypt,me,quiet,toast,ding,avatar,refresh
    await c.pc.setRemoteDescription(description);
    c.answered=true;
   }catch(error){
-   // A temporary transport failure can retry via the next ordinary sync.
-   if(active===c&&(error.status||!(error instanceof TypeError||error.name==='TimeoutError')))stop();
+   if(active!==c)return;
+   const transient=error instanceof TypeError||error.name==='TimeoutError'||error.status>=500;
+   if(!transient){stop();return}
+   // A new sync may be minutes away. Retry only the encrypted answer, never redial.
+   c.answerRetries=(c.answerRetries||0)+1;
+   if(c.answerRetries<=3)c.answerRetry=setTimeout(()=>applyAnswer(c),350*2**(c.answerRetries-1));
   }finally{c.applying=false}
  }
  async function watchAnswer(c){
