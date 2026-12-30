@@ -60,14 +60,14 @@ async function forwardApi(req,env,u){
  return new Response(r.body,{status:r.status,headers:{...security,'Content-Type':'application/json',...(r.headers.get('X-Hesh-Listen')==='1'?{'Content-Encoding':'identity','Cache-Control':'no-store, no-transform'}:{}),...(r.headers.has('Retry-After')?{'Retry-After':r.headers.get('Retry-After')}:{})}});
 }
 async function transferRequest(req,env,headers){
- const channel=await hash('transfer/'+headers.Authorization);
+ const channel=await hash('transfer/'+req.headers.get('Authorization'));
  return hub(env.HUB,'transfer:'+channel).fetch('https://hub/transfer',{method:'POST',headers,body:req.body,duplex:'half',signal:req.signal});
 }
 async function accountApi(req,env,ctx,u){
  if(!allows(req,env.HESH_GATE)||u.pathname!=='/api'||req.method!=='POST')return noService();
  const headers=new Headers({'Content-Type':req.headers.get('Content-Type')||'','cf-connecting-ip':req.headers.get('X-Heshlynk-Visitor')||'local',Authorization:req.headers.get('Authorization')||''});
  const url=new URL('/api',env.HESH_SITE);
- if(env.HUB&&req.headers.get('X-Hesh-Transfer')==='1'&&headers.Authorization){
+ if(env.HUB&&req.headers.get('X-Hesh-Transfer')==='1'&&headers.get('Authorization')){
   return transferRequest(req,env,headers);
  }
  const clean=new Request(url,{method:'POST',headers,body:req.body,duplex:'half',signal:req.signal});

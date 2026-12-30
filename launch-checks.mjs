@@ -311,3 +311,42 @@ test('Android delivery does not wait for a slow web push on a second device',{ti
  assert.equal(frame.packets[0].body,body);
  finish();await sending;
 });
+
+test('account Worker behind the service gateway dispatches only private media to a session-scoped object',async t=>{
+ const {env,a,b,ab,ba}=await launchPair(t),routes=[],storage=new Map();
+ const binding=env.HUB;
+ Object.assign(env,{HESH_SITE:'https://relay.example.test',HESH_GATE:rand(40),HESH_FILES:rand(40)});
+ env.HUB={...binding,get(name){
+  if(!name.startsWith('transfer:'))return binding.get(name);
+  routes.push(name);
+  const object=new HeshHub({waitUntil:p=>p.catch(()=>{})},env);
+  return {fetch:(url,options)=>object.fetch(new Request(url,options))};
+ }};
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+  assert.equal(new URL(url).origin,env.HESH_SITE);
+  assert.equal(options.headers['X-Heshlynk-Service'],env.HESH_FILES);
+  if(options.method==='PUT'){
+   storage.set(url,options.body);
+   return Response.json({size:options.body.byteLength});
+  }
+  assert.equal(options.method,'GET');
+  return new Response(storage.get(url));
+ });
+ async function gateway(q,token,expected,gate=env.HESH_GATE){
+  const r=await worker.fetch(new Request('https://internal/api',{method:'POST',headers:{
+   'Content-Type':'application/json','X-Heshlynk-Service':gate,'X-Hesh-Transfer':'1',Authorization:token
+  },body:JSON.stringify(q)}),env);
+  assert.equal(r.status,expected);
+  return r.json();
+ }
+ await gateway({op:'config'},a.token,404,'invalid');
+ assert.equal(routes.length,0);
+ await gateway({op:'config'},a.token,400);
+ await gateway({op:'file',...ba,id:1},rand(32),401);
+ const file=rand(1024);
+ const {id}=await gateway({op:'send',...ab,file,body:rand(95),nonce:crypto.randomUUID()},a.token,200);
+ assert.equal((await gateway({op:'file',...ba,id},b.token,200)).file,file);
+ assert.equal(routes.length,4);
+ assert.equal(routes[0],routes[2]);assert.notEqual(routes[2],routes[3]);
+ assert.ok(routes.every(route=>!route.includes(a.token)&&!route.includes(b.token)));
+});
