@@ -29,7 +29,7 @@ if($target.sha256_cert_fingerprints -cnotcontains $fingerprint){throw 'Unexpecte
 $info=& "$tools\aapt.exe" dump badging $apk
 if($LASTEXITCODE -or $info[0] -notmatch "^package: name='([^']+)' versionCode='([0-9]+)' versionName='([0-9.]+)'"){throw 'Cannot verify package'}
 $package=$Matches[1];$code=[int]$Matches[2];$version=$Matches[3]
-if($package -cne $target.package_name -or $code -lt 31){throw 'Unexpected package or version'}
+if($package -cne $target.package_name -or $code -lt 32){throw 'Unexpected package or version'}
 & node "$PSScriptRoot\verify-apk.mjs" $apk "$tools\dexdump.exe"
 if($LASTEXITCODE){throw 'Packaged component verification failed'}
 @{package=$package;code=$code;version=$version;certificate=$fingerprint;componentsVerified=$true;sha256=(Get-FileHash -LiteralPath $apk).Hash.ToLower()} |

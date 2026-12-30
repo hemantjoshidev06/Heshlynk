@@ -33,6 +33,10 @@ if(supportEmail){
 // Every change to the web bundle gets a new version, including service worker edits.
 const build=createHash('sha256').update(JSON.stringify(assets)).digest('hex').slice(0,16);
 for(const file of ['/index.html','/sw.js'])assets[file]=assets[file].replaceAll('__HESH_BUILD__',build);
+if(process.argv.includes('--android-assets')){
+ await (await import('./android/fcm/bundle.mjs')).stageClient(assets);
+ process.exit(0);
+}
 const manifest=read('android/AndroidManifest.xml','utf8');
 const apk=Buffer.from(assets['/Heshlynk.apk'],'base64');
 const android={
@@ -46,7 +50,7 @@ if(fcm){
  const signer=JSON.parse(assets['/.well-known/assetlinks.json'])[0].target;
  if(release.package!==signer.package_name||!signer.sha256_cert_fingerprints.includes(release.certificate)||
   !Number.isSafeInteger(release.code)||release.code<=android.code||!/^\d+\.\d+$/.test(release.version)||
-  release.code<31||release.componentsVerified!==true||release.sha256!==android.sha256)throw Error('Verify and sign the Firebase release before assembly');
+  release.code<32||release.componentsVerified!==true||release.sha256!==android.sha256)throw Error('Verify and sign the Firebase release before assembly');
  android.code=release.code;android.version=release.version;
 }
 assets['/release.json']=JSON.stringify({build,android});

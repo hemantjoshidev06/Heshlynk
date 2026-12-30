@@ -134,11 +134,12 @@ export function ringtone(play,allowed,repeat=setInterval,cancel=clearInterval){
 }
 export function calling({nativeCall,api,crypt,me,quiet,toast,ding,avatar,refresh}){
  let active=null,lastEnded=null,pendingAnswer;
- function answerFromAlert(id){
-  pendingAnswer={id,until:Date.now()+30000};checkAnswer();
+ function answerFromAlert(id,authenticated=false){
+  pendingAnswer={id,until:Date.now()+30000,servers:authenticated?callServers(api):null};checkAnswer();
  }
  function checkAnswer(){
   if(!pendingAnswer||!active?.stopRing||document.hidden||pendingAnswer.id!==active.id||Date.now()>pendingAnswer.until)return;
+  if(pendingAnswer.servers)active.servers=pendingAnswer.servers;
   pendingAnswer=null;connect(active,true);
  }
  function connected(c){
@@ -257,6 +258,34 @@ export function calling({nativeCall,api,crypt,me,quiet,toast,ding,avatar,refresh
   }catch{if(active===c)toast('Could not change video settings.')}
   finally{c.switching=false;if(active===c)updateControls(c)}
  }
+ function routeButton(c,bridge,route){
+  const b=document.createElement('button'),label=route.label||route.name;
+  b.type='button';b.textContent=uiText(label);b.dataset.route=label;
+  b.setAttribute('aria-pressed',String(c.route===route.id));
+  b.onclick=async()=>{
+   if(active!==c||c.routing)return;
+   c.routing=true;
+   try{
+    await (bridge.setRoute||bridge.selectRoute).call(bridge,route.id);
+    if(active!==c)return;
+    c.route=route.id;
+    $('soundRoutes').hidden=true;
+    for(const item of $('quickRoutes').children)item.setAttribute('aria-pressed',String(item.dataset.route===label));
+   }catch{if(active===c)toast('Sound route unavailable.')}
+   finally{c.routing=false}
+  };
+  return b;
+ }
+ async function quickRoutes(c){
+  const bridge=globalThis.window?.HeshlynkAudio,bar=$('quickRoutes');
+  if(!bar||!bridge||c.video)return;
+  try{
+   const routes=await audioRoutes(bridge);
+   if(active!==c)return;
+   const items=['Earpiece','Speaker'].map(name=>routes.find(r=>r.label===name)).filter(Boolean);
+   bar.replaceChildren(...items.map(r=>routeButton(c,bridge,r)));bar.hidden=!items.length;
+  }catch{/* The Sound picker can retry after Android attaches a route. */}
+ }
  $('sound').onclick=async()=>{
   const c=active,bridge=window.HeshlynkAudio,panel=$('soundRoutes');
   if(!panel.hidden){panel.hidden=true;return}
@@ -265,14 +294,7 @@ export function calling({nativeCall,api,crypt,me,quiet,toast,ding,avatar,refresh
    if(c!==active||floating.mini)return;
    if(!routes.length)throw Error();
    panel.replaceChildren();
-   for(const route of routes){
-    const button=document.createElement('button');button.textContent=uiText(route.label||route.name);
-    button.onclick=async()=>{
-     try{await (bridge.setRoute||bridge.selectRoute).call(bridge,route.id);panel.hidden=true}
-     catch{if(active===c)toast('Sound route unavailable.')}
-    };
-    panel.append(button);
-   }
+   for(const route of routes)panel.append(routeButton(c,bridge,route));
    panel.hidden=false;
   }catch{if(active===c)toast('Sound routes unavailable.')}
  };
@@ -280,6 +302,7 @@ export function calling({nativeCall,api,crypt,me,quiet,toast,ding,avatar,refresh
   $('callPortrait').replaceChildren(avatar(c.person));
   $('callType').textContent=c.video?uiText('Video call'):uiText('Voice call');
   dialog.classList.toggle('videoCall',!!c.video);
+  dialog.classList.toggle('receiving',incoming);
   dialog.classList.toggle('watching',!!c.video&&!incoming);
   $('caller').textContent=c.person.name;$('callState').textContent=(incoming?uiText('Incoming '):uiText('Starting '))+uiText(c.video?'Video call':'Voice call').toLowerCase();
   $('answer').hidden=!incoming;$('camera').hidden=incoming||!c.video;$('mute').hidden=incoming;
@@ -291,6 +314,8 @@ export function calling({nativeCall,api,crypt,me,quiet,toast,ding,avatar,refresh
  function stop(notify=true){
   const c=active;if(!c)return;
   active=null;
+  if($('quickRoutes'))$('quickRoutes').hidden=true;
+  if($('soundRoutes'))$('soundRoutes').hidden=true;
   globalThis.window?.HeshlynkAudio?.reset?.()?.catch(()=>{});
   nativeCall?.('end');document.documentElement?.removeAttribute?.('data-pip');lastEnded=c.id;c.stopRing?.();clearTimeout(c.timeout);clearTimeout(c.answerRetry);clearInterval(c.clock);
   c.wait?.abort();c.pc?.close();c.stream?.getTracks().forEach(t=>t.stop());
@@ -312,7 +337,7 @@ export function calling({nativeCall,api,crypt,me,quiet,toast,ding,avatar,refresh
    // Fetch the encrypted offer while Android opens the microphone.
    const offer=answer?api('signal',{peer:c.person.id,call:c.id,action:'get'}):null;
    offer?.catch(()=>{});
-   const setup=Promise.all([Promise.resolve().then(()=>crypt(c.person)),callServers(api)]).then(([{key},iceServers])=>{
+   const setup=Promise.all([Promise.resolve().then(()=>crypt(c.person)),c.servers||callServers(api)]).then(([{key},iceServers])=>{
     if(c===active)c.pc=new RTCPeerConnection({iceServers,iceCandidatePoolSize:1});
     return {key,iceServers};
    });
@@ -320,6 +345,7 @@ export function calling({nativeCall,api,crypt,me,quiet,toast,ding,avatar,refresh
    const stream=await navigator.mediaDevices.getUserMedia({audio:true,video:!!c.video});
    if(active!==c){stream.getTracks().forEach(x=>x.stop());return}
    c.stream=stream;nativeCall?.(c.video?'video':'voice');if(c.video)local.srcObject=stream;updateControls(c);
+   quickRoutes(c);
    const {key,iceServers}=await setup;
    if(active!==c)return;
    const pc=c.pc;
@@ -372,7 +398,10 @@ export function calling({nativeCall,api,crypt,me,quiet,toast,ding,avatar,refresh
   const c=active={person,video,id,incoming:!!id};
   $('miniTimer').textContent='00:00';setFit(false);fit.hidden=true;show(c,!!id);c.timeout=setTimeout(()=>{if(active===c)stop()},Math.max(1000,at+59000-Date.now()));
   if(!id)connect(c);
-  else c.stopRing=ringtone(ding,()=>!document.hidden&&!quiet(c.person)&&me().prefs?.sound!==false);
+  else{
+   c.servers=pendingAnswer?.id===id&&pendingAnswer.servers||callServers(api);
+   c.stopRing=ringtone(ding,()=>!document.hidden&&!quiet(c.person)&&me().prefs?.sound!==false);
+  }
  }
  async function update(calls,contacts){
   const c=active;

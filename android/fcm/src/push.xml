@@ -1,5 +1,17 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
  <application android:name=".GroupPushApp">
+  <activity android:name=".ShareActivity" android:theme="@android:style/Theme.NoDisplay" android:exported="true" android:excludeFromRecents="true">
+   <intent-filter>
+    <action android:name="android.intent.action.SEND"/>
+    <category android:name="android.intent.category.DEFAULT"/>
+    <data android:mimeType="image/*"/>
+   </intent-filter>
+   <intent-filter>
+    <action android:name="android.intent.action.SEND_MULTIPLE"/>
+    <category android:name="android.intent.category.DEFAULT"/>
+    <data android:mimeType="image/*"/>
+   </intent-filter>
+  </activity>
   <!-- Keep service types explicit in the Firebase variant as well as the base shell. -->
   <service android:name="app.heshlynk.messenger.MessageService" android:foregroundServiceType="remoteMessaging" android:exported="false"/>
   <service android:name="app.heshlynk.messenger.CallService" android:foregroundServiceType="microphone|camera" android:exported="false"/>

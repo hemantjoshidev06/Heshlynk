@@ -1,5 +1,7 @@
 import './alerts.js';
 import {liveUpdates} from './live.js';
+import {reorder} from './motion.js';
+import {readMarkers,warmThread} from './inbox.js';
 import {attachmentCard,saveAttachment,canExport,autoExports,fileSize,uploadMeter} from './attachments.js';
 import {transfer,uploadRequest,sealUpload,readUpload,fileLimit,appendBackupFile,backupBlob,backupIndex,backupFile} from './transfers.js';
 import {directRef,directQuote,paintQuote,quoteLoader,unavailable} from './quotes.js';
@@ -7,7 +9,7 @@ import {composerEmoji} from './composer-emoji.js';
 import {overview,initials,avatarTone,chatDate,chatDayLabel,presence} from './overview.js';
 import {inboxRows,reportPayload,parseInvite,inviteHandle,inviteLink,searchMatch,searchPages,firstUnread,filters,chatSnippet,chatAccess,searchLabel,includesChat,toggleMember,updateList,previewIdentity,contactContext,cleanName,resolveNames,pollDelay,refreshThread} from './inbox.js';
 import {autoUpdates,androidUpdate} from './updates.js';
-import {androidFiles} from './android.js';
+import {androidFiles,sharedPhoto} from './android.js';
 import {portrait,chatPhoto} from './portrait.js';
 import {supportDesk} from './support.js';
 import {phraseEngine} from './phrases.js';
@@ -102,6 +104,7 @@ function toast(msg){
  clearTimeout(toast.timer);toast.timer=setTimeout(()=>status.hidden=true,4300);
 }
 const nativeAndroid=/\bHeshlynkAndroid\/\d+/.test(navigator.userAgent);
+const packaged=nativeAndroid&&Number(navigator.userAgent.match(/HeshlynkBuild\/(\d+)/)?.[1])>=32;
 const directAndroid=nativeAndroid&&parseFloat(navigator.userAgent.match(/HeshlynkAndroid\/([\d.]+)/)?.[1])>=1.7;
 // Keep Android editing controls in fields and allow the explicit Copy actions.
 if(nativeAndroid)document.documentElement.classList.add('androidApp');
@@ -671,6 +674,7 @@ $('auth').onsubmit=async e=>{
  finally{$('submit').disabled=$('switch').disabled=false;$('submit').removeAttribute('aria-busy');joinSubmit()}
 };
 async function reset(){
+ warm.clear();photoQueue=[];
  updates.stop();
  draftTranslation.clear();
  directView?.close();directView=null;languageChoices=null;translations.close();stopModel();roomRows=[];
@@ -758,6 +762,8 @@ function deliveryChanged(request,result){
  drawQueue();
 }
 async function enter(){
+ // Hide the network round-trip behind local decryption and outbox recovery.
+ const first=navigator.onLine?api('sync',{desk:true,groups:true,groupRows:true,previews:{},photos:{},stamp:''},AbortSignal.timeout(12000)).catch(()=>null):null;
  pins=await contactPins(user,{warn:issue=>{
   if(peer?.id===issue.id)keyBanner();
   else if(!lockUnknown&&!protectedChats.has(issue.id)&&!protectedChats.has('hide:'+issue.id))toast(issue.message);
@@ -812,8 +818,9 @@ async function enter(){
  }
  ready=true;connection(!navigator.onLine||!me.email);
  $('lock').hidden=!user.pin;
- if(navigator.onLine)await sync();
+ if(navigator.onLine)await sync(first);
  else if(!cached)toast('Reconnect once to load your contacts.');
+ offerPhotos();
 }
 window.addEventListener('offline',()=>connection(true));
 window.addEventListener('online',async()=>{reconnectAt=0;await sync();deliveries?.retry()});
@@ -832,6 +839,7 @@ function visibility(){
  const delay=Number(me?.prefs.lockAfter??60)*1000;
  const shouldLock=user?.pin&&delay>0&&!phone.active;
  if(document.hidden){
+  warm.clear();
   drafts.flush();awaySince=Date.now();cover(true);
   if(shouldLock)lockTimer=setTimeout(()=>{if(document.hidden&&!phone.active)lock()},delay);
   return;
@@ -943,7 +951,21 @@ async function init(){
   auth(!x.exists);$('ask').hidden=true;$('switch').textContent=t('Cancel Google sign-in');
  }else{
   if(authResult)$('authError').textContent=t('Google sign-in unavailable.');
-  const config=await api('config');mailEnabled=config.mail;configReady=true;$('google').hidden=nativeAndroid||!config.google;if(authMode)joinMail();
+  const load=async()=>{
+   if(user)return;
+   try{
+    const config=await api('config');mailEnabled=config.mail;configReady=true;$('google').hidden=nativeAndroid||!config.google;if(authMode)joinMail();
+   }catch(e){
+    if(!navigator.onLine)return offlineLogin();
+    toast('Could not reach Heshlynk. Check your connection.');
+   }
+  };
+  function offlineLogin(){
+   $('authError').textContent=t('Connect to the internet to sign in.');
+   window.addEventListener('online',()=>{$('authError').textContent='';load()},{once:true});
+  }
+  if(!navigator.onLine)return offlineLogin();
+  await load();
  }
 }
 let installPrompt;
@@ -963,9 +985,16 @@ function installOptions(){
   await event.prompt();await event.userChoice;
  },'outline wide');
  web.id='installWeb';web.hidden=!installPrompt;
- open('Get Heshlynk',el('h3','','Android'),el('p','',t('Install over the previous APK on Android 7 or newer. Open Settings → Notifications → Test background ring to check delivery. Keep your old browser data for earlier downloads and local notes.')),apk,
- el('small','detail',t('Open the downloaded APK on your phone. Only install files from a source you trust. This app is distributed directly, outside Google Play.')),web,
- el('p','detail',t('Prefer the web app? In a supported browser, choose Install app. Some browsers only offer a shortcut.')));
+ const section=(title,steps,...controls)=>{
+  const card=el('section','installSteps');
+  card.append(el('h3','',title),el('p','detail',steps),...controls);return card;
+ };
+ const id=language==='id';
+ const android=section('Android',id?'Unduh APK resmi. Pilih Perbarui tanpa menghapus aplikasi lama.':'Download the signed APK. If you already have Heshlynk, choose Update and keep your current installation.',apk);
+ const apple=section('iPhone · iPad',id?'Safari → Bagikan → Tambah ke Layar Utama → Buka sebagai App Web → Tambah.':'In Safari, tap Share → Add to Home Screen. Turn on Open as Web App if shown, then tap Add.');
+ const pc=section('Windows · Linux',id?'Gunakan Chrome atau Edge. Pilih Instal di bilah alamat atau menu aplikasi.':'Open Heshlynk in Chrome or Edge and choose Install from the address bar or the browser’s Apps menu.',web);
+ const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;
+ open('Get Heshlynk',...(ios?[apple,pc,android]:/Android/.test(navigator.userAgent)?[android,pc,apple]:[pc,apple,android]));
 }
 $('install').onclick=installOptions;
 async function storageSettings(){
@@ -1288,7 +1317,8 @@ function renderList(){
    const old=prev.get(item.dataset.person);
    if(old&&old.isEqualNode(item)){old.onclick=item.onclick;after[i]=old}
   });
-  reconcile(list,after);
+  const moved=!page&&!q&&!list.scrollTop?reorder(before,after):null;
+  reconcile(list,after);moved?.();
   if(focused)after.find(el=>el.dataset.person===focused)?.focus({preventScroll:true});
  }
 }
@@ -1352,6 +1382,13 @@ function refreshPeer(){
  }
 }
 let syncing=false,lastBell=0,syncStamp='',lastPurge=Date.now(),nameVersion=0;
+const readState=readMarkers(),warm=warmThread();
+let fastAt=0;
+function liveThread(){
+ if(!ready||!peer||filter||document.hidden||offline||locking||phone.active||Date.now()-fastAt<220)return;
+ fastAt=Date.now();
+ historyPage().catch(()=>{lastThreadCheck=0});
+}
 let lastInteraction=Date.now(),lastThreadCheck=0,pollTimer;
 let lastSnapshot=0;
 const updates=liveUpdates({
@@ -1359,6 +1396,7 @@ const updates=liveUpdates({
  enabled:()=>ready&&!locking&&navigator.onLine&&(!document.hidden||phone.active),
  wake:()=>{
   lastThreadCheck=0;
+  liveThread();
   window.dispatchEvent(new Event('heshlynk:wake'));
   if(Date.now()>=reconnectAt)sync();
  }
@@ -1420,7 +1458,7 @@ function chord(call){
  }
  return ()=>bus.disconnect();
 }
-async function sync(){
+async function sync(initial=null){
  if(!ready||!navigator.onLine||locking)return;
  if(syncing){sync.again=true;return}
  syncing=true;
@@ -1429,7 +1467,7 @@ async function sync(){
   const cachedPhotos=new Map(contacts.filter(p=>p.photo&&Number.isInteger(p.photoRev)).map(p=>[p.id,p]));
   const cached=new Map(contacts.filter(p=>p.preview&&p.snippet&&!isProtected(p)).map(p=>[p.id,p]));
   const previews=bookError||book.hidePreviews?undefined:Object.fromEntries([...cached].map(([id,p])=>[id,p.preview.key]));
-  const x=await api('sync',{desk:true,groups:true,groupRows:true,previews,stamp:offline?'':syncStamp,photos:Object.fromEntries([...cachedPhotos].map(([id,p])=>[id,p.photoRev]))});if(!ready)return;
+  const x=(initial instanceof Promise?await initial:null)||await api('sync',{desk:true,groups:true,groupRows:true,previews,stamp:offline?'':syncStamp,photos:Object.fromEntries([...cachedPhotos].map(([id,p])=>[id,p.photoRev]))},AbortSignal.timeout(12000));if(!ready||locking)return;
   connection(false);retryDelay=0;reconnectAt=0;lastSnapshot=Date.now();
   updates.start(!!x.live);
   if(typeof x.mail==='boolean')mailEnabled=x.mail;
@@ -1445,6 +1483,18 @@ async function sync(){
    return;
   }
   if(x.me.id!==user.id||x.me.pub!==user.pub)throw Error('Your account security code changed.');
+  // A ringing call must not wait for unrelated group keys and previews.
+  const ringing=x.calls.find(c=>c.status==='ringing'&&c.caller!==me.id);
+  if(ringing&&!phone.active){
+   const caller=x.contacts.find(p=>p.id===ringing.peer&&p.state==='friend');
+   if(caller){
+    await pinContacts([caller]);
+    if(ready&&!locking&&!pins.issue(caller.id)){
+     const cachedCaller=contacts.find(p=>p.id===caller.id&&p.pub===caller.pub);
+     phone.update(x.calls,[{...caller,name:cachedCaller?.name||caller.name,photo:caller.photo??cachedCaller?.photo}]);
+    }
+   }
+  }
   await pinContacts(x.contacts);
   const [nextRooms]=await Promise.all([
    x.rooms?.length?import('./groups.js').then(g=>g.inboxGroups(x.rooms,roomRows,me,crypt)):[],
@@ -1454,6 +1504,7 @@ async function sync(){
   if(!ready)return;
   if(namesAtStart!==nameVersion){syncStamp='';sync.again=true;return}
   support.update(x.desk,user.id);
+  readState.reconcile(x.contacts);readState.reconcile(nextRooms,'group/');
   roomRows=nextRooms;
   $('groups').classList.toggle('groupNews',!!x.groupNews);syncStamp=x.stamp||'';
   if(version===profileVersion&&!pendingEdits.length)me=x.me;else syncStamp='';
@@ -1487,7 +1538,10 @@ async function sync(){
      }else{
       ++ticket;rows=[];more=true;signature='';renderRows();await historyPage();
      }
-    }else if(!filter)await historyPage();
+    }else if(!filter){
+     if(lastThreadCheck>=fastAt&&Date.now()-fastAt<400&&threadLoaded&&(!p.latest||rows.some(m=>m.at===p.latest)))await markVisible(p);
+     else await historyPage();
+    }
    }
   }
   appearance();renderList();
@@ -1582,7 +1636,10 @@ let protectedChats=new Set(),lockUnknown=false;
 const access=p=>chatAccess(p.id,!!user?.pin,lockUnknown,protectedChats);
 const isHidden=p=>access(p).hidden;
 const isProtected=p=>access(p).locked;
-const toolContext=()=>({live:updates.healthy,icon,prepareText,clearDraftTranslation:draftTranslation.clear,translated,activePair,translationPanel,makeView,avatar,mediaNode,showAttachment,reportAbuse,el,button,encryptionMark,messageSheet,confirmRemoval,clearSelection,api,crypt,me,reviewKey,rotationIssues,contacts:contacts.filter(p=>!isHidden(p)),toast,open,cleanup:fn=>overlayCleanup=fn});
+function groupSeen(id,seq){
+ readState.mark('group/'+id,seq);readState.reconcile(roomRows,'group/');renderList();
+}
+const toolContext=()=>({groupSeen,live:updates.healthy,icon,prepareText,clearDraftTranslation:draftTranslation.clear,translated,activePair,translationPanel,makeView,avatar,mediaNode,showAttachment,reportAbuse,el,button,encryptionMark,messageSheet,confirmRemoval,clearSelection,api,crypt,me,reviewKey,rotationIssues,contacts:contacts.filter(p=>!isHidden(p)),toast,open,cleanup:fn=>overlayCleanup=fn});
 const nearbyTools=async()=> (await import('./nearby.js')).nearby({...toolContext(),me:{...me,pub:user.pub}});
 async function scanFriend(){
  (await nearbyTools()).scanContact((handle,fp,camera)=>findHandle(handle,fp,camera));
@@ -1913,6 +1970,9 @@ function choose(p,verified=false){
  emojis.close();
  clearSelection();
  if(p&&isProtected(p)&&!verified)return verifyChat(()=>choose(p,true));
+ if(!p&&peer&&!filter&&threadLoaded&&!locking&&!isProtected(peer)&&!isHidden(peer)&&!document.hidden){
+  markVisible(peer);warm.remember(peer,rows,Date.now());
+ }
  if(p){queueMicrotask(armBack);lastInteraction=Date.now()}
  releaseVoice(log);
  unreadCount=p?.unread||0;unreadStart=undefined;$('searchStrip').hidden=true;searchRunning=false;
@@ -1925,7 +1985,12 @@ function choose(p,verified=false){
  typingAt=0;cancelReply();$('draft').value=drafts.get(p?.id)||'';compose();renderList();appearance();
  applyLook();
  reveal(p?$('room'):innerWidth<=740?document.querySelector('aside'):$('welcome'),'chat',p?1:-1);
- if(p){refreshPeer();drawQueue();if(!offline)historyPage().catch(()=>connection(true));if(innerWidth>740)$('draft').focus()}
+ if(p){
+  refreshPeer();drawQueue();
+  const recent=!isProtected(p)&&!isHidden(p)&&!pins.issue(p.id)&&warm.take(p,Date.now());
+  if(recent){rows=recent;more=rows.length===36;renderRows();log.scrollTop=log.scrollHeight}
+  if(!offline)historyPage().catch(()=>connection(true));if(innerWidth>740)$('draft').focus()
+ }
 }
 $('back').onclick=()=>choose(null);
 const side=(key,value)=>api('side',{peer:peer.id,key,value});
@@ -1963,8 +2028,20 @@ async function markVisible(p){
   covered:!!(emojis.open||phone.expanded||document.hidden||!document.hasFocus()||locking||document.querySelector('dialog[open]')||document.documentElement.hasAttribute('data-covered')),
   filtered:!!filter,height:log.clientHeight,bottom:log.scrollHeight-log.scrollTop-log.clientHeight
  });
- if(at)await side('opened',at);
+ if(!at||p.latest>at&&!rows.some(m=>m.at===p.latest))return;
+ const mark=Math.max(at,p.latest||0),was=p.unread;
+ readState.mark(p.id,mark);p.unread=0;readState.reconcile(contacts);renderList();
+ api('side',{peer:p.id,key:'opened',value:at},AbortSignal.timeout(9000)).catch(()=>{
+  readState.undo(p.id,mark);
+  if(!ready||locking)return;
+  const current=contacts.find(c=>c.id===p.id);
+  if(current&&current.latest<=mark){current.unread=was;renderList()}
+  syncStamp='';setTimeout(wakeInbox,1600);
+ });
 }
+function visibleNow(){if(peer&&threadLoaded&&ready&&!locking)markVisible(peer)}
+window.addEventListener('focus',visibleNow);
+modal.addEventListener('close',visibleNow);
 async function historyPage(older=false){
  if(!peer||filter||offline||pins.issue(peer.id))return;
  if(fetching){if(!older)refreshPending=true;return}
@@ -2086,6 +2163,7 @@ $('latest').onclick=()=>{
 watchThread(log,()=>!!peer&&!filter,updateJump);
 let scrollFrame;
 log.onscroll=()=>{
+ visibleNow();
  if(scrollFrame)return;
  scrollFrame=requestAnimationFrame(()=>{scrollFrame=0;updateJump();if(!filter&&more&&rows.length&&log.scrollTop<40)historyPage(true).catch(report)});
 };
@@ -3529,6 +3607,7 @@ function showUpdates(){
    releases.lastCheck?t('Web app up to date · Checked ')+time(releases.lastCheck):t('Checking for updates…');
   if(!nativeAndroid)return;
   const info=androidUpdate(navigator.userAgent,releases.android);
+  if(packaged&&ok!==false&&info.known)status.textContent=t('Checked')+' '+time(releases.lastCheck);
   const title=el('strong','',info.available?'Android '+info.latest+' available':info.known?t('Android app up to date'):t('Android app'));
   const installed=el('p','detail',t('Installed version ')+info.installed);
   android.replaceChildren(title,installed);
@@ -3555,8 +3634,8 @@ function showUpdates(){
   }
  }
  render();
- open('App updates',android,el('h3','',t('Automatic web updates')),status,check,
-  el('p','detail',t('Web changes load when the chat list is idle. Open conversations, calls, recordings and unsent messages delay a refresh.')),backSettings());
+ open('App updates',android,el('h3','',t(packaged?'Installed app':'Automatic web updates')),status,check,
+  el('p','detail',t(packaged?'The interface is installed on this device. Update the signed APK here to get new features.':'Web changes load when the chat list is idle. Open conversations, calls, recordings and unsent messages delay a refresh.')),backSettings());
  const listener=()=>{if(check.isConnected)render()};
  releases.onCheck=listener;
  overlayCleanup=()=>{if(releases.onCheck===listener)releases.onCheck=null};
@@ -3652,8 +3731,8 @@ for(const [id,action] of Object.entries({
  $(id).onclick=()=>{shortcuts.close();return action()};
 }
 const phone=calling({nativeCall:state=>saveOnPhone?.call?.(state),api,crypt,ding,quiet,toast,avatar,refresh:wakeInbox,me:()=>me});
-if(nativeAlertsV2)saveOnPhone.onInbox(wakeInbox);
-if(nativeAlertsV2)saveOnPhone.onAnswer(id=>{phone.answerFromAlert(id);wakeInbox()});
+if(nativeAlertsV2)saveOnPhone.onInbox(()=>{liveThread();wakeInbox()});
+if(nativeAlertsV2)saveOnPhone.onAnswer(id=>{reconnectAt=0;phone.answerFromAlert(id,!!user?.token&&!locking);wakeInbox()});
 $('voiceCall').onclick=()=>phone.start(peer,false);$('videoCall').onclick=()=>phone.start(peer,true);
 // Keep one browser step above the inbox. Back always unwinds visible layers,
 // including dialogs opened by a button instead of a route.
@@ -3715,13 +3794,17 @@ new MutationObserver(armBack).observe(document.body,{subtree:true,attributes:tru
 $('filter').addEventListener('input',armBack);
 
 window.addEventListener('pagehide',()=>{$('chatPhoto').close();stopVoice();drafts.flush();cancelRecording();phone.stop()});
-if('serviceWorker'in navigator){
+if(packaged){
+ // An upgraded installation may still have the old web-only worker.
+ navigator.serviceWorker?.getRegistration().then(r=>r?.unregister()).catch(()=>{});
+}else if('serviceWorker'in navigator){
  navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).catch(()=>{});
  const shareLanguage=()=>navigator.serviceWorker.controller?.postMessage('ui:'+language);
  navigator.serviceWorker.addEventListener('controllerchange',shareLanguage);
  navigator.serviceWorker.ready.then(reg=>reg.active?.postMessage('ui:'+language)).catch(()=>{});
 }
 const releases=autoUpdates({
+ packaged,
  state:()=>({
   ready:ready&&!offline&&!locking&&!document.documentElement.hasAttribute('data-covered'),
   busy:!!(nested()||rec||busy||editing||reply||draftError||pendingEdits.length||deliveries?.ordered().length||
@@ -3732,3 +3815,53 @@ const releases=autoUpdates({
 });
 init().catch(report);poll();
 requestAnimationFrame(()=>setTimeout(()=>$('launch')?.remove(),350));
+
+// A share is a request to review, never permission to send. No file URI,
+// recipient or message supplied by another app is trusted.
+let photoQueue=[],photoLoading=false;
+if(packaged){
+ saveOnPhone.onPhotos(ids=>{photoQueue=ids;offerPhotos()});
+ modal.addEventListener('close',()=>setTimeout(offerPhotos,250));
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(offerPhotos,300)});
+}
+async function offerPhotos(){
+ if(!packaged||!photoQueue.length||!ready||locking||document.hidden||phone.active||
+    photoLoading||document.querySelector('dialog[open]')||rec||busy||editing)return;
+ const queue=photoQueue,who=user.id;
+ photoLoading=true;
+ try{
+  const photo=await sharedPhoto(queue[0],fileLimit);
+  if(who!==user?.id||locking||photoQueue!==queue)return;
+  queue.shift();
+  const preview=el('img','sharedPreview');preview.alt=t('Photo');
+  const src=URL.createObjectURL(photo);preview.src=src;
+  const search=el('input'),list=el('div','photoTargets');
+  search.type='search';search.placeholder=t('Search chats');search.setAttribute('aria-label',search.placeholder);
+  function populate(){
+   const q=search.value.trim().toLocaleLowerCase();
+   const targets=[...contacts.filter(p=>p.state==='friend'&&!isHidden(p)&&!isProtected(p)&&!pins.issue(p.id)),
+    ...roomRows.filter(p=>p.joined&&p.trusted)];
+   list.replaceChildren();
+   for(const p of targets.filter(p=>p.name.toLocaleLowerCase().includes(q))){
+    const pick=async()=>{
+     if(!ready||locking||user?.id!==who||!modal.open)return;
+     if(p.group){
+      const {groups}=await import('./groups.js');
+      if(!preview.isConnected||locking||user?.id!==who)return;
+      close();return groups({...toolContext(),showGroups},{room:p.id,photo});
+     }
+     const next=contacts.find(c=>c.id===p.id&&c.state==='friend');
+     if(!next||isHidden(next)||isProtected(next)||pins.issue(next.id))return toast('Contact unavailable.');
+     close();choose(next);
+     if(peer?.id===next.id)review(photo,false,undefined,true);
+    };
+    list.append(p.group?button(p.name,pick,'line','users'):contactRow(p,'',pick));
+   }
+   if(!list.children.length)list.append(el('p','detail',t('No chats found')));
+  }
+  search.oninput=populate;populate();
+  open('Share photo',preview,search,list,button('Cancel',()=>{photoQueue=[];close()},'plain wide'));
+  overlayCleanup=()=>URL.revokeObjectURL(src);
+ }catch(e){photoQueue=[];toast(e.message||'Photo unavailable.')}
+ finally{photoLoading=false}
+}

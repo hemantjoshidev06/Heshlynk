@@ -415,3 +415,67 @@ html:root #gate:not(.joining) #verifySignup:not([hidden]){display:flex;gap:10px;
 html:root #gate:not(.joining) #verifySignup label{flex:1;min-width:0}
 html:root #gate:not(.joining) #verifySignup #challengeAddress,html:root #gate:not(.joining) #codeHint{flex:1 0 100%}
 html:root #gate:not(.joining) #codeHint{color:var(--mute);line-height:1.4}
+
+/* Installed apps, the Android share preview and the active call dock. */
+.sharedPreview{display:block;width:100%;height:min(26dvh,225px);object-fit:contain;background:#071915;border-radius:18px}
+.sharedThumb{height:66px;width:66px;border-radius:13px;object-fit:cover}
+.photoTargets{max-height:39dvh;overflow:auto;overscroll-behavior:contain}
+.photoTargets .contact{width:100%;min-height:60px}
+.installSteps{padding:16px;border:1px solid var(--line);border-radius:20px;background:var(--surface);text-align:left}
+.installSteps h3,.installSteps p{margin:0}
+.installSteps p{margin-top:8px;line-height:1.55}
+#call #quickRoutes[hidden],#call.mini #quickRoutes,#call.videoCall #quickRoutes,html[data-pip] #quickRoutes{display:none!important}
+html:root body #call[open]:not(.mini):not(.videoCall){
+ color:#f7fffc;background:radial-gradient(ellipse 85% 56% at 50% 12%,#154d47 0%,transparent 95%),linear-gradient(165deg,#0a2927,#061312 83%);
+ width:min(410px,calc(100vw - 36px));border:1px solid #b5f2db33;border-radius:32px;padding:22px;max-height:94dvh;overflow:auto;
+ box-shadow:0 22px 100px #0017106b
+}
+#call:not(.mini):not(.videoCall) #callStage{display:flex;align-items:center;flex-direction:column;gap:10px}
+#call:not(.mini):not(.videoCall) #minimize{background:#ffffff12;color:white;border:1px solid #fff2}
+#call:not(.mini):not(.videoCall) #callType{font-size:.83rem;letter-spacing:.04em;color:#adcdc7;line-height:44px;margin:0}
+#call:not(.mini):not(.videoCall) #callPortrait .avatar{width:clamp(82px,17dvh,144px);height:clamp(82px,17dvh,144px);font-size:2rem;box-shadow:0 0 0 7px #aaf9d810,0 0 0 8px #aaf9d81f;margin:18px auto 14px;border-radius:50%}
+#call:not(.mini):not(.videoCall) #caller{font-size:clamp(1.45rem,6.8vw,2rem);font-weight:650;color:white;margin:4px 0 0;max-width:95%;text-wrap:balance;overflow-wrap:anywhere}
+#call:not(.mini):not(.videoCall) #callState{color:#b6ddd6;font-size:1rem;margin:0 0 13px;font-variant-numeric:tabular-nums}
+#call #quickRoutes{display:flex;gap:5px;padding:5px;background:#020e0e80;border:1px solid #c9fff21c;border-radius:40px;width:100%;max-width:360px}
+#call #quickRoutes button,#call #soundRoutes button{display:flex;justify-content:center;align-items:center;gap:8px;min-height:46px;border:0;color:#eefcf5;background:transparent;flex:1 1 auto;font-size:.92rem;border-radius:30px}
+#call #soundRoutes{background:#112b29;color:#fff;box-shadow:0 14px 60px #0008}
+#call #quickRoutes button[aria-pressed=true],#call #soundRoutes button[aria-pressed=true]{background:#a2f2d5;color:#0d2924}
+html:root #call:not(.mini):not(.videoCall) .row{display:flex;width:100%;align-items:stretch;gap:9px;margin:8px auto 0;max-width:360px}
+html:root #call:not(.mini):not(.videoCall) .row button,html:root #call.receiving.videoCall .row button{flex:1;display:flex;flex-flow:column;align-items:center;justify-content:center;gap:6px;min-height:72px;background:#ffffff16;color:white;font-size:.9rem;border-radius:23px;padding:10px 4px;border:1px solid #fff1}
+html:root #call:not(.mini) .row button[hidden]{display:none!important}
+html:root body #call[open]:not(.mini) .row #answer{background:#90f2ca;color:#062e21}
+html:root body #call[open]:not(.mini) .row #end{background:#bf324a;color:#fff}
+#call.receiving .row #end{order:-1}
+#call .row :is(#mute,#answer,#end,#sound)::before,#call [data-route]::before{
+ content:"";width:22px;height:22px;background:currentColor;display:block;flex:none;
+ mask:var(--glyph) center / contain no-repeat;-webkit-mask:var(--glyph) center / contain no-repeat
+}
+#call [data-route]::before{width:18px;height:18px}
+#call [data-route],#call #sound{--glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M3 8h4l5-4v16l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14'/%3E%3C/svg%3E")}
+#call :is(#answer,#end,[data-route="Earpiece"]){--glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M3 3h5l2 5-3 2a18 18 0 0 0 7 7l2-3 5 2v5C12 23 1 12 3 3Z'/%3E%3C/svg%3E")}
+#call #end::before{transform:rotate(135deg)}
+#call #mute{--glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Crect x='9' y='2' width='6' height='13' rx='3'/%3E%3Cpath d='M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6'/%3E%3C/svg%3E")}
+#call.videoCall:not(.receiving) .row :is(#mute,#end,#sound)::before{display:none}
+@media(max-width:640px) and (min-height:595px){
+ html:root body #call[open]:not(.mini):not(.videoCall){width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0;padding:max(18px,var(--phone-top,0px),env(safe-area-inset-top)) 20px max(24px,var(--phone-bottom,0px),env(safe-area-inset-bottom))}
+ #call:not(.mini):not(.videoCall) #callStage{min-height:100%}
+ #call:not(.mini):not(.videoCall) #callPortrait{margin-top:auto}
+ #call:not(.mini):not(.videoCall) #callState{margin-bottom:auto}
+}
+@media(max-height:510px){
+ #call:not(.mini):not(.videoCall) #callPortrait{display:none}
+ #call:not(.mini):not(.videoCall) #callStage{gap:3px}
+}
+@media(prefers-reduced-motion:no-preference){
+ html:not([data-still]) #call[open]:not(.mini) #callStage .row{animation:callDockIn .26s cubic-bezier(.2,.85,.3,1) both}
+ html:not([data-still]) #call[open]:not(.mini) #quickRoutes button{transition:color .16s,background-color .19s,transform .18s}
+ html:not([data-still]) :is(.photoTargets .contact,#call .row button,#call #quickRoutes button):active{transform:scale(.95)}
+ html:not([data-still]) #call.receiving:not(.mini) #answer::before{animation:answerRing 1.85s ease-in-out 5}
+ html:not([data-still]) .sharedPreview{animation:callDockIn .23s cubic-bezier(.2,.85,.3,1)}
+}
+@keyframes answerRing{0%,24%,100%{transform:rotate(0)}6%,18%{transform:rotate(-10deg)}12%{transform:rotate(13deg)}}
+@keyframes callDockIn{from{opacity:0;transform:translateY(13px) scale(.98)}to{opacity:1;transform:none}}
+
+html.androidApp #gate .entryForm footer{padding-bottom:max(14px,var(--phone-bottom,0px),env(safe-area-inset-bottom))}
+html.androidApp #gate #authError:not(:empty){line-height:1.35}
+html.androidApp #gate .entryForm{padding-bottom:max(22px,var(--phone-bottom,0px))}

@@ -79,11 +79,27 @@ export function reveal(node,kind='page',direction=1){
   {opacity:1,transform:'scale(1.06) rotate(2deg)',offset:.72},rest
  ],205,0,'cubic-bezier(.22,.65,.32,1)');
  if(kind==='tab')return play(node,[{opacity:.6,transform:'translateX('+direction*16+'px)'},rest],205);
- if(kind==='chat')return play(node,[{opacity:.7,transform:'translateX('+direction*(direction>0?30:19)+'px)'},rest],250);
- if(kind==='panel')return play(node,[{opacity:.46,transform:'translateX('+direction*20+'px)'},rest],215);
+ if(kind==='chat')return play(node,[{opacity:.78,transform:'translateX('+direction*(direction>0?25:14)+'px) scale(.993)'},rest],210,0,'cubic-bezier(.18,.85,.24,1)');
+ if(kind==='panel')return play(node,[{opacity:.62,transform:'translateX('+direction*15+'px) translateY(4px)'},rest],195);
  if(kind==='filter')return play(node,[{transform:'scale(.93)'},{transform:'scale(1.02)',offset:.7},{transform:'none'}],195);
  if(kind==='tick')return play(node,[{opacity:.5,transform:'scale(.72)'},{opacity:1,transform:'scale(1.14)',offset:.62},rest],220);
  return play(node,[{opacity:.58,transform:'translateY(9px)'},rest],200);
+}
+// Only animate a visible conversation that moved, never an idle list refresh.
+export function reorder(before,after){
+ if(!moving()||!before.length||before.length!==after.length||before.length>80)return;
+ const key=n=>n.dataset.person||n.dataset.room;
+ const old=new Map(before.filter(key).map(n=>[key(n),n]));
+ if(!after.some((n,i)=>key(n)&&key(n)!==key(before[i]))||after.some(n=>key(n)&&!old.has(key(n))))return;
+ const moved=after.filter((n,i)=>key(n)&&key(n)!==key(before[i])).slice(0,9);
+ const positions=moved.map(n=>old.get(key(n)).offsetTop);
+ return ()=>{
+  const shifts=moved.map((n,i)=>positions[i]-n.offsetTop);
+  moved.forEach((n,i)=>{
+   const y=Math.max(-90,Math.min(90,shifts[i]));
+   if(y)play(n,[{translate:'0 '+y+'px',opacity:.78},{translate:'0 0',opacity:1}],215);
+  });
+ };
 }
 // A short entrance only for the nearest rows. No listeners on individual messages.
 export function revealThread(log){

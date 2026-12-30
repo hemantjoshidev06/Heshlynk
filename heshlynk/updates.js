@@ -11,7 +11,7 @@ export function androidUpdate(ua,release){
 export function mayApply({ready,hidden,online,idle,busy}){
  return ready&&!hidden&&online&&!busy&&idle>=8000;
 }
-export function autoUpdates({state,flush,announce}){
+export function autoUpdates({state,flush,announce,packaged=false}){
  const current=document.querySelector('meta[name="hesh-build"]')?.content;
  const stampKey='heshlynk-update-attempt';
  let checked=0,active=false,next='',lastAction=Date.now(),timer=0,queued=false,reloading=false;
@@ -60,7 +60,7 @@ export function autoUpdates({state,flush,announce}){
   try{
    const build=await version();
    checked=Date.now();
-   if(build===current){next='';try{sessionStorage.removeItem(stampKey)}catch{}}
+   if(packaged||build===current){next='';try{sessionStorage.removeItem(stampKey)}catch{}}
    else if(build!==next){
     next=build;announce();
     if('serviceWorker'in navigator)navigator.serviceWorker.getRegistration().then(r=>r?.update()).catch(()=>{});

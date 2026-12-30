@@ -2,6 +2,14 @@
 
 Earlier entries describe the settings and versions available at the time. See the [current setup guide](GUIDE.md) and [deployment checks](BETA.md) for this release.
 
+## v82 · Android 3.2 and installed web apps
+
+- Start Android with the signed local interface. Receive images from Gallery, choose a chat or group, and review before sending.
+- Show an immediate read state, reuse one recent ordinary text thread in memory, and overlap first sync with local startup.
+- Prepare incoming calls before unrelated previews. Add direct earpiece and speaker shortcuts on supported Android hardware.
+- Animate inbox movement and incoming calls with reduced-motion support. Show install guidance for iPhone, iPad, Windows and Linux.
+- No new migrations or secrets for this upgrade from 3.1.
+
 ## v81 · Android startup repair (3.1)
 
 - Install 3.1 over 3.0 with the same signing certificate. Leave the existing installation and its local storage in place.

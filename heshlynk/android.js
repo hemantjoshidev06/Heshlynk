@@ -40,7 +40,7 @@ export function audioOrigin(build,origin,path){
  return origin===(build===22?'https://orbit-heshverse.minordove32.chatgpt.site':'https://heshlynk.heshlynk.workers.dev');
 }
 export function androidFiles(notice){
- let port,active,request,directory,answer,inbox,translation,serial=0;
+ let port,active,request,directory,answer,inbox,photos,translation,serial=0;
  const queue=[];
  function nextSave(){
   if(active||!queue.length)return;
@@ -100,6 +100,11 @@ export function androidFiles(notice){
     return;
    }
    if(data==='inbox:changed'){if(build>=25&&trusted())inbox?.();return}
+   if(build>=32&&trusted()&&typeof data==='string'&&data.startsWith('photos:')){
+    const ids=photoTickets(data);
+    if(ids.length)photos?.(ids);
+    return;
+   }
    if(data.startsWith('audio:')){audio?.receive(data);return}
    if(data.startsWith('pip:')){
     if(audio&&trusted())document.documentElement.toggleAttribute('data-pip',data==='pip:on');
@@ -139,6 +144,7 @@ export function androidFiles(notice){
  });
  save.onAnswer=fn=>answer=fn;
  save.onInbox=fn=>inbox=fn;
+ save.onPhotos=fn=>photos=fn;
  save.directory=record=>{
   const payload='directory:'+JSON.stringify(record);
   if(!port)directory=payload;
@@ -210,4 +216,29 @@ function watchBars(port){
  window.addEventListener('resize',schedule);
  matchMedia('(prefers-color-scheme:dark)').addEventListener('change',schedule);
  schedule();
+}
+
+export function photoTickets(data){
+ if(!data.startsWith('photos:')||data.length>376)return [];
+ const ids=data.slice(7).split(',');
+ return ids.length<=10&&new Set(ids).size===ids.length&&ids.every(id=>/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id))?ids:[];
+}
+export async function sharedPhoto(id,limit,request=fetch){
+ if(photoTickets('photos:'+id).length!==1)throw Error('Invalid photo');
+ const response=await request('/_photo/'+id,{cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(60000)});
+ const mime=response.headers.get('content-type')?.split(';')[0];
+ if(!response.ok||!/^image\/(png|webp|jpeg|gif)$/.test(mime))throw Error('Choose a JPEG, PNG, GIF or WebP.');
+ const reader=response.body.getReader(),parts=[];
+ let size=0;
+ try{
+  for(;;){
+   const {value,done}=await reader.read();
+   if(done)break;
+   size+=value.byteLength;
+   if(size>limit)throw Error('Photo too large.');
+   parts.push(value);
+  }
+ }finally{await reader.cancel().catch(()=>{})}
+ if(!size)throw Error('Photo unavailable.');
+ return new File(parts,'Photo-'+Date.now()+'.'+mime.slice(6),{type:mime});
 }

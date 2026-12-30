@@ -15,7 +15,7 @@
 - Apply D1 migration 0023 after 0022, once. Back up before migrating. Keep the HUB binding, the existing VAPID keys and the authenticated gateway.
 - Configure `FCM_SERVICE_ACCOUNT` only on the private API Worker. Use a sender with permission to create FCM messages. The Android client configuration must belong to that project. Browsers use Web Push.
 - Configure `TURN_KEY_ID` and `TURN_API_TOKEN` on the private Worker. Check a relay connection on different networks. [Cloudflare pricing](https://developers.cloudflare.com/realtime/sfu/platform/pricing/) includes 1,000 GB of shared monthly TURN and SFU egress, then $0.05 per additional GB.
-- For the Android 3.1 release, verify the signing certificate, build with `node assemble.mjs --fcm` and compare the public APK hash with the signed local file. Test the downloaded APK as an in-place upgrade. Cold-start three times and check the login screen or inbox. Avoid rolling back to 3.0, which has a startup crash.
+- For the Android 3.2 release, verify the signing certificate, build with `node assemble.mjs --fcm` and compare the public APK hash with the signed local file. Test the downloaded APK as an in-place upgrade. Cold-start three times and check the login screen or inbox. Avoid rolling back to 3.0, which has a startup crash.
 - Before expanding, watch Worker requests and CPU errors, D1 rows read and written, Durable Object usage, pending file bytes, relay egress, mail errors and notification failures. Keep message text, credentials and device identifiers out of diagnostics.
 
 ## Invite in waves

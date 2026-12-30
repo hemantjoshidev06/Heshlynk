@@ -12,7 +12,7 @@ Push-Location $work
 try{
 function Confirm-AndroidTool{if($LASTEXITCODE -ne 0){throw "Android tool failed ($LASTEXITCODE)"}}
 New-Item -Path classes -ItemType Directory -Force|Out-Null
-javac -source 8 -target 8 -bootclasspath "$sdk;$tools\core-lambda-stubs.jar" -d classes (Join-Path $app 'Launcher.java') (Join-Path $app 'DeviceTranslation.java') (Join-Path $app 'CallService.java') (Join-Path $app 'CallAudio.java') (Join-Path $app 'MessageService.java') (Join-Path $app 'NoticeText.java') (Join-Path $app 'AnswerActivity.java') (Join-Path $app 'UpdateActivity.java') (Join-Path $app 'ReleaseFile.java')
+javac -source 8 -target 8 -bootclasspath "$sdk;$tools\core-lambda-stubs.jar" -d classes (Join-Path $app 'Launcher.java') (Join-Path $app 'BundledClient.java') (Join-Path $app 'ShareActivity.java') (Join-Path $app 'DeviceTranslation.java') (Join-Path $app 'CallService.java') (Join-Path $app 'CallAudio.java') (Join-Path $app 'MessageService.java') (Join-Path $app 'NoticeText.java') (Join-Path $app 'AnswerActivity.java') (Join-Path $app 'UpdateActivity.java') (Join-Path $app 'ReleaseFile.java')
 Confirm-AndroidTool
 jar cf launcher.jar -C classes .
 Confirm-AndroidTool

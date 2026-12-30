@@ -17,7 +17,15 @@ def shell = tasks.register('stageShell', Sync) {
     into(layout.buildDirectory.dir('sharedShell'))
     duplicatesStrategy = DuplicatesStrategy.FAIL
 }
-tasks.named('preBuild').configure { dependsOn shell }
+def client = tasks.register('stageClient', Exec) {
+    workingDir '../..'
+    commandLine 'node', 'assemble.mjs', '--android-assets'
+    inputs.files(fileTree('../../heshlynk'), '../../assemble.mjs', 'bundle.mjs', '../../worker/heshlynk.js')
+    inputs.property('supportEmail', providers.environmentVariable('HESH_SUPPORT_EMAIL').orElse(''))
+    outputs.dir(layout.buildDirectory.dir('clientAssets'))
+    doFirst { delete layout.buildDirectory.dir('clientAssets') }
+}
+tasks.named('preBuild').configure { dependsOn shell, client }
 android {
     namespace 'app.heshlynk.messenger'
     compileSdk 35
@@ -25,13 +33,14 @@ android {
         applicationId 'app.heshlynk.messenger'
         minSdk 24
         targetSdk 35
-        versionCode 31
-        versionName '3.1'
+        versionCode 32
+        versionName '3.2'
     }
     sourceSets {
         main {
             manifest.srcFile '../AndroidManifest.xml'
             java.setSrcDirs([layout.buildDirectory.dir('sharedShell')])
+            assets.srcDir(layout.buildDirectory.dir('clientAssets'))
             res.srcDirs = ['../res']
         }
         release.manifest.srcFile 'src/push.xml'

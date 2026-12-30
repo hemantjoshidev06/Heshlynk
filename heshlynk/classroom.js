@@ -293,7 +293,15 @@ export function groupFiles({room,me,api,el,button,mediaNode,showAttachment,log,m
   });
   node.dispose=()=>{dead=true;clean();if(url)URL.revokeObjectURL(url)};
  }
- return {attach,panel,file,photo,render,hide,get recording(){return !!rec||requesting},remember:(seq,box,expires)=>storeMedia(cache(seq),box,expires),
+ return {attach,panel,file,photo,render,hide,review(blob){
+  if(!isReady())return toast('Group unavailable.');
+  choose(blob);panel.hidden=false;
+  if(blob.type.startsWith('image/')){
+   const preview=el('img','sharedThumb');preview.alt=t('Photo');
+   const url=URL.createObjectURL(blob);preview.onload=preview.onerror=()=>URL.revokeObjectURL(url);
+   preview.src=url;panel.prepend(preview);
+  }
+ },get recording(){return !!rec||requesting},remember:(seq,box,expires)=>storeMedia(cache(seq),box,expires),
   forget:seq=>local('delete',cache(seq)).catch(()=>{}),close:()=>{stopped=true;hide()}};
 }
 

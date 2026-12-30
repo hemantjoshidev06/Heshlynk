@@ -144,3 +144,37 @@ export function reportPayload(kind,target,reason,note,block,message,consent){
  if(message&&consent===true)data.attachment={id:message.id,text:message.text,consent:true};
  return data;
 }
+
+// A delayed sync snapshot must not revive an already seen badge. Never hide
+// a newer incoming message behind an earlier receipt.
+export function readMarkers(){
+ const through=new Map();
+ return {
+  mark(key,at){if(at>0)through.set(key,Math.max(at,through.get(key)||0))},
+  undo(key,at){if(through.get(key)===at)through.delete(key)},
+  reconcile(rows,prefix=''){
+   for(const p of rows){
+    const id=prefix+p.id,value=through.get(id);
+    if(value&&p.latest<=value)p.unread=0;
+   }
+  }
+ };
+}
+// Keep one warm thread only for fast in-app back/return. No plaintext on disk.
+export function warmThread(){
+ let cache;
+ const valid=(p,x)=>x&&x.id===p.id&&x.pub===p.pub&&x.revision===p.revision&&
+  x.hiddenRevision===p.hiddenRevision&&x.latest===p.latest&&x.recentCall===p.recentCall;
+ return {
+  clear(){cache=null},
+  remember(p,rows,now){
+   cache=null;
+   if(!p||!rows.length||rows.some(m=>m.expires||m.onceonly||m.unreadable||m.media||m.caller))return;
+   cache={...p,until:now+30000,items:rows.slice(0,36)};
+  },
+  take(p,now){
+   const hit=cache;cache=null;
+   return valid(p,hit)&&!p.unread&&now<hit.until?hit.items:null;
+  }
+ };
+}

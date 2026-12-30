@@ -1,8 +1,14 @@
 # Heshlynk on Android
 
+## Local startup and Gallery
+
+The 3.2 Java shell serves packaged UI files under the existing HTTPS origin. The build copies only public client resources and applies the site CSP. Calls and chat use the same services. New client code for the installed Android app requires an APK update. Use **Settings → App updates**.
+
+Select up to ten pictures in Gallery, choose Share → Heshlynk, and review each recipient and photo before tapping Send. JPEG, PNG, WebP and GIF are supported. The activity accepts temporary read grants only. Five-minute, single-use local tickets keep the original provider URI out of the page. Locked and hidden contacts are excluded from the picker.
+
 ## Group notifications
 
-The Firebase build is **3.1 (31)**. It shares the existing WebView, call, update and direct-message code. Only this optional Android build uses Gradle and Firebase Messaging. The existing PowerShell build remains available without Firebase. Android 2.9 does not have the group notification receiver.
+The Firebase build is **3.2 (32)**. It shares the existing WebView, call, update and direct-message code. Only this optional Android build uses Gradle and Firebase Messaging. The existing PowerShell build remains available without Firebase. Android 2.9 does not have the group notification receiver.
 
 1. In the [Firebase console](https://console.firebase.google.com/), use the same project for both steps below. Register the Android package `app.heshlynk.messenger`. Save its **Android client** configuration at `android/fcm/google-services.json`. See [Android setup](https://firebase.google.com/docs/cloud-messaging/android/client). No Analytics, Firebase database or storage is required.
 2. Enable the **Firebase Cloud Messaging API (HTTP v1)**. Use a dedicated service account with permission `cloudmessaging.messages.create` in that project. Store the full service account JSON as the **FCM_SERVICE_ACCOUNT** secret on the private API Worker. Do not upload this credential to the browser, APK, repository or chat. See [HTTP v1 authorization](https://firebase.google.com/docs/cloud-messaging/send/v1-api) and [installation IDs](https://firebase.google.com/docs/cloud-messaging/migrate/tokens-to-fids). The server obtains short-lived access tokens. Web Push uses existing VAPID instead.
@@ -10,7 +16,7 @@ The Firebase build is **3.1 (31)**. It shares the existing WebView, call, update
 4. Use the existing signing keystore and the same local HESHLYNK_KEY_PASS procedure as the previous build. Run `./android/fcm/release.ps1 -Store <existing-keystore-path>` in PowerShell. Optionally pass the path to gradle.bat using -Gradle. The script checks the signer against assetlinks.json and verifies the package and version. It also uses the JDK jar tool and Android dexdump to verify that every shell component is present in the signed APK. It does not generate keys. Run `node assemble.mjs --fcm` to include the verified APK and its update metadata, then publish that build. Plain `node assemble.mjs` continues to use the bundled legacy release.
 5. Install over 2.9 or 3.0 on a phone with Google Play services. Allow notifications and leave Heshlynk in the background with the screen locked. Send a group message, then a group photo. Each should show only a generic notification. Check muted and unmuted groups, overnight quiet hours, sound off, disabled alerts, direct previews and an incoming call. Test the browser with its window closed. Confirm opening a group on another device prevents stale alerts. Android force-stop and browser push restrictions can prevent background delivery.
 
-The Firebase service receives a data-only wake, never a notification containing chat content. It checks the scoped alert subscription before showing anything. Revoking the subscription clears its Firebase installation ID and pending alerts. If the API Worker lacks the secret or Firebase rejects a send, the existing native stream can still wake build 31. A successful provider response does not guarantee device delivery.
+The Firebase service receives a data-only wake, never a notification containing chat content. It checks the scoped alert subscription before showing anything. Revoking the subscription clears its Firebase installation ID and pending alerts. If the API Worker lacks the secret or Firebase rejects a send, the existing native stream can still wake build 32. A successful provider response does not guarantee device delivery.
 
 Build 29 adds immersive Ink Relay through the origin-checked WebMessagePort. It uses WindowInsetsController on Android 11+ and immersive sticky flags on older devices. System bars return when you exit the game, leave full screen, switch apps or unload the page. No new permissions. Install over 2.8 using the same signing certificate.
 
@@ -22,7 +28,7 @@ Test on two phones with new incoming direct and group attachments. Reopen the ch
 
 Build 26 adds the origin-checked translation bridge and Indonesian notification and update labels. On Android 12+ it requests an on-device translator from the system for the selected language pair. Unsupported devices keep normal chat working. A model may need installing before first use. Test a supported pair, an unavailable pair and the original-text toggle on two devices. Build with the existing signing key before running the web assembly step.
 
-The [public installer](https://heshlynk.heshlynk.workers.dev/Heshlynk.apk?v=31) is Android 3.1 (31) for app.heshlynk.messenger. The repository file android/Heshlynk.apk is the legacy version 2.9 (29). The new layout extends behind system bars on Android 11 and newer. Earlier Android versions use theme-matched bar colors. It opens the production HTTPS site in a dedicated Android System WebView, with no browser on startup or fallback tab. A deliberate tap on an external HTTP link can open another app. Connection failures present a retry button. The app needs an up-to-date Android System WebView.
+The [public installer](https://heshlynk.heshlynk.workers.dev/Heshlynk.apk?v=32) is Android 3.2 (32) for app.heshlynk.messenger. The repository file android/Heshlynk.apk is the legacy version 2.9 (29). The new layout extends behind system bars on Android 11 and newer. Earlier Android versions use theme-matched bar colors. The APK serves its local client at the existing HTTPS origin inside Android System WebView. The API, signed updates and optional language packs still use the network. A deliberate tap on an external HTTP link can open another app. Connection failures present a retry button. The app needs an up-to-date Android System WebView.
 
 The WebView has its own session, so sign in once with your existing email or username and password. Contact and message history syncs from the same server. Earlier browser-only attachments, drafts, wallpapers, app lock, notes and settings stored on the device are still in the previous browser. For older media use Back up this chat in that browser and Open encrypted backup in the app. Do not clear the browser's storage. An exported backup opens separately.
 
@@ -66,7 +72,7 @@ Test both directions on two phones. Try wired and Bluetooth connect, disconnect,
 
 ## Build a release
 
-For Android 3.1 follow [Group notifications](#group-notifications). The instructions below build the legacy shell without Firebase.
+For Android 3.2 follow [Group notifications](#group-notifications). The instructions below build the legacy shell without Firebase.
 
 1. Install a JDK 17 and the Android SDK platform 35 and Windows build tools 35.0.0. Set JAVA_HOME, add the JDK bin to PATH and set ANDROID_HOME. Use a developer-owned Android signing keystore outside the repository, with alias heshlynk. Keep the same signing key for future updates. Back it up securely.
 2. For a new origin, update the fixed host in Launcher.java. Choose a unique application ID for an independent build. Update the manifest, Java package, asset links and checks together. Increase versionCode for updates.

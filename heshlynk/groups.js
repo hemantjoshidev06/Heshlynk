@@ -196,7 +196,7 @@ export function groupSearch({log,top,el,button,older,now}){
  bar.hidden=true;bar.setAttribute('role','search');bar.append(close,input,previous,next,controls);top.append(launch);
  return {bar,refresh,get engaged(){return !bar.hidden&&!!input.value.trim()}};
 }
-export function groups({live=()=>false,icon,prepareText,clearDraftTranslation,activePair,translationPanel,makeView,translated=async data=>data,avatar,mediaNode,showAttachment,reportAbuse,encryptionMark,messageSheet,confirmRemoval,clearSelection,me,contacts,crypt,api,el,open,button,toast,cleanup,showGroups,rotationIssues,reviewKey},start='list'){
+export function groups({groupSeen=()=>{},live=()=>false,icon,prepareText,clearDraftTranslation,activePair,translationPanel,makeView,translated=async data=>data,avatar,mediaNode,showAttachment,reportAbuse,encryptionMark,messageSheet,confirmRemoval,clearSelection,me,contacts,crypt,api,el,open,button,toast,cleanup,showGroups,rotationIssues,reviewKey},start='list'){
  let dirty=false;
  const hint=text=>el('p','detail',text);
  function create(){
@@ -324,7 +324,7 @@ export function groups({live=()=>false,icon,prepareText,clearDraftTranslation,ac
    ...controls,button('Report',()=>reportAbuse('group',room.id,room.name),'line','shield'),
    ...(invite?[]:[hint('Leaving removes your access. Earlier messages remain with the group.')]),action,button('All groups',()=>list(),'plain wide'));
  }
- function chat(room,restored=''){
+ function chat(room,restored='',shared){
   const log=el('section','groupLog'),info=el('p','groupStatus'),form=el('form','groupForm'),draft=el('textarea'),top=el('div','groupHeading');
   let preferences,closed=false,fetching=false,latest=0,first=0,again=false,more=false,pending;
   log.setAttribute('role','log');draft.maxLength=2000;draft.rows=1;draft.placeholder='Message group';draft.setAttribute('aria-label','Message group');
@@ -542,6 +542,7 @@ export function groups({live=()=>false,icon,prepareText,clearDraftTranslation,ac
   }});
   form.append(files.attach,draft,send,files.file,files.photo);
   open('Group chat',top,search.bar,banner,verify,log,info,contextBar,files.panel,form);
+  if(shared)files.review(shared);
   const stopWatching=watchThread(log,()=>!closed&&search.bar.hidden);
   const emojis=composerEmoji({el,button,toast,draft,thread:form.parentElement,room:true});
   const fetchOriginal=quoteLoader(async(seq,rev)=>{
@@ -578,7 +579,7 @@ export function groups({live=()=>false,icon,prepareText,clearDraftTranslation,ac
     const deliveryFor=visible.filter(n=>n.post.author===me.id&&!n.post.deliveredAt).map(n=>n.post.seq);
     const page=await api('circleHistory',{room:room.id,deferSeen:true,reactions:targets,deliveryFor,...(seenThrough>seen?{seenThrough}:{}),...(older?{before:first}:{after:latest})});
     if(closed||preferences)return;
-    if(seenThrough>seen)seen=seenThrough;
+    if(seenThrough>seen){seen=seenThrough;groupSeen(room.id,seen)}
     clockOffset=page.now-Date.now();
     for(const receipt of page.deliveries||[]){
      const b=bubble(receipt.seq);
@@ -669,6 +670,7 @@ export function groups({live=()=>false,icon,prepareText,clearDraftTranslation,ac
     if(older)log.scrollTop=log.scrollHeight-end;else if(near&&!search.engaged)log.scrollTop=log.scrollHeight;
     if(nodes.length||older||!latest)search.refresh(more,older);
     if(firstPaint){revealThread(log);firstPaint=false}
+    if(!older&&nodes.length)requestAnimationFrame(()=>{if(!closed&&readThrough()>seen)load()});
     refreshing=false;
     info.textContent=latest||frozen?'':t('Start the conversation');
    }catch(e){if(e.status===403){resetLog();draft.disabled=true;send.disabled=true}if(e.issue)updateBanner(e.issue);info.textContent=e.message}
@@ -707,7 +709,7 @@ export function groups({live=()=>false,icon,prepareText,clearDraftTranslation,ac
  }
  if(start?.room){
   return currentRoom(start.room,{me,crypt,api}).then(room=>{
-   if(!document.querySelector('dialog[open]')&&room.joined)chat(room);
+   if(!document.querySelector('dialog[open]')&&room.joined)chat(room,'',start.photo);
   }).catch(e=>{if(e.issue)reviewKey(e.issue);else toast(e.message)});
  }
  if(start==='create')create();else return inline();

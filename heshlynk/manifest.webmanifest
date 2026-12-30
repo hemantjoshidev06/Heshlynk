@@ -31,6 +31,8 @@
     "communication",
     "social"
   ],
+  "orientation": "any",
+  "launch_handler": {"client_mode":"focus-existing"},
   "prefer_related_applications": false,
   "display_override": [
     "standalone",

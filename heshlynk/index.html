@@ -2,6 +2,10 @@
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="hesh-build" content="__HESH_BUILD__"><title>Heshlynk</title><meta name="theme-color" content="#087564">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Heshlynk">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="icon" href="/mark.svg"><link rel="apple-touch-icon" href="/192.png">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/byte.css"><link rel="stylesheet" href="/refresh.css"><link rel="stylesheet" href="/default.css"><link rel="stylesheet" href="/interactions.css"><link rel="stylesheet" href="/extras.css"><link rel="stylesheet" href="/relay.css"><link rel="stylesheet" href="/finish.css"><link rel="stylesheet" href="/polish.css">
 <link rel="stylesheet" href="/inbox.css"><link rel="stylesheet" href="/launch.css">
@@ -53,7 +57,7 @@
 <div id="google" hidden><div class="or">or</div><a href="/google" class="outline wide">Continue with Google</a></div>
 <div class="switch"><span id="ask">New to Heshlynk?</span> <button class="plain" id="switch">Create account</button></div>
 </section>
-<button id="install" class="plain"><i data-i="down"></i>Get the Android app</button>
+<button id="install" class="plain"><i data-i="down"></i>Get Heshlynk</button>
 <button id="previous" hidden class="plain">Open saved Orbit chats</button>
 <footer><i data-i="lock"></i>Messages are encrypted on your device</footer>
 </div></div></div>
@@ -132,6 +136,7 @@
 <video id="remote" autoplay playsinline aria-label="Incoming video"></video><video id="local" muted autoplay playsinline aria-label="Your camera preview"></video>
 <button id="videoFit" type="button" hidden title="Show full video" aria-label="Show full video"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5M8 12h8"/></svg></button>
 <div id="soundRoutes" hidden></div>
+<div id="quickRoutes" hidden role="group" aria-label="Audio output"></div>
 <div class="row"><button id="answer" class="primary">Answer</button><button id="mute">Mute</button><button id="camera">Camera off</button><button id="flip" hidden>Flip</button><button id="lowData" aria-pressed="false" hidden>Low data</button><button id="sound" hidden>Sound</button><button class="red" id="end">End</button></div>
 </div>
 </section>

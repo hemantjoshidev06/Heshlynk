@@ -37,6 +37,7 @@ public final class Launcher extends Activity {
  private static final int PICK=101, MEDIA=102, SAVE=103, NOTICES=104;
  private WebMessagePort permissionPort;
  private WebView web;
+ private BundledClient client;
  private int topInset,bottomInset;
  // Extend the web surface behind the system bars. Keep only the keyboard and
  // side cutouts outside the viewport, then move interactive controls in CSS.
@@ -116,6 +117,7 @@ public final class Launcher extends Activity {
 
  @Override public void onCreate(Bundle state){
   super.onCreate(state);
+  client=new BundledClient(this);
   root=new FrameLayout(this);
   root.setBackgroundColor(Color.rgb(244,248,246));
   setContentView(root);
@@ -162,6 +164,14 @@ public final class Launcher extends Activity {
    try{web=new WebView(this);}catch(RuntimeException e){
     toast("Please update Android System WebView.");failed();return;
    }
+  if(client.bundled)try{
+   final BundledClient packaged=client;
+   ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient(){
+    @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request){
+     return packaged.intercept(request);
+    }
+   });
+  }catch(RuntimeException ignored){}
    root.addView(web,0,new FrameLayout.LayoutParams(-1,-1));
    WebSettings settings=web.getSettings();
    settings.setJavaScriptEnabled(true);
@@ -183,7 +193,8 @@ public final class Launcher extends Activity {
    web.setWebChromeClient(new Features());
   }
   error.setVisibility(View.GONE);web.setVisibility(View.VISIBLE);
-  loading.setVisibility(View.VISIBLE);web.loadUrl(HOME);
+  loading.setVisibility(View.VISIBLE);
+  if(client.bundled)web.loadUrl(HOME+"?installed=32");else web.loadUrl(HOME);
  }
  private void failed(){
   endCall();
@@ -191,6 +202,9 @@ public final class Launcher extends Activity {
   error.setVisibility(View.VISIBLE);loading.setVisibility(View.GONE);
  }
  private final class Pages extends WebViewClient {
+  @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){
+   return client.intercept(request);
+  }
   @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){
    if(!request.isForMainFrame())return true;
    Uri dest=request.getUrl();
@@ -437,6 +451,9 @@ public final class Launcher extends Activity {
   if(channel==null||!inside()||!visible)return;
   String id=AnswerActivity.take();
   if(id!=null)notifyPage(channel,"answer:"+id);
+  ShareActivity.deliver(client);
+  String photos=client.take();
+  if(photos!=null)notifyPage(channel,photos);
  }
  private void notifyPage(WebMessagePort target,String text){
   runOnUiThread(()->{if(target!=null&&target==channel)target.postMessage(new WebMessage(text));});
@@ -628,6 +645,7 @@ public final class Launcher extends Activity {
   deliverAnswer();
  }
  @Override protected void onDestroy(){
+  if(client!=null)client.clear();
   disconnect();audio.shutdown();io.shutdown();
   if(web!=null){root.removeView(web);web.destroy();web=null;}
   super.onDestroy();
