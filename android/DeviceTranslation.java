@@ -8,6 +8,7 @@ import java.util.function.Consumer;
 import org.json.JSONObject;
 
 // Loaded only on API 31+. No Intent, network fallback or persistence of text.
+@android.annotation.TargetApi(31)
 final class DeviceTranslation {
  static boolean settings(Context context){
   try{

@@ -444,6 +444,7 @@ public final class Launcher extends Activity {
  // Never accept a filesystem path, content URI or arbitrary MIME from the page.
  // Pending rows stay invisible until the exact announced length has arrived.
  private void beginMedia(String text)throws IOException{
+  if(Build.VERSION.SDK_INT<29)throw new IOException();
   String[] job=text.split(":",4);
   if(job.length!=4)throw new IOException();
   String ext=job[1],mime;

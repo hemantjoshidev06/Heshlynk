@@ -12,7 +12,7 @@ if(!$env:HESHLYNK_KEY_PASS){throw 'Unlock the existing signing key locally first
 $pass=$env:HESHLYNK_KEY_PASS
 $env:HESHLYNK_KEY_PASS=$null
 try{
- & $Gradle -p $PSScriptRoot assembleRelease
+ & $Gradle -p $PSScriptRoot assembleRelease --rerun-tasks --no-build-cache
  if($LASTEXITCODE){throw 'Firebase build failed'}
  $file=Get-Item -LiteralPath "$build\outputs\apk\release\Heshlynk-release-unsigned.apk"
  $env:HESHLYNK_KEY_PASS=$pass
@@ -29,7 +29,9 @@ if($target.sha256_cert_fingerprints -cnotcontains $fingerprint){throw 'Unexpecte
 $info=& "$tools\aapt.exe" dump badging $apk
 if($LASTEXITCODE -or $info[0] -notmatch "^package: name='([^']+)' versionCode='([0-9]+)' versionName='([0-9.]+)'"){throw 'Cannot verify package'}
 $package=$Matches[1];$code=[int]$Matches[2];$version=$Matches[3]
-if($package -cne $target.package_name -or $code -le 29){throw 'Unexpected package or version'}
-@{package=$package;code=$code;version=$version;certificate=$fingerprint;sha256=(Get-FileHash -LiteralPath $apk).Hash.ToLower()} |
+if($package -cne $target.package_name -or $code -lt 31){throw 'Unexpected package or version'}
+& node "$PSScriptRoot\verify-apk.mjs" $apk "$tools\dexdump.exe"
+if($LASTEXITCODE){throw 'Packaged component verification failed'}
+@{package=$package;code=$code;version=$version;certificate=$fingerprint;componentsVerified=$true;sha256=(Get-FileHash -LiteralPath $apk).Hash.ToLower()} |
  ConvertTo-Json | Set-Content -LiteralPath "$build\verified-release.json" -Encoding Ascii
 Write-Output "Verified $package $version. Run node assemble.mjs --fcm from the project root."

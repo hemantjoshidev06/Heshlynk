@@ -2,6 +2,12 @@
 
 Earlier entries describe the settings and versions available at the time. See the [current setup guide](GUIDE.md) and [deployment checks](BETA.md) for this release.
 
+## v81 · Android startup repair (3.1)
+
+- Install 3.1 over 3.0 with the same signing certificate. Leave the existing installation and its local storage in place.
+- Package the shared shell and Firebase classes together. Check every Android entry point in the signed APK before generating update metadata. This fixes the missing GroupPushApp crash before the launcher opened.
+- No database migration or new server settings are required for this repair.
+
 ## v80 · Group notifications and Android 3.0
 
 Apply [0023_group_alerts.sql](drizzle/0023_group_alerts.sql) after 0022 before updating the API Worker. This adds a personal group mute, an Android installation ID and an expiring per-device queue of post references. Back up D1 before applying the migration. Deploy the updated API Worker and the browser bundle together. Keep the existing VAPID keys, HTTPS origin and bindings.

@@ -22,7 +22,7 @@ public final class CallService extends Service {
     .setContentIntent(PendingIntent.getActivity(this,412,new Intent(this,Launcher.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT)).build();
    if(Build.VERSION.SDK_INT>=30)startForeground(412,notice,ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE|(video?ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA:0));
    else startForeground(412,notice);
-  }catch(RuntimeException e){stopSelf(id);android.widget.Toast.makeText(this,"Keep Heshlynk open for this call.",0).show();}
+  }catch(RuntimeException e){stopSelf(id);android.widget.Toast.makeText(this,"Keep Heshlynk open for this call.",android.widget.Toast.LENGTH_SHORT).show();}
   return START_NOT_STICKY;
  }
 }

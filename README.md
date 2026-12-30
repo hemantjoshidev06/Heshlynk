@@ -4,7 +4,7 @@
 
 **A private messenger for web and Android, built for conversations that outlast a bad connection.**
 
-[Open Heshlynk](https://heshlynk.heshlynk.workers.dev/) · [Download Android 3.0](https://heshlynk.heshlynk.workers.dev/Heshlynk.apk?v=30) · [Privacy](https://heshlynk.heshlynk.workers.dev/privacy.html) · [Beta checks](BETA.md)
+[Open Heshlynk](https://heshlynk.heshlynk.workers.dev/) · [Download Android 3.1](https://heshlynk.heshlynk.workers.dev/Heshlynk.apk?v=31) · [Privacy](https://heshlynk.heshlynk.workers.dev/privacy.html) · [Beta checks](BETA.md)
 
 ## Try it with a friend
 
@@ -49,7 +49,7 @@ The large-file check exercises 500 MiB transfers. Run it on a machine with enoug
 | Android | [Build and signing](android/README.md) · [Firebase module](android/fcm/) |
 | Operations | [Setup guide](GUIDE.md) · [Email](EMAIL-SETUP.md) · [Configuration](.env.example) · [Domain migration](MIGRATION.md) |
 
-**Upgrading from v79.** Back up D1 and apply [0023](drizzle/0023_group_alerts.sql) once after 0022. Deploy the private Worker before the matching client. Follow the [Android group notification instructions](android/README.md#group-notifications) to create the signed 3.0 build. Run `node assemble.mjs --fcm` to package that verified release. Plain `node assemble.mjs` retains the legacy 2.9 APK for development.
+**Upgrading from v79.** Back up D1 and apply [0023](drizzle/0023_group_alerts.sql) once after 0022. Deploy the private Worker before the matching client. Follow the [Android group notification instructions](android/README.md#group-notifications) to create the signed 3.1 build. Run `node assemble.mjs --fcm` to package that verified release. Plain `node assemble.mjs` retains the legacy 2.9 APK for development.
 
 Keep credentials, private keys, device data and production configuration outside Git. Check the [beta limits](BETA.md) before inviting people.
 

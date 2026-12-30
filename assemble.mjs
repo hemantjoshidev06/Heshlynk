@@ -46,7 +46,7 @@ if(fcm){
  const signer=JSON.parse(assets['/.well-known/assetlinks.json'])[0].target;
  if(release.package!==signer.package_name||!signer.sha256_cert_fingerprints.includes(release.certificate)||
   !Number.isSafeInteger(release.code)||release.code<=android.code||!/^\d+\.\d+$/.test(release.version)||
-  release.sha256!==android.sha256)throw Error('Verify and sign the Firebase release before assembly');
+  release.code<31||release.componentsVerified!==true||release.sha256!==android.sha256)throw Error('Verify and sign the Firebase release before assembly');
  android.code=release.code;android.version=release.version;
 }
 assets['/release.json']=JSON.stringify({build,android});

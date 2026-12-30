@@ -22,6 +22,7 @@ final class CallAudio {
  private final Runnable timeout=()->complete(false);
  private Runnable cancelSelection;
  // An accepted request can still fail during Bluetooth negotiation.
+ @android.annotation.TargetApi(31) // Only constructed by the Android 12+ routing branch.
  private static final class Selection implements AudioManager.OnCommunicationDeviceChangedListener {
   final AudioManager audio;
   final Handler handler;

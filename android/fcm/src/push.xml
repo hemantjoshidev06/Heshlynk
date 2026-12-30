@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
  <application android:name=".GroupPushApp">
+  <!-- Keep service types explicit in the Firebase variant as well as the base shell. -->
+  <service android:name="app.heshlynk.messenger.MessageService" android:foregroundServiceType="remoteMessaging" android:exported="false"/>
+  <service android:name="app.heshlynk.messenger.CallService" android:foregroundServiceType="microphone|camera" android:exported="false"/>
   <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false"/>
   <meta-data android:name="firebase_analytics_collection_enabled" android:value="false"/>
   <service android:name=".GroupPush" android:exported="false">

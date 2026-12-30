@@ -6,11 +6,16 @@ plugins {
 // Without the project configuration only an unsigned compile check is allowed.
 def configured = file('google-services.json').isFile()
 if (configured) apply plugin: 'com.google.gms.google-services'
-// Stage only the hand-written shell sources. The parent also contains this
-// module's output directory and must never be a Java source root.
+// One complete, package-aligned tree for javac, lint and the release packager.
+// The parent contains this module's build output, so only take top-level files.
 def shell = tasks.register('stageShell', Sync) {
-    from(file('..')) { include '*.java' }
+    from(file('..')) {
+        include '*.java'
+        into 'app/heshlynk/messenger'
+    }
+    from(file('src/main/java')) { include '**/*.java' }
     into(layout.buildDirectory.dir('sharedShell'))
+    duplicatesStrategy = DuplicatesStrategy.FAIL
 }
 tasks.named('preBuild').configure { dependsOn shell }
 android {
@@ -20,13 +25,13 @@ android {
         applicationId 'app.heshlynk.messenger'
         minSdk 24
         targetSdk 35
-        versionCode 30
-        versionName '3.0'
+        versionCode 31
+        versionName '3.1'
     }
     sourceSets {
         main {
             manifest.srcFile '../AndroidManifest.xml'
-            java.srcDirs = ['src/main/java', layout.buildDirectory.dir('sharedShell')]
+            java.setSrcDirs([layout.buildDirectory.dir('sharedShell')])
             res.srcDirs = ['../res']
         }
         release.manifest.srcFile 'src/push.xml'
