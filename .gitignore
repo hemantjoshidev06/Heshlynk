@@ -23,4 +23,9 @@ wrangler.toml
 *.tar.gz
 *.zip
 private-backup/
+google-services.json
+*firebase-adminsdk*.json
+android/fcm/.gradle/
+android/fcm/build/
+android/fcm/local.properties
 heshverse.code.html

@@ -350,3 +350,59 @@ test('account Worker behind the service gateway dispatches only private media to
  assert.equal(routes[0],routes[2]);assert.notEqual(routes[2],routes[3]);
  assert.ok(routes.every(route=>!route.includes(a.token)&&!route.includes(b.token)));
 });
+
+test('100 active users mix encrypted group bursts, direct sends, background delivery and 50 call setups',{timeout:60000},async t=>{
+ const {DB,req,raw}=setup(t);
+ const now=Date.now(),sql=(s,...values)=>DB.prepare(s).bind(...values);
+ const rooms=Array.from({length:10},()=>crypto.randomUUID());
+ const people=Array.from({length:100},(_,i)=>({
+  id:rand(15),token:rand(32),handle:'launch'+i,device:rand(12),proof:rand(32),room:rooms[Math.floor(i/10)]
+ }));
+ const keys=await Promise.all(rooms.map(()=>crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt'])));
+ const pairs=people.filter((_,i)=>i%2===0).map((a,i)=>[a,people[2*i+1]]);
+ await DB.batch(people.flatMap(p=>[
+  sql('INSERT INTO members(id,email,handle,name,verifier,pub,wrapped,verified) VALUES(?,?,?,?,?,?,?,1)',p.id,p.handle+'@example.test',p.handle,p.handle,rand(32),rand(65),rand(70)),
+  sql('INSERT INTO devices(token,id,owner,label,active,expires) VALUES(?,?,?,?,?,?)',digest(p.token),p.device,p.id,'Android',now,now+120000)
+ ]));
+ await DB.batch(pairs.flatMap(([a,b])=>[
+  sql('INSERT INTO links(pair,src,dst,accepted) VALUES(?,?,?,1)',[a.id,b.id].sort().join('.'),a.id,b.id),
+  sql('INSERT INTO sides(owner,peer) VALUES(?,?),(?,?)',a.id,b.id,b.id,a.id)
+ ]));
+ await DB.batch(rooms.map((room,i)=>sql('INSERT INTO circles(id,creator,creator_pub,title,created) VALUES(?,?,?,?,?)',room,people[i*10].id,rand(65),rand(70),now)));
+ await DB.batch(people.map(p=>sql('INSERT INTO circle_members(room,person,envelope,joined) VALUES(?,?,?,1)',p.room,p.id,rand(80))));
+ const all=fn=>Promise.all(people.map(fn));
+ t.after(()=>all(p=>p.reader?.cancel()));
+ await all(async(p,i)=>{
+  await req('enableNative',{proof:p.proof},p.token);
+  p.reader=(await raw('watch',{},p.token)).body.getReader();
+  assert.equal(await line(p.reader),'ready\n');
+  p.cipher=await seal(keys[Math.floor(i/10)],p.room,{text:p.handle});
+  p.note=rand(96);
+ });
+ await all(async(p,i)=>{
+  const message={room:p.room,nonce:crypto.randomUUID(),body:p.cipher};
+  const [group]=await Promise.all([req('circleSend',message,p.token),req('send',{peer:people[i^1].id,body:p.note,nonce:crypto.randomUUID()},p.token)]);
+  assert.equal((await req('circleSend',message,p.token)).seq,group.seq);
+ });
+ await all(async(p,i)=>{
+  assert.equal(await line(p.reader),'w\n');
+  const frame=await req('alertInbox',{proof:p.proof,groups:true,ringState:true});
+  assert.equal(frame.groups,9);
+  assert.deepEqual(frame.packets.map(x=>x.body),[people[i^1].note]);
+  const {rooms}=await req('sync',{groups:true,groupRows:true},p.token);
+  assert.equal(rooms.length,1);assert.equal(rooms[0].unread,9);
+  const {data}=await req('circleHistory',{room:p.room},p.token);
+  const names=await Promise.all(data.map(async r=>(await read(keys[Math.floor(i/10)],p.room,r.body)).text));
+  assert.deepEqual(names.sort(),people.filter(x=>x.room===p.room).map(x=>x.handle).sort());
+  await req('alertAck',{proof:p.proof,ids:frame.packets.map(x=>x.id)});
+ });
+ await Promise.all(pairs.map(async([a,b])=>{
+  const {id:call}=await req('call',{peer:b.id,data:rand(100),video:true},a.token);
+  const frame=await req('alertInbox',{proof:b.proof,ringState:true,groups:true});
+  assert.equal(frame.ring,call);assert.equal(frame.packets.length,0);assert.ok(!frame.groups);
+  await req('signal',{peer:a.id,call,action:'answer',data:rand(96)},b.token);
+  assert.equal((await req('signal',{peer:b.id,call,action:'wait'},a.token)).status,'active');
+  await req('signal',{peer:b.id,call,action:'end'},a.token);
+ }));
+ for(const table of ['circle_alerts','alert_queue'])assert.equal(DB.prepare('SELECT count(*) n FROM '+table).first().n,0);
+});

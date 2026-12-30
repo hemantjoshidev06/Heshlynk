@@ -380,7 +380,7 @@ export function groups({live=()=>false,icon,prepareText,clearDraftTranslation,ac
      if(state.creator!==room.creator||state.version!==room.version||state.roster!==room.roster||!owner&&room.creator===me.id)
       throw Error('Group changed. Refresh and try again.');
     }
-    Object.assign(room,{ttl:state.ttl,ownerOnly:state.ownerOnly,total:state.people.length});
+    Object.assign(room,{ttl:state.ttl,ownerOnly:state.ownerOnly,muted:state.muted||0,total:state.people.length});
     frozen=!!state.pending;updateBanner(verify.issue);subtitleText();
     return state.people;
    }

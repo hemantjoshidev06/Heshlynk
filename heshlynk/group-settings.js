@@ -29,7 +29,10 @@ export function memberMatches(person,query){
  return q.startsWith('@')?handle.includes(q.slice(1)):handle.includes(q)||person.name.toLowerCase().includes(q);
 }
 export async function updateGroupRule(api,room,field,value){
- if(field==='ttl'&&timers.some(([n])=>n===value)){
+ if(field==='muted'&&(value===0||value===1)){
+  const result=await api('circleMute',{room:room.id,muted:!!value});
+  room.muted=result.muted;
+ }else if(field==='ttl'&&timers.some(([n])=>n===value)){
   const result=await api('circleTimer',{room:room.id,ttl:value});
   room.ttl=result.ttl;
  }else if(field==='ownerOnly'&&policies.some(([n])=>n===value)){
@@ -77,7 +80,7 @@ export function groupSettings({room,me,contacts,el,button,icon,avatar,api,toast,
  }
  function rule(field,label,kind,choices){
   const line=row(label,kind);
-  if(!owner){
+  if(!owner&&field!=='muted'){
    line.append(tag(choices.find(([n])=>n===Number(room[field]))?.[1]||'Off','gpValue'));
    return line;
   }
@@ -88,7 +91,7 @@ export function groupSettings({room,me,contacts,el,button,icon,avatar,api,toast,
   const reset=()=>select.value=Number(room[field]);
   reset();select.onchange=()=>perform(async()=>{
    await updateGroupRule(api,room,field,Number(select.value));reset();
-   if(panel.isConnected)toast(field==='ttl'?'Timer updated for new messages':'Board permissions updated');
+   if(panel.isConnected)toast(field==='muted'?(room.muted?'Group muted':'Group unmuted'):field==='ttl'?'Timer updated for new messages':'Board permissions updated');
   },reset);
   line.append(select);return line;
  }
@@ -157,7 +160,8 @@ export function groupSettings({room,me,contacts,el,button,icon,avatar,api,toast,
   if(canAdd)actions.append(button('Add member',add,'','plus'));
   const translateRow=row('Auto translate','translate',()=>view('Auto translate',home,translate(home)));
   translateRow.append(tag(activePair()?'On':'Off','gpValue'),symbol('back'));
-  const preferences=card(rule('ttl','New messages disappear','clock',timers),rule('ownerOnly','Who can post to Board','board',policies),translateRow);
+  const preferences=card(rule('muted','Mute group','bell',[[0,'Off'],[1,'On']]),
+   rule('ttl','New messages disappear','clock',timers),rule('ownerOnly','Who can post to Board','board',policies),translateRow);
   const memberTitle=section('Members');
   memberTitle.append(el('span','',rows.length+' / 12'));
 

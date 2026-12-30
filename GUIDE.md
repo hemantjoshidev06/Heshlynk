@@ -1,6 +1,6 @@
 # Heshlynk
 
-An installable private messenger with an independent HTTPS origin and a signed Android app. The browser handles encryption, the Worker controls access and D1 stores chat records. On the hosted site, R2 holds temporary encrypted attachments. The standard website build uses JavaScript modules, CSS and browser APIs without npm dependencies. The optional online assistant is separate from private messaging.
+An installable private messenger with an independent HTTPS origin and a signed Android app. The browser handles encryption, the Worker controls access and D1 stores chat records. The public beta uses a separate storage service for temporary encrypted attachments. Independent installations can bind a private R2 bucket. The standard website build uses JavaScript modules, CSS and browser APIs without npm dependencies. The optional online assistant is separate from private messaging.
 
 **First conversation.** Use Find a friend, Scan QR or Invite. The contact link includes your username in the URL fragment. Only share it with people you want to find you. Opening the link does not send a request. Use the recovery key shortcut after registration and keep your key somewhere private.
 
@@ -18,7 +18,7 @@ New replies include a reference inside the encrypted message. The reader resolve
 
 **During a call** use the down arrow to return to chat. Drag the floating window to a corner or swipe toward an edge for a timer tab. Tap to expand. Peek only changes what you see on this device. Camera off stops capture. Low data targets 240p at up to 15 fps with a 150 kbps video cap. Network quality uses measured delay, packet loss and jitter when available. The Sound selector requires a host-provided window.HeshlynkAudio with listRoutes() or getRoutes() returning an array or JSON array of strings or {id,label} records and setRoute(id) or selectRoute(id). Android 2.2 and later supply this bridge over its origin-bound WebMessagePort. See [the Android guide](android/README.md) for call routing, permissions and device checks.
 
-[Heshlynk on Cloudflare](https://heshlynk.heshlynk.workers.dev/) is the web and Android 2.3 origin. Before updating an older Android installation read the [migration notes](android/README.md#cloudflare-transition).
+[Heshlynk on Cloudflare](https://heshlynk.heshlynk.workers.dev/) is the web and Android origin. Before updating an older Android installation read the [migration notes](android/README.md#cloudflare-transition).
 
 ## 1. Run it locally
 
@@ -27,7 +27,7 @@ New replies include a reference inside the encrypted message. The reader resolve
 
 ```sh
 node assemble.mjs
-node --test checks.mjs
+node --test *checks.mjs
 node preview.mjs
 ```
 
@@ -69,15 +69,15 @@ New users sign in by username, @username or email. Accounts from earlier builds 
 
 Save a one-use key from **Settings → Security → Set up recovery key** in a password manager. It wraps a copy of the existing private key on your device. Replacing the recovery key, changing the password, or successfully recovering invalidates the previous key. After a reset, create a fresh key. A reset signs out existing sessions but cannot remove downloaded copies. An enabled recovery key must be treated as an account secret.
 
-**Public sign-up requires an emailed code.** Configure all three [mail secrets and the verified sender](EMAIL-SETUP.md) on the account Worker. Login by username or email requires an eight-digit code after a correct password for older unverified accounts when mail is configured. Without a mail provider, existing users can still sign in. The local SQLite preview can create test accounts offline. Codes expire after ten minutes and are specific to their purpose.
+**Public sign-up requires an emailed code.** Configure the [Gmail relay or verified sender](EMAIL-SETUP.md) and an independent OTP secret on the account Worker. With email enabled, older unverified accounts enter a code after the correct password. The beta allows returning verified users to sign in with username or email and password. The local SQLite preview can create test accounts offline.
 
-For upgrades apply migrations 0004 through 0017 in order after 0003. Back up the existing database before manual migrations. Do not rerun migrations already applied.
+For upgrades back up the database, then apply outstanding [migrations](drizzle/) in order through 0023. Do not rerun migrations already applied.
 
 In **Settings → Privacy**, disable username and QR discovery to stop new lookups and requests. This leaves existing chats and pending requests intact. The server accepts up to 12 lookups per minute per account. Repeated failed sign-ins slow down first on the failing network. Successful logins do not consume the failure budget.
 
 Keep the Android signing key and passwords outside the repository. Keep an encrypted offline backup in a separate location and verify it before relying on it. The ZIP contains no signing key.
 
-Calls try both Cloudflare and Google STUN. TURN is optional. Some mobile networks still cannot connect directly. Unchanged scripts, styles, images and fonts support conditional requests. The HTML, update metadata, installer and private responses remain uncached by HTTP.
+Calls try both Cloudflare and Google STUN. The beta also provides short-lived Cloudflare TURN credentials when a direct route is unavailable. Independent deployments must configure their own relay. Unchanged scripts, styles, images and fonts support conditional requests. The HTML, update metadata, installer and private responses remain uncached by HTTP.
 
 ## 2. Project map
 
@@ -141,7 +141,7 @@ The SQL migration defines the exact schema. The database has no browser-facing q
 
 | Table | Access |
 | --- | --- |
-| members | Unique email and username. Only the owner can update their profile or settings. Exact username lookup returns permitted profile fields. Email is private and is not verified by an email service. |
+| members | Unique email and username. Only the owner can update their profile or settings. Exact username lookup returns permitted profile fields. The public beta verifies email by code and keeps it out of contact profiles. |
 | devices | Only the account holder can list or revoke their sessions. Tokens are random and hashed in the database with a 30-day lifetime. Signing out does not erase messages. |
 | links and sides | Only the recipient can accept an incoming request. Blocks stop messaging and calling. Each user has separate mute, archive, theme, clear-history and receipt state. |
 | letters | Both participants must be accepted and unblocked. The sender controls editing and deletion. The other user cannot read future messages before their scheduled time. Expired messages are filtered on the server. Saved flags are private. Pins, checklist state and reactions are shared. |
@@ -194,7 +194,7 @@ The existing browser deployment needs no owner setup for email and password. For
 
 ```sh
 node assemble.mjs
-node --test checks.mjs
+node --test *checks.mjs
 npx wrangler@4 login
 npx wrangler@4 d1 create heshlynk
 ```
@@ -222,12 +222,14 @@ npx wrangler@4 secret put GOOGLE_ID
 npx wrangler@4 secret put GOOGLE_SECRET
 ```
 
-The Worker generates its own VAPID keys. Web Push supports the listed Chrome, Firefox and Apple push endpoints. Web Push alerts use generic text. Browser permissions, operating system restrictions and provider availability affect delivery. While visible, the app normally checks every 1.35 seconds in chat and 3.2 seconds in the inbox. After 30 seconds of inactivity these intervals become 5 and 8 seconds. Active calls keep the 0.9 second interval. A browser push can trigger an immediate refresh. On Android 1.7 and newer, direct notifications use a user-enabled remote messaging foreground service with bounded HTTPS requests. Each idle request waits up to 20 seconds and checks a device-specific marker about every four seconds. This consumes Worker requests and database reads while connected. The phone can sleep or lose connectivity, so delivery times vary. Reopen after reboot or force-stop. Browser notifications use signed, empty Web Push messages. A browser service worker checks for pending encrypted envelopes using a key scoped to the subscription and acknowledges the packets it received. This changes the delivery tick without marking the conversation read, showing online presence, fetching attachments or disclosing any chat keys. The server stores a temporary reference per pending packet for up to a day. One browser profile can connect to one session at a time. Turning alerts off, signing out or revoking the device invalidates access. Muted chats and quiet sends do not trigger alerts. Browser permissions, connectivity, force-stop and system restrictions affect delivery. After clearing browser storage or signing back in, reconnect alerts. Scheduled messages become readable at the specified time. They do not wake a closed browser. Calls use direct WebRTC with a public STUN server. Some mobile and corporate networks require TURN. Set up the optional relay for these networks.
+With HUB configured, a visible client listens for wake hints and fetches changes through authenticated sync. Periodic refresh remains available if the connection drops. Newly scheduled messages use a Durable Object alarm. Browser notifications use signed, empty Web Push messages. The service worker checks pending alerts with a subscription-specific credential. Receiving a direct envelope can change the delivery tick without marking the conversation read or opening an attachment. Android uses its native delivery service for direct notifications and calls.
+
+Android 3.0 also uses Firebase Cloud Messaging for opt-in group alerts. The phone receives a wake signal, then checks which group posts are still eligible. Group mute, blocked contacts, quiet hours and device notification settings apply. See [Android setup](android/README.md#group-notifications) and the [beta checklist](BETA.md).
 
 ## 6. Improvements before wider use
 
-1. Audit the encryption, session handling, contact identity verification and abuse protection. Audit recovery, test the email provider and add key-change alerts.
-2. Replace polling with a push-driven live channel for scale. Currently the list shows up to 150 contacts and 50 recent calls. Message history pages contain 36 messages. Search decrypts history locally and can be expensive for long threads.
+1. Audit the encryption, session handling, contact identity verification and abuse protection. Audit recovery, test the email provider and review key-change alerts.
+2. Monitor live connections and fallback polling under real traffic. Currently the list shows up to 150 contacts and 50 recent calls. Message history pages contain 36 messages. Search decrypts history locally and can be expensive for long threads.
 3. Test Android installation, incoming-call wake-up, push and microphone permissions across real devices. Verify TURN on carrier networks and add an explicit ringing timeout across devices and reliable background scheduling.
 4. Add an encrypted direct device-to-device transfer for old media. Verify restore workflows and monitor database quotas. Test concurrent upload limits and larger histories before wider distribution.
 
@@ -242,7 +244,7 @@ The Worker generates its own VAPID keys. Web Push supports the listed Chrome, Fi
 ## Messaging and themes
 
 - **Settings** now has Light, Dark and System switches. Light uses cool, muted surfaces. Night and Byte remain in Appearance. The four Chat Theme previews adapt to the app mode. Set a short mood in the profile to share it with accepted contacts.
-- **Time capsule** sends encrypted text a week, month or year later, or on a custom date within a year. Open Scheduled messages to review, edit or delete your own capsules. The recipient can retrieve them on the first sync after the scheduled time. There is no separate scheduled push worker.
+- **Time capsule** sends encrypted text a week, month or year later, or on a custom date within a year. Open Scheduled messages to review, edit or delete your own capsules. The server checks the scheduled time and recipient eligibility before sending a wake hint. Sync also retrieves due messages.
 - **Memory Lane** uses the current device's calendar day to search the previous 30 years in this conversation. It excludes view-once and temporary messages. Photos still depend on an available attachment on this device or the unexpired relay. It creates no copies.
 - **Shared space** stores one encrypted board per accepted contact pair, with a note, up to eight tasks and a countdown. Save explicitly to share changes. Outdated edits are rejected. A separate revision counter prevents one person silently overwriting the other's work. The board persists independently of deleting or clearing messages. Empty all fields and save to clear the board.
 - **Chat settings → Disappearing messages** changes the timer for both people going forward. Personal defaults restores each sender's global choice. Timers start at server acceptance or scheduled delivery. Disappearing messages are excluded from new backups. New temporary attachment records are cleaned up on startup and periodically while the app is visible.

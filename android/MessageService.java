@@ -17,13 +17,13 @@ import org.json.*;
 // credential has neither the app session nor any chat decryption keys.
 public final class MessageService extends Service {
  private static final String STATUS="delivery", MESSAGES="messages", QUIET="quiet_messages", CALLS="calls";
- private static final int ONGOING=401, MESSAGE=402, RING=403, TEST=404;
+ private static final int ONGOING=401, MESSAGE=402, RING=403, TEST=404, GROUP=405;
  private static final String STORE="direct_messages";
  private static final class Revoked extends IOException {}
  private volatile Thread receiver;
  private volatile HttpsURLConnection inFlight;
  private String current;
- private static SharedPreferences store(Context c){return c.getSharedPreferences(STORE,MODE_PRIVATE);}
+ static SharedPreferences store(Context c){return c.getSharedPreferences(STORE,MODE_PRIVATE);}
  private static NotificationManager manager(Context c){return c.getSystemService(NotificationManager.class);}
  private static void channels(Context c){
   if(Build.VERSION.SDK_INT<26)return;
@@ -99,7 +99,7 @@ public final class MessageService extends Service {
  static void enable(Context c,String proof){
   if(!proof.matches("[A-Za-z0-9_-]{43}")||!allowed(c))throw new IllegalStateException();
   channels(c);
-  store(c).edit().putString("proof",proof).remove("marker").apply();
+  store(c).edit().putString("proof",proof).remove("marker").remove("groupRegistration").apply();
   try{start(c);}catch(RuntimeException ex){disable(c);throw ex;}
  }
  static void resume(Context c){
@@ -116,7 +116,7 @@ public final class MessageService extends Service {
  static void clearMessages(Context c){
   MessageService s=instance;
   if(s!=null)s.timer.post(s::stopRing);
-  manager(c).cancel(MESSAGE);manager(c).cancel(RING);
+  manager(c).cancel(MESSAGE);manager(c).cancel(RING);manager(c).cancel(GROUP);
  }
  static void disable(Context c){
   store(c).edit().clear().apply();
@@ -230,11 +230,14 @@ public final class MessageService extends Service {
   return base(channel,title,text,ongoing,0).build();
  }
  private Notification.Builder base(String channel,String title,String text,boolean ongoing,long timeout){
+  return base(this,new Intent(this,Launcher.class),channel,title,text,ongoing,timeout);
+ }
+ private static Notification.Builder base(Context context,Intent open,String channel,String title,String text,boolean ongoing,long timeout){
   boolean silent=ongoing||QUIET.equals(channel);
-  Intent open=new Intent(this,Launcher.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
-  PendingIntent tap=PendingIntent.getActivity(this,0,open,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-  Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,channel):new Notification.Builder(this);
-  int icon=getResources().getIdentifier("notice","drawable",getPackageName());
+  open.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+  PendingIntent tap=PendingIntent.getActivity(context,0,open,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+  Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(context,channel):new Notification.Builder(context);
+  int icon=context.getResources().getIdentifier("notice","drawable",context.getPackageName());
   b.setSmallIcon(icon).setColor(Color.rgb(8,117,100)).setContentTitle(title).setContentText(text)
    .setContentIntent(tap).setAutoCancel(!ongoing&&timeout==0).setOngoing(ongoing||timeout>0).setShowWhen(!ongoing)
    .setCategory(ongoing?Notification.CATEGORY_SERVICE:timeout>0?Notification.CATEGORY_CALL:Notification.CATEGORY_MESSAGE)
@@ -248,6 +251,22 @@ public final class MessageService extends Service {
    }
   }else if(timeout>0)b.setTimeoutAfter(timeout);
   return b;
+ }
+ static void groupNotice(Context c,String proof,JSONObject frame){
+  int count=frame.optInt("groups",0);
+  if(count<1||!proof.equals(store(c).getString("proof",""))||!allowed(c))return;
+  if(Launcher.visible){Launcher.inboxChanged();return;}
+  channels(c);
+  NotificationManager nm=manager(c);
+  boolean silent=frame.optBoolean("quiet")||frame.optBoolean("call");
+  if(Build.VERSION.SDK_INT>=26){
+   NotificationChannel messages=nm.getNotificationChannel(MESSAGES);
+   if(messages==null||messages.getImportance()==NotificationManager.IMPORTANCE_NONE)return;
+  }
+  String title=Launcher.ui(c,count==1?"New group message":"New group messages","Pesan grup baru");
+  try{
+   nm.notify(GROUP,base(c,new Intent(c,Launcher.class),silent?QUIET:MESSAGES,"Heshlynk",title,false,0).build());
+  }catch(SecurityException ignored){} // Permission can change while the wake is in flight.
  }
  private void singleSound(Notification.Builder b){
   // Keep the user's original channel for sound selection without two players.
@@ -334,11 +353,15 @@ public final class MessageService extends Service {
  private boolean active(){return Thread.currentThread()==receiver&&!Thread.currentThread().isInterrupted();}
  private JSONObject post(JSONObject data)throws Exception{return post(data,false);}
  private JSONObject post(JSONObject data,boolean decline)throws Exception{
+  return request(data,decline?null:this,false);
+ }
+ static JSONObject groupRequest(JSONObject data)throws Exception{return request(data,null,true);}
+ private static JSONObject request(JSONObject data,MessageService receiver,boolean wake)throws Exception{
   HttpsURLConnection c=(HttpsURLConnection)new URL(Launcher.HOME+"api").openConnection();
-  if(!decline){if(!active())throw new InterruptedException();inFlight=c;}
+  if(receiver!=null){if(!receiver.active())throw new InterruptedException();receiver.inFlight=c;}
   try{
    c.setRequestMethod("POST");c.setInstanceFollowRedirects(false);c.setUseCaches(false);
-   c.setConnectTimeout(6500);c.setReadTimeout(data.optBoolean("wait")?36500:9000);c.setRequestProperty("Content-Type","application/json");
+   c.setConnectTimeout(wake?2500:6500);c.setReadTimeout(wake?3500:data.optBoolean("wait")?36500:9000);c.setRequestProperty("Content-Type","application/json");
    byte[] payload=data.toString().getBytes(StandardCharsets.UTF_8);
    c.setDoOutput(true);c.setFixedLengthStreamingMode(payload.length);
    try(OutputStream out=c.getOutputStream()){out.write(payload);}
@@ -350,7 +373,7 @@ public final class MessageService extends Service {
     while((n=in.read(buf))!=-1){if(text.length()+n>400000)throw new IOException();text.append(buf,0,n);}
     return new JSONObject(text.toString());
    }
-  }finally{if(inFlight==c)inFlight=null;c.disconnect();}
+  }finally{if(receiver!=null&&receiver.inFlight==c)receiver.inFlight=null;c.disconnect();}
  }
  private void receive(String proof){
   String marker=store(this).getString("marker","initial");
@@ -359,7 +382,7 @@ public final class MessageService extends Service {
    int delay=150;
    try{
     if(!allowed(this)){new Handler(Looper.getMainLooper()).post(()->{if(proof.equals(current))stopSelf();});return;}
-    JSONObject frame=post(new JSONObject().put("op","alertInbox").put("proof",proof).put("since",marker).put("ringState",true).put("previews",true).put("wait",!drain&&!following));
+    JSONObject frame=post(new JSONObject().put("op","alertInbox").put("proof",proof).put("since",marker).put("ringState",true).put("previews",true).put("groups",true).put("wait",!drain&&!following));
     if(!active())return;
     if(!frame.optBoolean("native"))throw new Revoked();
     String next=frame.getString("marker");
@@ -380,6 +403,7 @@ public final class MessageService extends Service {
     Thread source=Thread.currentThread();
     JSONObject people=!Launcher.visible&&(following||ids.length()>0)?NoticeText.people(this,frame):null;
     timer.post(()->updateRing(source,frame,silent,people,received));
+    if(frame.optInt("groups",0)>0)groupNotice(this,proof,frame);
     if(!Launcher.visible&&ids.length()>0&&!ids.toString().equals(lastBatch)){
      nm.notify(MESSAGE,message(silent||following?QUIET:MESSAGES,people,frame,packets));
     }

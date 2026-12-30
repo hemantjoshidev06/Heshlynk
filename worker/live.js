@@ -31,7 +31,7 @@ export class HeshHub{
    const {DB,HUB,HESH_SITE,BUCKET}=this.env;
    try{
     const url=new URL('/api',HESH_SITE||request.url);
-    return result(await api(request,{DB,HUB,BUCKET:HESH_SITE?connectedFiles(this.env):BUCKET},this.state,url,true));
+    return result(await api(request,{DB,HUB,FCM_SERVICE_ACCOUNT:this.env.FCM_SERVICE_ACCOUNT,BUCKET:HESH_SITE?connectedFiles(this.env):BUCKET},this.state,url,true));
    }catch(e){return apiFailure(e)}
   }
   if(path==='/schedule'&&request.method==='POST'){
@@ -136,7 +136,7 @@ async function signalChange(env,db,q,id){
   const row=await db.prepare('SELECT person FROM help_threads WHERE id=?').bind(q.id).first();
   return wake([row?.person,env.OWNER_ID]);
  }
- if(op==='side'&&!['typing','opened'].includes(q.key)||['save','hide','contactName','circleHide'].includes(op))return wake([id]);
+ if(op==='side'&&!['typing','opened'].includes(q.key)||['save','hide','contactName','circleHide','circleMute'].includes(op))return wake([id]);
  if(op==='side'&&q.key==='typing')return wake([peer]);
  if(op==='space'&&q.body===undefined)return;
  if(op==='signal'){

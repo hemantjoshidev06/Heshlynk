@@ -1,5 +1,8 @@
 // UI copy only. Never apply the catalogue to user messages or contact names.
 export const id={
+ "Mute group":"Bisukan grup",
+ "Group muted":"Grup dibisukan",
+ "Group unmuted":"Notifikasi grup diaktifkan",
  "Reset by email":"Atur ulang lewat email",
  "Allow this key to reset without an email code":"Izinkan kunci ini mengatur ulang sandi tanpa kode email",
  "Request an email code to finish recovery.":"Minta kode email untuk menyelesaikan pemulihan.",

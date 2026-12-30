@@ -17,9 +17,10 @@ async function shellResponse(request,path){
  }
  return fetch(request).catch(()=>caches.match(request,{cacheName:v}));
 }
-async function noticeRequest(op,proof,ids){
+async function noticeRequest(op,proof,ids,groups=false){
  const r=await fetch('/api',{method:'POST',redirect:'error',credentials:'omit',cache:'no-store',
-  headers:{'Content-Type':'application/json'},body:JSON.stringify({op,proof,ids,ringState:true}),signal:AbortSignal.timeout(6500)});
+  headers:{'Content-Type':'application/json'},body:JSON.stringify({op,proof,ids,ringState:true,groups}),signal:AbortSignal.timeout(6500)});
+ if(r.status===410&&groups)return {groups:0};
  if(!r.ok)throw Error('Background delivery unavailable');
  return r.json();
 }
@@ -41,16 +42,23 @@ async function receive(){
   const sub=await self.registration.pushManager.getSubscription();
   if(sub){
    proof=await self.heshAlerts.pushIdentity(sub);
-   info=await noticeRequest('alertInbox',proof);
+   info=await noticeRequest('alertInbox',proof,undefined,true);
   }
  }catch{/* Keep generic alerts working for older subscriptions and transient failures. */}
  const count=info?.packets?.length||0;
  const indonesian=await alertLanguage();
- const notice=self.registration.showNotification('Heshlynk',{
+ const notices=[];
+ if(info?.groups>0){
+  notices.push(self.registration.showNotification('Heshlynk',{
+   body:indonesian?'Pesan grup baru':info.groups===1?'New group message':'New group messages',
+   icon:'/192.png',tag:'heshlynk-groups',silent:!!info.quiet,renotify:!info.quiet,data:{android:!!info.android}
+  }));
+ }
+ if(info?.call||count||info?.groups===undefined)notices.push(self.registration.showNotification('Heshlynk',{
   body:indonesian?(info?.call?(info.video?'Panggilan video masuk':'Panggilan suara masuk'):count===1?'Pesan baru':count>1?'Anda memiliki pesan baru':'Aktivitas baru di Heshlynk'):
    info?.call?(info.video?'Incoming video call':'Incoming voice call'):count===1?'New message':count>1?'You have new messages':'New activity in Heshlynk',
   icon:'/192.png',tag:info?.call?'heshlynk-call':'heshlynk',renotify:!info?.quiet,silent:!!info?.quiet,data:{android:!!info?.android}
- });
+ }));
  // A successful push POST is not proof of receipt. Acknowledge only ciphertext
  // actually downloaded by this worker, without changing read status or presence.
  const ack=async()=>{
@@ -62,7 +70,7 @@ async function receive(){
    info=await noticeRequest('alertInbox',proof);
   }
  };
- await Promise.all([notice,ack().catch(()=>{})]);
+ await Promise.all([...notices,ack().catch(()=>{})]);
 }
 async function wakeClients(){
  const windows=await self.clients.matchAll({type:'window'});

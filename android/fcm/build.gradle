@@ -1,0 +1,41 @@
+plugins {
+    id 'com.android.application' version '8.9.2'
+    id 'com.google.gms.google-services' version '4.4.4' apply false
+}
+
+// Without the project configuration only an unsigned compile check is allowed.
+def configured = file('google-services.json').isFile()
+if (configured) apply plugin: 'com.google.gms.google-services'
+// Stage only the hand-written shell sources. The parent also contains this
+// module's output directory and must never be a Java source root.
+def shell = tasks.register('stageShell', Sync) {
+    from(file('..')) { include '*.java' }
+    into(layout.buildDirectory.dir('sharedShell'))
+}
+tasks.named('preBuild').configure { dependsOn shell }
+android {
+    namespace 'app.heshlynk.messenger'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'app.heshlynk.messenger'
+        minSdk 24
+        targetSdk 35
+        versionCode 30
+        versionName '3.0'
+    }
+    sourceSets {
+        main {
+            manifest.srcFile '../AndroidManifest.xml'
+            java.srcDirs = ['src/main/java', layout.buildDirectory.dir('sharedShell')]
+            res.srcDirs = ['../res']
+        }
+        release.manifest.srcFile 'src/push.xml'
+        debug.manifest.srcFile 'src/push.xml'
+    }
+}
+tasks.configureEach { task ->
+    if (!configured && task.name.startsWith('package') && !task.name.endsWith('Resources')) {
+        task.doFirst { throw new GradleException('Supply android/fcm/google-services.json before packaging') }
+    }
+}
+dependencies { implementation 'com.google.firebase:firebase-messaging:26.0.3' }

@@ -131,6 +131,7 @@ async function abandon(db,bucket,object){
 }
 async function cleanup(db,bucket){
  const now=Date.now();
+ await db.prepare('DELETE FROM circle_alerts WHERE expires<=?').bind(now).run();
  await db.batch(["UPDATE calls SET status='missed',offer=NULL,answer=NULL WHERE status='ringing' AND at+60000<=?", "UPDATE calls SET status='ended',offer=NULL,answer=NULL WHERE status='active' AND updated+28800000<=?", "DELETE FROM ink WHERE expires<=?","DELETE FROM parcels WHERE expires<=?","DELETE FROM circle_parts WHERE expires<=?","DELETE FROM letters WHERE expires<=?","DELETE FROM circle_posts WHERE expires<=?","DELETE FROM devices WHERE expires<=?","DELETE FROM alert_links WHERE expires<=?","DELETE FROM alert_queue WHERE expires<=?","DELETE FROM quotas WHERE expires<=?","DELETE FROM rooms WHERE expires<=?","DELETE FROM service_keys WHERE id LIKE 'grant:%' AND json_extract(value,'$.until')<=?"].map(s=>db.prepare(s).bind(now)));
  await reclaim(db,bucket);
 }
@@ -420,7 +421,7 @@ async function api(req,env,ctx,u,transferOnly=false){
   assert(d,'Setup expired. Open Notifications in the app and try again.',410);
   await linkAlerts(d.id,d.owner,true);return {linked:true};
  }
- if(op==='alertInbox'||op==='alertAck'||op==='alertDecline'){
+ if(op==='alertInbox'||op==='alertAck'||op==='alertDecline'||op==='groupRegister'||op==='groupInbox'){
   assert(cipher(q.proof,43)&&q.proof.length===43);
   const proof=await hash(q.proof);
   // Keep a bounded request open between updates instead of waking the phone
@@ -455,9 +456,25 @@ async function api(req,env,ctx,u,transferOnly=false){
    }
   }
   const clock=Date.now();
-  const d=await one('SELECT d.id,d.owner,d.via_android,d.native_signal,m.prefs FROM devices d JOIN members m ON m.id=d.owner WHERE d.alert_hash=? AND d.endpoint IS NOT NULL AND d.expires>?',proof,clock);
+  const groups=q.groups===true&&op==='alertInbox'||op==='groupInbox';
+  const extra=groups?',EXISTS(SELECT 1 FROM circle_alerts a WHERE a.device=d.id AND a.proof=d.alert_hash) pendingGroups':'';
+  const d=await one('SELECT d.id,d.owner,d.via_android,d.native_signal,m.prefs'+extra+' FROM devices d JOIN members m ON m.id=d.owner WHERE d.alert_hash=? AND d.endpoint IS NOT NULL AND d.expires>?',proof,clock);
   assert(d,'Background alerts disabled.',410);
   const prefs=getPrefs(d);
+  if(op==='groupRegister'){
+   assert(d.via_android===2&&prefs.push);
+   check(typeof q.fid==='string'&&/^[a-zA-Z0-9_-]{22}$/.test(q.fid));
+   await limit('group-register:'+d.id,12);
+   const linked=await one(`UPDATE OR IGNORE devices SET group_fid=? WHERE id=? AND alert_hash=? AND via_android=2
+    AND expires>? RETURNING id`,q.fid,d.id,proof,clock);
+   assert(linked,'Reconnect notifications on this device.',409);
+   return {linked:true};
+  }
+  if(op==='groupInbox'){
+   assert(d.via_android===2);
+   const batch=d.pendingGroups?await takeGroupAlerts(db,d,proof,clock):{};
+   return {groups:batch.groups||0,quiet:prefs.sound===false||isQuiet(prefs,clock)};
+  }
   const allowed=` FROM alert_queue a JOIN letters l ON l.id=a.letter
    JOIN links k ON k.pair=l.pair AND k.accepted=1
    JOIN sides s ON s.owner=? AND s.peer=l.author
@@ -485,6 +502,11 @@ async function api(req,env,ctx,u,transferOnly=false){
    const previews=d.via_android===2&&q.previews===true;
    const fields=previews?',l.author,l.nonce,CASE WHEN l.expires IS NULL AND l.onceonly=0 AND coalesce(l.edited,0)=0 THEN a.preview END preview':'';
    const packets=await all('SELECT l.id,l.body'+fields+allowed+' ORDER BY l.at,l.id LIMIT 12',...args);
+   let notices={};
+   if(d.pendingGroups){
+    // Never let a failed group lookup block a call or a direct delivery.
+    try{notices=await takeGroupAlerts(db,d,proof,clock)}catch{notices={groups:0}}
+   }
    const quiet=isQuiet(prefs,clock)||prefs.sound===false;
    // The marker only shortens a wait. A call may already have been active
    // at restart, or a message may have replaced the call's marker.
@@ -499,15 +521,22 @@ async function api(req,env,ctx,u,transferOnly=false){
     const test=fresh&&marker.startsWith('test:')&&Number(marker.slice(5))>clock-90000;
     if(q.ringState===true){
      const testRing=fresh&&!live&&!quiet&&prefs.push&&marker.startsWith('ringtest:')&&Number(marker.slice(9))>clock-15000;
-     return {native:true,marker,test,quiet,packets,...(testRing?{testRing:true}:{}),call:!!live,ring:live?live.id:'',ringMs:live?Math.max(0,live.at+55000-clock):0,
+     return {native:true,marker,test,quiet,packets,...notices,...(testRing?{testRing:true}:{}),call:!!live,ring:live?live.id:'',ringMs:live?Math.max(0,live.at+55000-clock):0,
       ...(previews?{owner:d.owner,caller:live?.caller,video:!!live?.video}:{})};
     }
     const call=fresh&&marker.startsWith('call:')&&!isQuiet(prefs,clock)&&!!await one(`SELECT 1 FROM calls c JOIN links k ON k.pair=c.pair
       JOIN sides s ON s.peer=c.caller AND s.owner=? JOIN sides b ON b.peer=s.owner AND b.owner=s.peer
       WHERE (k.src=s.owner OR k.dst=s.owner) AND c.id=? AND c.status='ringing' AND c.at>? AND s.muted=0 AND s.blocked=0 AND b.blocked=0`,d.owner,marker.slice(5),clock-55000);
-    return {native:true,marker,test,call,quiet,packets};
+    return {native:true,marker,test,call,quiet,packets,...notices};
    }
-   return {android:!!d.via_android,quiet,packets,...(live?{call:true,video:!!live.video}:{})};
+   // Web Push is an empty wake. A delayed second push must not turn a
+   // deleted, muted or already-consumed group alert into a generic notice.
+   if(groups&&!live&&!packets.length&&!notices.groups){
+    const test=d.native_signal.startsWith('webtest:')&&Number(d.native_signal.slice(8))>clock-90000
+     &&await one("UPDATE devices SET native_signal='' WHERE id=? AND alert_hash=? AND native_signal=? RETURNING id",d.id,proof,d.native_signal);
+    notices=test?{}:{groups:0};
+   }
+   return {android:!!d.via_android,quiet,packets,...notices,...(live?{call:true,video:!!live.video}:{})};
   }
   check(Array.isArray(q.ids)&&q.ids.length>0&&q.ids.length<=12&&q.ids.every(Number.isSafeInteger));
   const ids=q.ids.map(()=>'?').join(',');
@@ -669,6 +698,7 @@ async function api(req,env,ctx,u,transferOnly=false){
    await run('UPDATE devices SET native_signal=? WHERE id=? AND via_android=2','test:'+t,me.device);
    return {accepted:true,native:true};
   }
+  await run('UPDATE devices SET native_signal=? WHERE id=? AND endpoint=? AND via_android<>2','webtest:'+t,me.device,d.endpoint);
   assert(await signalDevice(db,await vapid(db),u.origin,d.endpoint,90),'The push service did not accept the test. Reconnect notifications.',503);
   return {accepted:true};
  }
@@ -716,6 +746,7 @@ async function api(req,env,ctx,u,transferOnly=false){
   await db.batch([
    sql('UPDATE members SET prefs=? WHERE id=?',JSON.stringify(prefs),id),
    sql("UPDATE sides SET muted=0,theme='',typing=0,receipt=0 WHERE owner=?",id),
+   sql('UPDATE circle_members SET muted=0 WHERE person=?',id),
    sql('DELETE FROM alert_links WHERE device IN (SELECT id FROM devices WHERE owner=?)',id),
    sql('DELETE FROM alert_queue WHERE device IN (SELECT id FROM devices WHERE owner=?)',id),
    sql('UPDATE devices SET endpoint=NULL,alert_hash=NULL,via_android=0 WHERE owner=?',id)
@@ -854,7 +885,7 @@ async function api(req,env,ctx,u,transferOnly=false){
   const rooms=await all(`SELECT c.id,c.creator,c.creator_pub pub,
     CASE WHEN c.pending=1 THEN (SELECT id FROM members WHERE pub=c.creator_pub LIMIT 1) ELSE c.creator END issuer,
     CASE WHEN c.pending=1 THEN (SELECT handle FROM members WHERE pub=c.creator_pub LIMIT 1) ELSE u.handle END issuerHandle,
-    c.title,c.ttl,c.version,c.roster,c.pending,c.board_owner_only ownerOnly,m.envelope,m.joined,m.seen,u.handle,
+    c.title,c.ttl,c.version,c.roster,c.pending,c.board_owner_only ownerOnly,m.envelope,m.joined,m.seen,m.muted,u.handle,
     last.seq latest,coalesce(last.created,c.created) activity,
     (SELECT count(*) FROM circle_posts p WHERE ${visible} AND p.seq>m.seen AND p.author<>m.person) unread,
     (SELECT count(*) FROM circle_members WHERE room=c.id) total FROM circle_members m
@@ -865,6 +896,14 @@ async function api(req,env,ctx,u,transferOnly=false){
   return rooms;
  }
  if(op==='circles')return {rooms:await roomsForInbox()};
+ if(op==='circleMute'){
+  check(typeof q.room==='string'&&/^[a-f0-9-]{36}$/.test(q.room)&&typeof q.muted==='boolean');
+  await limit('group-mute:'+id,30);
+  const changed=await one('UPDATE circle_members SET muted=? WHERE room=? AND person=? AND joined=1 RETURNING muted',+q.muted,q.room,id);
+  assert(changed,'Join the group first.');
+  if(q.muted)await run('UPDATE circle_alerts SET expires=0 WHERE room=? AND person=?',q.room,id);
+  return changed;
+ }
  if(['boardPolicy','boardList','boardAdd','boardRemove','circleFile','circleAck','circleReact','circleJoin','circleLeave','circleSend','circleHistory','circleHide','circleEdit','circleDelete','circleTimer','circleRotate','circleRoster'].includes(op)){
   if(op==='circleHide'||op==='circleEdit'){
    check(typeof q.room==='string'&&/^[a-f0-9-]{36}$/.test(q.room)&&Number.isSafeInteger(q.seq)&&q.seq>0);
@@ -872,7 +911,7 @@ async function api(req,env,ctx,u,transferOnly=false){
    await limit(op+':'+id,60);
   }
   const room=text(q.room,36);
-  const seat=await one(`SELECT m.joined,c.creator,c.version,c.roster,c.pending,c.ttl,c.board_owner_only ownerOnly,c.revision+m.hidden_revision revision
+  const seat=await one(`SELECT m.joined,m.muted,c.creator,c.version,c.roster,c.pending,c.ttl,c.board_owner_only ownerOnly,c.revision+m.hidden_revision revision
    FROM circle_members m JOIN circles c ON c.id=m.room WHERE m.room=? AND m.person=?`,room,id);
   assert(seat,'This group is unavailable.');
   if(op==='circleLeave'){
@@ -1045,7 +1084,10 @@ async function api(req,env,ctx,u,transferOnly=false){
    }
    try{
     const posted=(await db.batch(parts))[0].results[0];
-    if(posted)return posted;
+    if(posted){
+     defer(wakeGroup(env,u.origin,posted.seq));
+     return posted;
+    }
    }catch(e){
     if(object)await abandon(db,env.BUCKET,object).catch(()=>{});
     const retry=await existing();if(retry)return retry;throw e;
